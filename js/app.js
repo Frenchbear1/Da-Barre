@@ -1,7 +1,7 @@
 // Pulse — boot + shell wiring
 import { modal } from './core.js';
 import { app, lib, player, toast, loadSettings, applyTheme, applyAccent, currentColor, setBgArt, coverImg, hydrate, flip, haptic, go, back, fwd, refresh, refreshSoon, markNav, menu, closeLayer, setImg, setLikeBtn, burst, marquee, slider, ico } from './core.js';
-import { $, $$, fmtTime, debounce, throttle, clamp, norm, overlayScroll } from './util.js';
+import { $, $$, fmtTime, debounce, throttle, clamp, norm, overlayScroll, h } from './util.js';
 import { albumKeyOf, primaryArtist } from './library.js';
 import { trackMenu, albumKey, treeEl, rerenderTrees, createMenu, importMusic, addFolder, libSortMenu } from './views.js';
 import * as NP from './np.js';
@@ -27,6 +27,7 @@ async function boot() {
   if (isDesktop) await Promise.all(lib.db.roots.filter((r) => r.path).map((r) => P.mountRoot(r).catch(() => {})));
   player.init(P, app.S);
   wireShell(); NP.initNP();
+  $('#btnNotes')?.addEventListener('click', () => notes.open());
   overlayScroll($('#view'), $('#main')); overlayScroll($('#panelBody'), $('#panel')); overlayScroll($('#side .side-scroll'), $('#side .side-lib'));
   rerenderTrees();
   const lv = app.S.lastView; const start = app.isMobile ? { view: 'home', params: {} } : (lv && app.renderers[lv.view] ? lv : { view: 'home', params: {} });
@@ -152,11 +153,15 @@ function wireShell() {
   $('#navBack').onclick = back; $('#navFwd').onclick = fwd;
   const closeDrawer = () => { document.body.classList.remove('side-drawer'); applyTheme(); };
   $('#sideScrim').onclick = closeDrawer;
-  $('#side').addEventListener('click', (e) => { if (document.body.classList.contains('side-drawer') && e.target.closest('a[data-go], .tnode, .side-item') && !e.target.closest('.caret')) setTimeout(closeDrawer, 60); });
+  $('#side').addEventListener('click', (e) => { if (false) setTimeout(closeDrawer, 60); });
   addEventListener('resize', debounce(() => applyTheme(), 120));
   $('#btnSide').onclick = () => {
     const b = document.body; if (b.classList.contains('side-anim')) return;
-    if (b.classList.contains('side-narrow')) { b.classList.toggle('side-drawer'); applyTheme(); rerenderTrees(); return; }
+    if (b.classList.contains('side-narrow')) {
+      b.classList.add('side-anim');
+      setTimeout(() => { b.classList.toggle('side-drawer'); applyTheme(); rerenderTrees(); }, 140);
+      setTimeout(() => b.classList.remove('side-anim'), 440); return;
+    }
     b.classList.add('side-anim');
     setTimeout(() => { app.S.sideMini = !app.S.sideMini; app.saveS(); applyTheme(); rerenderTrees(); }, 140);
     setTimeout(() => b.classList.remove('side-anim'), 140 + 300);
@@ -336,32 +341,73 @@ export async function autoRepairCovers() {
   return res;
 }
 // The status pill: stays up long enough to read, counter never shifts the text, fades out gently
+// ---------------- Activity (bell): imports, covers, online lookups ----------------
+// One fixed-size bell in the title bar: a ring shows progress, a dot means something finished.
+// Click it for the list. Nothing in the title bar moves or reflows while work is happening.
+const notes = window.__pulseNotes = {
+  items: [], seen: true, pop: null, _ft: 0,
+  bell() { return $('#btnNotes'); },
+  find(key) { return this.items.find((x) => x.key === key && !x.fin); },
+  task(key, label, done, total) {
+    let it = this.find(key);
+    if (!it) { it = { key, label, done: 0, total: 0, at: Date.now() }; this.items.unshift(it); this.items = this.items.slice(0, 12); }
+    it.label = label; it.done = done; it.total = total;
+    if (Date.now() - this._ft > 250 || done >= total) { this._ft = Date.now(); this.paint(); }
+  },
+  finish(key, msg, action) {
+    const it = key ? this.find(key) : this.items.find((x) => !x.fin); if (!it) { if (msg) this.note(msg, action); return; }
+    it.fin = true; it.msg = msg || it.label + ' — done'; it.action = action; it.at = Date.now(); this.seen = false; this.paint();
+  },
+  note(msg, action) { this.items.unshift({ key: 'n' + Date.now(), fin: true, msg, action, at: Date.now() }); this.items = this.items.slice(0, 12); this.seen = false; this.paint(); },
+  active() { return this.items.filter((x) => !x.fin); },
+  paint() {
+    const b = this.bell(); if (!b) return;
+    const act = this.active(); const tot = act.reduce((a, x) => a + (x.total || 0), 0), dn = act.reduce((a, x) => a + (x.done || 0), 0);
+    b.classList.toggle('busy', act.length > 0); b.classList.toggle('unseen', !this.seen && !act.length);
+    b.style.setProperty('--p', tot ? Math.min(1, dn / tot) : 0);
+    b.title = act.length ? `${act[0].label} — ${dn.toLocaleString()} of ${tot.toLocaleString()}` : 'Activity';
+    if (this.pop?.isConnected) this.render();
+  },
+  render() {
+    const P = this.pop; const list = P.querySelector('.np-list');
+    if (!this.items.length) { list.innerHTML = '<div class="np-empty">Nothing going on right now.</div>'; return; }
+    // update rows in place so counts morph instead of re-rendering
+    const keep = new Set();
+    for (const it of this.items) {
+      keep.add(it.key); let row = list.querySelector(`[data-k="${it.key}"]`);
+      if (!row) { row = document.createElement('div'); row.className = 'np-it'; row.dataset.k = it.key; row.innerHTML = '<span class="np-ic"></span><div class="np-tx"><b></b><small></small><div class="np-bar"><i></i></div></div><button class="pill np-act"></button>'; list.appendChild(row); }
+      row.classList.toggle('done', !!it.fin);
+      row.querySelector('.np-ic').innerHTML = it.fin ? ico('check') : '<span class="spin"></span>';
+      row.querySelector('b').textContent = it.fin ? it.msg : it.label;
+      const sm = row.querySelector('small');
+      if (it.fin) { sm._flip = null; sm._cells = null; sm.classList.remove('flipnum'); sm.textContent = ago(it.at); }
+      else { const tl = (it.total || 0).toLocaleString(); flip(sm, `${(it.done || 0).toLocaleString().padStart(tl.length, ' ')} / ${tl}`); }
+      row.querySelector('.np-bar').style.display = it.fin ? 'none' : ''; row.querySelector('.np-bar i').style.width = (it.total ? (it.done / it.total) * 100 : 0) + '%';
+      const btn = row.querySelector('.np-act'); btn.style.display = it.fin && it.action ? '' : 'none'; if (it.action) { btn.textContent = it.action.label; btn.onclick = () => { it.action.run(); it.action = null; this.render(); }; }
+    }
+    list.querySelectorAll('.np-it').forEach((r) => { if (!keep.has(r.dataset.k)) r.remove(); });
+    // keep list order = items order
+    this.items.forEach((it) => list.appendChild(list.querySelector(`[data-k="${it.key}"]`)));
+  },
+  open() {
+    if (this.pop?.isConnected) { closeLayer(); return; }
+    const r = this.bell().getBoundingClientRect();
+    const m = menu([{ el: h('<div class="np-pop"><div class="np-head"><b>Activity</b><a class="np-clear">Clear</a></div><div class="np-list"></div></div>') }], { x: r.right - 320, y: r.bottom + 8 });
+    m.classList.add('notes-menu'); this.pop = m; this.seen = true; this.paint(); this.render();
+    m.querySelector('.np-clear').onclick = (e) => { e.stopPropagation(); this.items = this.items.filter((x) => !x.fin); this.render(); this.paint(); };
+  }
+};
+const ago = (t) => { const s = (Date.now() - t) / 1000; return s < 50 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
+// the old pill API (used by scans, cover repair, online lookups) now feeds the bell
 const pill = window.__pulsePill = {
-  el: null, shownAt: 0, hideT: 0, added: 0,
-  get node() { return (this.el ||= $('#scanPill')); },
-  progress(label, done, total) {
-    const n = this.node; clearTimeout(this.hideT);
-    if (!n.classList.contains('show')) { this.shownAt = Date.now(); n.classList.add('show'); }
-    n.classList.remove('done', 'has-new');
-    const lbl = n.querySelector('.lbl'); if (lbl.textContent !== label) lbl.textContent = label;
-    const cnt = n.querySelector('.cnt'); const w = String(total.toLocaleString()).length;
-    cnt.style.minWidth = (w * 2 + 3) + 'ch';
-    if (Date.now() - (this._ft || 0) < 250 && done < total) return; this._ft = Date.now(); // ~4 updates a second keeps it readable
-    flip(cnt, `${done.toLocaleString().padStart(total.toLocaleString().length, ' ')} / ${total.toLocaleString()}`);
-    this.added = total;
-  },
+  key: null, added: 0,
+  progress(label, done, total) { this.key = label; this.added = total; notes.task(label, label, done, total); },
   finish(msg) {
-    const n = this.node; if (!n.classList.contains('show')) return;
-    const wait = Math.max(0, 900 - (Date.now() - this.shownAt));
-    clearTimeout(this.hideT);
-    this.hideT = setTimeout(() => {
-      n.classList.add('done'); n.querySelector('.lbl').textContent = msg || (pendingRefresh ? `${this.added.toLocaleString()} song${this.added === 1 ? '' : 's'} added` : 'Library up to date');
-      n.querySelector('.cnt').textContent = ''; n.querySelector('.cnt').style.minWidth = ''; n.querySelector('.cnt')._flip = null;
-      if (pendingRefresh && !emptyBefore()) { n.classList.add('has-new'); this.hideT = setTimeout(() => this.hide(), 9000); }
-      else { if (pendingRefresh) { pendingRefresh = false; quietRefresh(); } this.hideT = setTimeout(() => this.hide(), 1800); }
-    }, wait);
+    const action = pendingRefresh && !emptyBefore() ? { label: 'Show', run: () => { pendingRefresh = false; quietRefresh(); } } : null;
+    if (pendingRefresh && emptyBefore()) { pendingRefresh = false; quietRefresh(); }
+    notes.finish(this.key, msg || (action ? `${this.added.toLocaleString()} song${this.added === 1 ? '' : 's'} added` : 'Library up to date'), action);
   },
-  hide() { const n = this.node; n.classList.remove('show'); setTimeout(() => { if (!n.classList.contains('show')) n.classList.remove('done', 'has-new'); }, 500); }
+  hide() {}
 };
 // A folder called "Liked Songs" (or Liked / Favorites)? Offer to heart everything in it, optionally kept in sync.
 const LIKED_RE = /^(liked|liked songs|my liked songs|favou?rites|loved|loved tracks)$/i;
@@ -394,7 +440,6 @@ async function checkLikedFolders() {
   if (changed) { lib.save(); lib.emit('liked'); }
 }
 const emptyBefore = () => !document.querySelector('#view .trow, #view .card, #view .tile');
-document.addEventListener('click', (e) => { if (e.target.closest('#scanPill .refresh')) { pendingRefresh = false; quietRefresh(); pill.hide(); } });
 window.__pulseRepair = autoRepairCovers;
 
 boot().catch((e) => { console.error(e); document.body.classList.remove('booting'); document.getElementById('view').innerHTML = `<div class="page"><div class="empty"><h3>Pulse failed to start</h3><p>${String(e.message || e)}</p></div></div>`; });

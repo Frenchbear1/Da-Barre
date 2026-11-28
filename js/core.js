@@ -14,7 +14,7 @@ export const DEFAULTS = {
   npView: 'panel',
   gest: { right: 'queue', left: 'like', miniSwipe: true, miniUp: true, npDown: true, artSwipe: true, artDouble: true, haptics: true }
 };
-export const VERSION = '1.6.1';
+export const VERSION = '1.6.2';
 export const REPO = 'Frenchbear1/Pulse';
 export const app = {
   S: null, P: null, isDesktop: false, isMobile: false,
@@ -362,7 +362,14 @@ export function flip(el, text) {
   const shape = (t) => t.replace(/\d/g, '0');
   if (prev == null || shape(prev) !== shape(text) || !el._cells) {
     el.classList.add('flipnum'); el.textContent = ''; el.setAttribute('aria-label', text);
-    el._cells = [...text].map((ch) => { if (/\d/.test(ch)) { const c = digitCell(ch); el.appendChild(c); return c; } const s = document.createElement('span'); s.className = 'dg-t'; s.textContent = ch; el.appendChild(s); return null; });
+    el._cells = [...text].map((ch) => {
+      if (/\d/.test(ch)) { const c = digitCell(ch); el.appendChild(c); return c; }
+      const s = document.createElement('span');
+      // the colon is drawn in the same box as the digits so it always sits centered between them
+      if (ch === ':') { s.className = 'dg-c'; s.innerHTML = '<svg viewBox="0 -0.5 4 17" aria-hidden="true"><circle cx="2" cy="4.6" r="1.25"/><circle cx="2" cy="11.6" r="1.25"/></svg>'; }
+      else { s.className = 'dg-t'; s.textContent = ch; }
+      el.appendChild(s); return null;
+    });
     return;
   }
   el.setAttribute('aria-label', text);

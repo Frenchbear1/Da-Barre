@@ -122,11 +122,18 @@ async function processCoverMain(bytes, mime) {
   } finally { if (url) URL.revokeObjectURL(url); src?.close?.(); }
 }
 
+// One toast at a time: a new message swaps the text of the visible toast (crossfade) instead of stacking more
+let toastEl = null, toastT = 0, toastGone = 0;
 export function toast(msg, ms = 2400) {
-  const t = h(`<div class="toast">${esc(msg)}</div>`);
-  document.getElementById('toasts').appendChild(t);
-  requestAnimationFrame(() => t.classList.add('show'));
-  setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); }, ms);
+  const box = document.getElementById('toasts'); if (!box) return;
+  clearTimeout(toastT); clearTimeout(toastGone);
+  if (toastEl?.isConnected && toastEl.classList.contains('show')) {
+    const span = toastEl.firstChild; if (span.textContent !== msg) { span.classList.add('swap'); setTimeout(() => { span.textContent = msg; span.classList.remove('swap'); }, 140); }
+  } else {
+    toastEl?.remove(); toastEl = h(`<div class="toast"><span>${esc(msg)}</span></div>`); box.appendChild(toastEl);
+    const t = toastEl; requestAnimationFrame(() => t.classList.add('show'));
+  }
+  const t = toastEl; toastT = setTimeout(() => { t.classList.remove('show'); toastGone = setTimeout(() => t.remove(), 400); }, ms);
 }
 
 // Thin overlay scrollbar: floats over content (no gutter eating into sticky headers or rounded corners), fades when idle, draggable

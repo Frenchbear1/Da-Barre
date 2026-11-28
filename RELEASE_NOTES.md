@@ -1,2 +1,3 @@
-- Everything from 1.6.0 and 1.5.1 together, with the version number fixed
-- Release notes trimmed to a couple of lines
+- Lyrics: real words from LRCLIB or lyrics.ovh, synced to the song by on-device AI
+- Activity bell replaces the status pill (no more title-bar jumping); one toast at a time
+- Sidebar expands in place on small windows; colons line up with the morphing digits

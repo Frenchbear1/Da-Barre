@@ -13,13 +13,10 @@ async function decode16k(t) {
 }
 // one song at a time: the worker answers a single request
 let chain = Promise.resolve();
-export function transcribeLyrics(t, onStatus) { const run = chain.then(() => transcribeOne(t, onStatus)); chain = run.catch(() => {}); return run; }
-async function transcribeOne(t, onStatus) {
-  if (!t || t.live) return null;
-  onStatus?.('Reading the song…', 0);
-  const audio = await decode16k(t);
+const queued = (fn) => (...args) => { const run = chain.then(() => fn(...args)); chain = run.catch(() => {}); return run; };
+function listen(audio, onStatus, words) {
   worker ||= new Worker(new URL('./transcribe-worker.js', import.meta.url), { type: 'module' });
-  const res = await new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     worker.onmessage = (e) => {
       const m = e.data;
       if (m.type === 'download') onStatus?.('Downloading the AI model (one time, ~75 MB)…', m.pct);
@@ -27,8 +24,13 @@ async function transcribeOne(t, onStatus) {
       else if (m.type === 'progress') onStatus?.('Listening to the song…', m.pct);
       else if (m.type === 'done') resolve(m); else if (m.type === 'error') reject(new Error(m.message));
     };
-    worker.postMessage({ audio }, [audio.buffer]);
+    worker.postMessage({ audio, words }, [audio.buffer]);
   });
+}
+export const transcribeLyrics = queued(async (t, onStatus) => {
+  if (!t || t.live) return null;
+  onStatus?.('Reading the song…', 0);
+  const res = await listen(await decode16k(t), onStatus, false);
   // Whisper hallucinates on instrumentals ("Thank you.", "[Music]"): drop those
   const lines = (res.chunks || []).map((c) => ({ t: c.timestamp?.[0] ?? 0, txt: (c.text || '').trim() }))
     .filter((l) => l.txt && !/^[\[\(♪].*[\]\)♪]?$/.test(l.txt) && !/^(thank you\.?|thanks for watching!?|you)$/i.test(l.txt));
@@ -36,4 +38,61 @@ async function transcribeOne(t, onStatus) {
   const lrc = lines.map((l) => fmt(l.t) + l.txt).join('\n');
   lib.db.lyrics[t.id] = lrc; (lib.db.lyricSrc ||= {})[t.id] = 'ai'; delete lib.db.noLyrics?.[t.id]; t.hasLyrics = true; lib.save();
   return lrc;
+});
+
+// ---------- Sync real lyrics to the song ----------
+// The words come from a lyrics source (correct text); the AI only listens for *when* each word is sung.
+// Recognised words are lined up against the lyric words (sequence alignment with fuzzy matching), and each
+// line starts when its first matched word is heard. Lines the AI missed are placed between their neighbours.
+const tok = (s) => s.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+function sim(a, b) {
+  if (a === b) return 1; if (!a || !b) return 0; if (Math.abs(a.length - b.length) > 3) return 0;
+  const m = a.length, n = b.length; let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+  return 1 - prev[n] / Math.max(m, n);
 }
+export function alignLines(lines, heard) {
+  const L = []; lines.forEach((ln, li) => tok(ln).forEach((w) => L.push({ w, li })));
+  const H = heard; const n = L.length, m = H.length; if (!n || !m) return null;
+  // banded DP keeps memory/time small for long songs
+  const band = Math.max(60, Math.abs(n - m) + 60), NEG = -1e9;
+  const score = new Float32Array((n + 1) * (m + 1)).fill(NEG), back = new Uint8Array((n + 1) * (m + 1));
+  const at = (i, j) => i * (m + 1) + j; score[0] = 0;
+  for (let i = 0; i <= n; i++) {
+    const jc = Math.round(i * m / n), j0 = Math.max(0, jc - band), j1 = Math.min(m, jc + band);
+    for (let j = j0; j <= j1; j++) {
+      if (!i && !j) continue; let best = NEG, b = 0;
+      if (i && j && score[at(i - 1, j - 1)] > NEG) { const s2 = sim(L[i - 1].w, H[j - 1].w); const v = score[at(i - 1, j - 1)] + (s2 >= 0.7 ? 2 * s2 : -1); if (v > best) { best = v; b = 1; } }
+      if (i && score[at(i - 1, j)] > NEG) { const v = score[at(i - 1, j)] - 0.6; if (v > best) { best = v; b = 2; } }
+      if (j && score[at(i, j - 1)] > NEG) { const v = score[at(i, j - 1)] - 0.4; if (v > best) { best = v; b = 3; } }
+      score[at(i, j)] = best; back[at(i, j)] = b;
+    }
+  }
+  const start = new Array(lines.length).fill(null);
+  let i = n, j = m;
+  while (i > 0 || j > 0) { const b = back[at(i, j)]; if (b === 1) { if (sim(L[i - 1].w, H[j - 1].w) >= 0.7) { const li = L[i - 1].li; start[li] = Math.min(start[li] ?? Infinity, H[j - 1].t); } i--; j--; } else if (b === 2) i--; else if (b === 3) j--; else break; }
+  // fill gaps by interpolation and keep times increasing
+  const known = start.map((t, k) => (t == null ? null : [k, t])).filter(Boolean);
+  if (known.length < Math.max(2, lines.length * 0.25)) return null; // too little matched to trust
+  for (let k = 0; k < lines.length; k++) {
+    if (start[k] != null) continue;
+    const a = [...known].reverse().find(([x]) => x < k), b = known.find(([x]) => x > k);
+    start[k] = a && b ? a[1] + (b[1] - a[1]) * (k - a[0]) / (b[0] - a[0]) : a ? a[1] + (k - a[0]) * 3 : Math.max(0, b[1] - (b[0] - k) * 3);
+  }
+  for (let k = 1; k < start.length; k++) if (start[k] < start[k - 1] + 0.3) start[k] = start[k - 1] + 0.3;
+  return start;
+}
+export const syncLyrics = queued(async (t, plain, onStatus) => {
+  if (!t || t.live || !plain) return null;
+  const lines = plain.replace(/\[[^\]]*\]/g, '').split('\n').map((x) => x.trim());
+  const sung = lines.map((x, k) => ({ x, k })).filter((o) => o.x && !/^\(?(chorus|verse|bridge|intro|outro|pre-chorus|hook)\b.*\)?:?$/i.test(o.x));
+  onStatus?.('Reading the song…', 0);
+  const res = await listen(await decode16k(t), onStatus, true);
+  const heard = []; for (const c of res.chunks || []) for (const w of tok(c.text || '')) heard.push({ w, t: c.timestamp?.[0] ?? 0 });
+  const times = alignLines(sung.map((o) => o.x), heard);
+  if (!times) return null;
+  const lrc = sung.map((o, k) => fmt(times[k]) + o.x).join('\n');
+  if (t.virtual) return lrc;
+  lib.db.lyrics[t.id] = lrc; (lib.db.lyricSrc ||= {})[t.id] = 'synced'; t.hasLyrics = true; lib.save();
+  return lrc;
+});

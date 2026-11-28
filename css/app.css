@@ -974,11 +974,7 @@ body.side-anim #side > * { opacity: 0; }
 
 /* ---------- narrow desktop windows: sidebar becomes a drawer over the content ---------- */
 body.side-narrow { --side-w: 84px; }
-body.side-drawer #side { position: fixed; z-index: 45; left: var(--gap); top: var(--tb-h); bottom: calc(var(--bar-h) + var(--gap) * 2); width: 300px; padding-right: 0; animation: drawerIn .32s var(--spring); }
-body.side-drawer #side .side-nav, body.side-drawer #side .side-lib { box-shadow: 0 24px 60px rgba(0,0,0,.55), inset 0 0 0 1px var(--edge); }
-body:not(.light).side-drawer #side .side-nav, body:not(.light).side-drawer #side .side-lib { background: rgba(var(--bg-rgb), .9); }
 #sideScrim { position: fixed; inset: 0; z-index: 44; background: rgba(0,0,0,.35); display: none; animation: fadeIn .2s; }
-body.side-drawer #sideScrim { display: block; }
 @keyframes drawerIn { from { transform: translateX(-30px); opacity: 0; } }
 
 /* ---------- phone-width layout on desktop: keep the title bar, resize grips and a scrollbar ---------- */
@@ -1132,3 +1128,32 @@ body.is-live #seek, body.is-live #npSeekBar, body.is-live #miniSeek { pointer-ev
 .card.fa .cv img { width: 100%; height: 100%; object-fit: cover; }
 @media (max-width: 760px) { .fm-lic, .fm-n { display: none; } }
 @media (max-width: 760px) { .radio-tags { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px 4px; } .radio-tags::-webkit-scrollbar { display: none; } .radio-tags .chip { flex: none; } }
+/* Activity bell (replaces the status pill — fixed size, never shifts the title bar) */
+.nbell { position: relative; }
+.nbell .nb-ring { position: absolute; inset: 1px; width: calc(100% - 2px) !important; height: calc(100% - 2px) !important; transform: rotate(-90deg); fill: none; stroke-width: 2.4; opacity: 0; transition: opacity .3s; pointer-events: none; }
+.nbell .nb-ring circle { stroke: var(--s3); } .nbell .nb-ring circle.v { stroke: rgb(var(--acc-rgb)); stroke-linecap: round; stroke-dasharray: 100.5; stroke-dashoffset: calc(100.5 * (1 - var(--p, 0))); transition: stroke-dashoffset .4s ease; }
+.nbell.busy .nb-ring { opacity: 1; } .nbell.busy .nb-ic { animation: bellBreath 1.6s ease-in-out infinite; }
+@keyframes bellBreath { 50% { opacity: .55; } }
+.nbell .nb-dot { position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: rgb(var(--acc-rgb)); box-shadow: 0 0 0 2px rgba(var(--bg-rgb), .9); transform: scale(0); transition: transform .3s var(--spring); }
+.nbell.unseen .nb-dot { transform: scale(1); }
+.notes-menu { width: 320px; padding: 6px; }
+.np-pop .np-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 8px; } .np-head a { color: var(--tx3); font-size: 12px; cursor: pointer; } .np-head a:hover { color: var(--tx); }
+.np-list { display: flex; flex-direction: column; gap: 2px; max-height: 360px; overflow-y: auto; }
+.np-it { display: flex; align-items: center; gap: 10px; padding: 9px 8px; border-radius: 10px; animation: fadeUp .25s var(--spring); }
+.np-it:hover { background: var(--s1); }
+.np-ic { width: 22px; height: 22px; display: grid; place-items: center; flex: none; color: rgb(var(--acc-rgb)); } .np-ic svg { width: 16px; height: 16px; } .np-ic .spin { width: 14px; height: 14px; }
+.np-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; } .np-tx b { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .np-tx small { color: var(--tx3); font-size: 12px; }
+.np-bar { height: 3px; border-radius: 3px; background: var(--s2); overflow: hidden; } .np-bar i { display: block; height: 100%; background: var(--grad); border-radius: 3px; transition: width .4s ease; }
+.np-act { height: 28px; font-size: 12px; flex: none; }
+.np-empty { padding: 18px 10px; color: var(--tx3); font-size: 13px; text-align: center; }
+#scanPill { display: none !important; }
+.toast > span { display: inline-block; transition: opacity .14s, transform .14s; } .toast > span.swap { opacity: 0; transform: translateY(4px); }
+
+/* narrow windows: the expanded sidebar squeezes into the layout; the main card scrolls sideways if it must */
+body.side-narrow.side-drawer { --side-w: 250px; }
+@media (min-width: 761px) { #view { overflow-x: auto; } #view > .page { min-width: 470px; } }
+#main { min-width: 0; }
+.flipnum .dg-c { display: inline-block; width: .26em; height: .74em; position: relative; } .flipnum .dg-c svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: currentColor; }
+.lyr-sync { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0 0 22px; } .lyr-sync small { color: var(--tx3); font-size: 12.5px; text-align: center; }
+.np-right .lyr-sync small { color: rgba(255,255,255,.6); }
+@media (min-width: 761px) { #view > .page { min-width: 560px; } }

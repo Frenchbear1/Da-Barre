@@ -4,7 +4,7 @@
   "applicationName": "Pulse",
   "author": "David LaBarre",
   "description": "Pulse",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "defaultMode": "window",
   "port": 41730,
   "documentRoot": "/resources/",

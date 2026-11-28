@@ -22,7 +22,7 @@ async function getLyrics(t) {
   if (!t) return null; if (lyricCache.has(t.id)) return lyricCache.get(t.id);
   let text = null, src = '';
   if (t.lrc) { try { text = await app.P.readLrc(t); src = 'Synced lyrics (.lrc)'; } catch {} }
-  if (!text && lib.db.lyrics[t.id]) { text = lib.db.lyrics[t.id]; src = lib.db.lyricSrc?.[t.id] === 'LRCLIB' ? 'Lyrics from LRCLIB' : lib.db.lyricSrc?.[t.id] === 'ai' ? 'Transcribed on this device (AI)' : 'Embedded lyrics'; }
+  if (!text && lib.db.lyrics[t.id]) { text = lib.db.lyrics[t.id]; src = lib.db.lyricSrc?.[t.id] === 'LRCLIB' ? 'Lyrics from LRCLIB' : lib.db.lyricSrc?.[t.id] === 'ai' ? 'Transcribed on this device (AI)' : lib.db.lyricSrc?.[t.id] === 'synced' ? 'Lyrics synced on this device (AI)' : 'Embedded lyrics'; }
   let netFail = false;
   if (!text && !t.live) { text = await fetchLyrics(t).catch(() => { netFail = true; return null; }); if (text) src = 'Lyrics from LRCLIB'; }
   if (!text) { if (!netFail && navigator.onLine !== false) lyricCache.set(t.id, null); return null; } // offline: try again later
@@ -46,7 +46,20 @@ export async function lyricsEl(t) {
     });
     return e;
   }
-  if (!L.synced) return h(`<div class="lyrics plain">${L.plain.split(/\n{2,}/).map((p) => `<p>${esc(p)}</p>`).join('')}<div class="lyr-src">${esc(L.src)}</div></div>`);
+  if (!L.synced) {
+    const e = h(`<div class="lyrics plain">${t.live ? '' : `<div class="lyr-sync"><button class="pill solid" data-sync>${ico('spark')}Sync to the song</button><small>The AI listens for when each line is sung (on your device)</small></div>`}${L.plain.split(/\n{2,}/).map((p) => `<p>${esc(p)}</p>`).join('')}<div class="lyr-src">${esc(L.src)}</div></div>`);
+    e.querySelector('[data-sync]')?.addEventListener('click', async (ev) => {
+      const b = ev.currentTarget, st = e.querySelector('.lyr-sync small'); b.disabled = true;
+      try {
+        const { syncLyrics } = await import('./transcribe.js');
+        const r = await syncLyrics(t, L.plain, (msg, pct) => { st.textContent = msg + (pct ? ` ${Math.round(pct)}%` : ''); });
+        if (!r) { st.textContent = 'Couldn’t line the words up with this song.'; b.disabled = false; return; }
+        if (t.virtual) lyricCache.set(t.id, { ...L, synced: parseLRC(r), src: 'Synced on this device (AI)' }); else lyricCache.delete(t.id);
+        toast('Lyrics synced'); drawPanel(); if (npTab === 'lyrics') { npTab = null; npRight('lyrics'); }
+      } catch (err) { st.textContent = 'Sync failed: ' + (err.message || err); b.disabled = false; }
+    });
+    return e;
+  }
   const el = h(`<div class="lyrics synced">${L.synced.map((l, i) => `<p data-i="${i}" data-t="${l.t}">${esc(l.txt) || '♪'}</p>`).join('')}<div class="lyr-src">${esc(L.src)}</div></div>`);
   el.addEventListener('click', (e) => { const p = e.target.closest('p[data-t]'); if (p) { player.seek(+p.dataset.t + 0.01); if (!player.playing) player.play(); } });
   let last = -1; let userScroll = 0;

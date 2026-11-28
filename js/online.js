@@ -51,7 +51,9 @@ export async function fetchLyrics(t) {
       if (r && dur && r.duration && Math.abs(r.duration - dur) > 12) r = null; // probably a different version
     }
   } catch { return null; } // offline / blocked — try again next time
-  const text = r?.syncedLyrics || r?.plainLyrics || null;
+  let text = r?.syncedLyrics || r?.plainLyrics || null;
+  // second source for the words: lyrics.ovh (free, plain text) — Pulse can sync plain words to the song itself
+  if (!text && artist) { try { const o = await getJSON(`https://api.lyrics.ovh/v1/${enc(artist)}/${enc(title)}`, { timeout: 7000 }); const w = (o?.lyrics || '').replace(/^Paroles de la chanson.*\n/i, '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim(); if (w.length > 40) text = w; } catch {} }
   if (t.virtual) return text; // streamed songs: show it, don't store it in your library
   (lib.db.noLyrics ||= {});
   if (!text) { lib.db.noLyrics[t.id] = Date.now(); lib.save(); return null; }
