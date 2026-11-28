@@ -1,0 +1,19 @@
+name: Update release notes
+# Rewrites each release's description from release-notes/<tag>.md
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Edit releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for f in release-notes/*.md; do
+            tag=$(basename "$f" .md)
+            gh release view "$tag" >/dev/null 2>&1 && gh release edit "$tag" --notes-file "$f" && echo "updated $tag" || echo "skip $tag"
+          done
