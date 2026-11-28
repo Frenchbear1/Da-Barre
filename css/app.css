@@ -1110,3 +1110,25 @@ body.is-live #seek, body.is-live #npSeekBar, body.is-live #miniSeek { pointer-ev
 .stx-cv.round { border-radius: 50%; } .stx-cv img { width: 100%; height: 100%; object-fit: cover; } .stx-cv svg { width: 18px; height: 18px; opacity: .6; }
 .st-t { min-width: 0; } .st-t b { display: block; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .st-t small { opacity: .6; font-size: 12.5px; }
 .st-none, .st-note { opacity: .55; font-size: 13px; } .st-note { margin-top: 18px; }
+
+/* swipe-down-to-dismiss */
+.grab { width: 40px; height: 5px; border-radius: 3px; background: var(--s3); margin: 2px auto 10px; flex: none; }
+.np-grab { position: sticky; top: 0; z-index: 3; background: rgba(255,255,255,.45); margin: 10px auto 6px; }
+.swiping-down { transition: none !important; animation: none !important; }
+.sheet, .modal, .np-right { transition: transform .32s cubic-bezier(.2,.9,.3,1), opacity .3s; }
+.swiped-away { opacity: 0; transition: transform .22s ease-in, opacity .22s !important; }
+@media (min-width: 761px) { .grab { display: none; } }
+
+/* free music rows */
+.fm-songs { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.fm-row { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border-radius: 12px; cursor: pointer; transition: background .15s; }
+.fm-row:hover { background: var(--s1); } .fm-row:active { transform: scale(.99); }
+.fm-row img { width: 44px; height: 44px; border-radius: 9px; object-fit: cover; flex: none; background: var(--s2); }
+.fm-n { width: 22px; text-align: right; color: var(--tx3); font-size: 13px; flex: none; font-variant-numeric: tabular-nums; }
+.fm-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; } .fm-t b, .fm-t small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .fm-t b { font-weight: 600; font-size: 14px; } .fm-t small { color: var(--tx3); font-size: 12.5px; }
+.fm-lic { font-size: 10.5px; font-weight: 700; letter-spacing: .03em; color: var(--tx3); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; flex: none; }
+.fm-d { color: var(--tx3); font-size: 13px; width: 42px; text-align: right; flex: none; font-variant-numeric: tabular-nums; }
+.fa-grid { --card: 150px; } .card.fa small { display: block; color: var(--tx3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.card.fa .cv img { width: 100%; height: 100%; object-fit: cover; }
+@media (max-width: 760px) { .fm-lic, .fm-n { display: none; } }
+@media (max-width: 760px) { .radio-tags { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px 4px; } .radio-tags::-webkit-scrollbar { display: none; } .radio-tags .chip { flex: none; } }

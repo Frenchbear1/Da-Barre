@@ -140,7 +140,6 @@ const R = {
 };
 
 export const SOUNDS = [
-  { id: 'lofi', name: 'Endless Lo-fi', desc: 'Chill beats that never repeat', grad: ['#7c5cff', '#ff7ab6'], icon: 'note' },
   { id: 'rain', name: 'Rain', desc: 'Steady rain on the window', grad: ['#3b82f6', '#1e293b'], icon: 'wave' },
   { id: 'storm', name: 'Thunderstorm', desc: 'Rain with distant thunder', grad: ['#475569', '#0f172a'], icon: 'wave' },
   { id: 'ocean', name: 'Ocean', desc: 'Waves rolling in', grad: ['#06b6d4', '#0e7490'], icon: 'wave' },

@@ -17,6 +17,11 @@ Windows may show "Windows protected your PC" because the app isn't code-signed �
 - **iPhone**: the lock screen shows next/previous instead of ±10 s, mute works, songs keep playing after editing the queue, starts faster on a weak connection and works offline again
 - Fixed: a paused song could resume silently or end up paused after quick taps; the sleep timer could leave the volume low; songs that fail no longer skip forever; Previous after "Play next" goes back to the right song; removing a song from a filtered playlist removed the wrong one; dialogs closed with Esc now cancel properly; AC/DC stays one artist; and about 30 smaller fixes
 
+## What's new in 1.5.1
+- **Free Music** replaces radio: ad-free, free-to-stream Creative Commons music — search or pick a genre (Chill, Piano, Acoustic, Worship, Jazz, Classical, Cinematic…), with songs from Openverse (Jamendo, ccMixter…) and full free albums from the Internet Archive. Plays, seeks and queues like your own songs, and gets online lyrics too
+- Endless Lo-fi removed from Sounds
+- **Swipe down to close** any popup on your phone — menus, dialogs, and the lyrics / queue / devices overlays in Now Playing (even when they're empty)
+
 ## What's new in 1.5.0
 - **Radio & Sounds** (sidebar chip, phone tab, and a row on Home)
   - **Endless sounds made live on your device** — no internet, never repeats: Endless Lo-fi (generative beats, chords, bass, vinyl crackle), Rain, Thunderstorm, Ocean, Creek, Fireplace, Ambient Drift, Brown/Pink/White noise, and binaural Focus / Relax / Meditate / Sleep

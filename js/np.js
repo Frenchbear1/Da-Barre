@@ -1,5 +1,5 @@
 // Now Playing overlay, side panel (queue / lyrics / info), visualizer, sound panel, sleep timer, mini player.
-import { app, lib, player, toast, go, menu, modal, closeLayer, coverImg, hydrate, ico, setImg, setLikeBtn, burst, marquee, slider, applyAccent, hexToRgb, flip } from './core.js';
+import { app, lib, player, toast, go, menu, modal, closeLayer, swipeDown, coverImg, hydrate, ico, setImg, setLikeBtn, burst, marquee, slider, applyAccent, hexToRgb, flip } from './core.js';
 import { $, $$, esc, h, fmtTime, clamp, debounce } from './util.js';
 import { EQ_FREQS, EQ_PRESETS } from './player.js';
 import { trackMenu, albumKey, longPress } from './views.js';
@@ -24,7 +24,7 @@ async function getLyrics(t) {
   if (t.lrc) { try { text = await app.P.readLrc(t); src = 'Synced lyrics (.lrc)'; } catch {} }
   if (!text && lib.db.lyrics[t.id]) { text = lib.db.lyrics[t.id]; src = lib.db.lyricSrc?.[t.id] === 'LRCLIB' ? 'Lyrics from LRCLIB' : lib.db.lyricSrc?.[t.id] === 'ai' ? 'Transcribed on this device (AI)' : 'Embedded lyrics'; }
   let netFail = false;
-  if (!text && !t.virtual) { text = await fetchLyrics(t).catch(() => { netFail = true; return null; }); if (text) src = 'Lyrics from LRCLIB'; }
+  if (!text && !t.live) { text = await fetchLyrics(t).catch(() => { netFail = true; return null; }); if (text) src = 'Lyrics from LRCLIB'; }
   if (!text) { if (!netFail && navigator.onLine !== false) lyricCache.set(t.id, null); return null; } // offline: try again later
   const synced = /\[\d{1,3}:\d{1,2}/.test(text) ? parseLRC(text) : null;
   const r = { synced: synced && synced.length > 2 ? synced : null, plain: text.replace(/\[[^\]]*\]/g, '').trim(), src };
@@ -34,7 +34,7 @@ export async function lyricsEl(t) {
   const L = await getLyrics(t);
   if (!t) return h('<div class="empty"><p>Play something to see lyrics.</p></div>');
   if (!L) {
-    const e = h(`<div class="empty" style="padding:36px 10px"><svg><use href="#i-lyrics"/></svg><h3>No lyrics found</h3><p>${t.virtual ? 'This one doesn’t have words.' : 'Nothing online or in the file. Pulse can listen to the song and write them out with on-device AI (beta) — rough on busy mixes, but synced.'}</p>${t.virtual ? '' : `<button class="pill solid" data-ai>${ico('spark')}Transcribe lyrics</button><small class="ai-st"></small>`}</div>`);
+    const e = h(`<div class="empty" style="padding:36px 10px"><svg><use href="#i-lyrics"/></svg><h3>No lyrics found</h3><p>${t.live ? 'This one doesn’t have words.' : 'Nothing online or in the file. Pulse can listen to the song and write them out with on-device AI (beta) — rough on busy mixes, but synced.'}</p>${t.live ? '' : `<button class="pill solid" data-ai>${ico('spark')}Transcribe lyrics</button><small class="ai-st"></small>`}</div>`);
     e.querySelector('[data-ai]')?.addEventListener('click', async (ev) => {
       const b = ev.currentTarget, st = e.querySelector('.ai-st'); b.disabled = true;
       try {
@@ -238,7 +238,8 @@ export async function npRight(tab) {
   const tok = ++npTok, cur = player.current;
   const el = tab === 'lyrics' ? await lyricsEl(player.track) : tab === 'devices' ? await devicesEl() : queueEl(true);
   if (tok !== npTok || npTab !== tab || (tab === 'lyrics' && player.current !== cur)) return;
-  r.innerHTML = ''; r.appendChild(el); npLyr = tab === 'lyrics' ? el : null;
+  r.innerHTML = ''; if (app.isMobile) r.appendChild(h('<div class="grab np-grab"></div>')); r.appendChild(el); npLyr = tab === 'lyrics' ? el : null;
+  if (app.isMobile) swipeDown(r, () => npRight(null));
 }
 let lastNPTrack = null;
 export async function updateNP() {

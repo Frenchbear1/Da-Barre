@@ -15,7 +15,7 @@ async function decode16k(t) {
 let chain = Promise.resolve();
 export function transcribeLyrics(t, onStatus) { const run = chain.then(() => transcribeOne(t, onStatus)); chain = run.catch(() => {}); return run; }
 async function transcribeOne(t, onStatus) {
-  if (!t || t.virtual) return null;
+  if (!t || t.live) return null;
   onStatus?.('Reading the song…', 0);
   const audio = await decode16k(t);
   worker ||= new Worker(new URL('./transcribe-worker.js', import.meta.url), { type: 'module' });

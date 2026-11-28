@@ -14,7 +14,7 @@ export const DEFAULTS = {
   npView: 'panel',
   gest: { right: 'queue', left: 'like', miniSwipe: true, miniUp: true, npDown: true, artSwipe: true, artDouble: true, haptics: true }
 };
-export const VERSION = '1.6.0';
+export const VERSION = '1.5.1';
 export const REPO = 'Frenchbear1/Pulse';
 export const app = {
   S: null, P: null, isDesktop: false, isMobile: false,
@@ -155,6 +155,31 @@ export function markNav() {
   $('#navBack').disabled = app.hi <= 0; $('#navFwd').disabled = app.hi >= app.hist.length - 1;
 }
 
+// ---------- swipe down to dismiss (same feel as Weight-Balance) ----------
+// The sheet follows the finger 1:1 and only takes over when whatever you're touching is already scrolled to the top.
+// Closes past 110px or on a quick flick; otherwise springs back.
+export function swipeDown(el, close, when) {
+  if (!el || el._swipe) return; el._swipe = true;
+  const scrolledTop = (t) => { for (let n = t; n && n !== el.parentElement; n = n.parentElement) { if (n.scrollTop > 0 && n.scrollHeight > n.clientHeight) return false; if (n === el) break; } return true; };
+  let s = null;
+  el.addEventListener('touchstart', (e) => { if (e.touches.length !== 1 || (when && !when()) || e.target.closest('input[type=range], textarea, .slider, .no-swipe')) { s = null; return; } const t = e.touches[0]; s = { x0: t.clientX, y0: t.clientY, on: false, dy: 0, top: scrolledTop(e.target), h: [[t.clientY, e.timeStamp]] }; }, { passive: true });
+  el.addEventListener('touchmove', (e) => {
+    if (!s) return; const t = e.touches[0], dy = t.clientY - s.y0, dx = t.clientX - s.x0;
+    if (!s.on) { if (s.top && dy > 3 && dy > Math.abs(dx)) { s.on = true; s.base = dy; el.classList.add('swiping-down'); } else if (Math.abs(dy) > 3 || Math.abs(dx) > 3) { s = null; return; } else return; }
+    e.preventDefault(); s.dy = Math.max(0, dy - s.base); el.style.transform = `translateY(${s.dy}px)`; s.h.push([t.clientY, e.timeStamp]); if (s.h.length > 5) s.h.shift();
+  }, { passive: false });
+  const end = () => {
+    if (!s || !s.on) { s = null; return; }
+    const h = s.h, v = h.length > 1 ? (h[h.length - 1][0] - h[0][0]) / Math.max(1, h[h.length - 1][1] - h[0][1]) : 0;
+    el.classList.remove('swiping-down');
+    if (s.dy > 110 || v > 0.5) { el.style.transform = `translateY(${innerHeight}px)`; el.classList.add('swiped-away'); setTimeout(() => { close(); el.style.transform = ''; el.classList.remove('swiped-away'); }, 220); navigator.vibrate?.(8); }
+    else el.style.transform = '';
+    s = null;
+  };
+  el.addEventListener('touchend', end); el.addEventListener('touchcancel', end);
+}
+const grab = () => h('<div class="grab"></div>');
+
 // ---------- layer: menus / sheets / modals ----------
 export function closeLayer() {
   const l = $('#layer'); const done = l.querySelector('.modal')?._onClose; l.innerHTML = '';
@@ -172,6 +197,7 @@ export function menu(items, at, opts = {}) {
   const m = buildMenu(items, mobile, opts);
   scrim.appendChild(m);
   if (!mobile) place(m, at);
+  else { m.prepend(grab()); swipeDown(m, closeLayer); }
   return m;
 }
 function buildMenu(items, mobile, opts) {
@@ -215,6 +241,7 @@ export function modal(html, onMount) {
   scrim.appendChild(m); $('#layer').appendChild(scrim);
   $$('[data-close]', m).forEach((b) => b.addEventListener('click', closeLayer));
   onMount?.(m);
+  if (app.isMobile) { m.prepend(grab()); swipeDown(m, closeLayer); }
   const f = m.querySelector('[autofocus]'); if (f) setTimeout(() => { f.focus(); f.select?.(); }, 40);
   return m;
 }

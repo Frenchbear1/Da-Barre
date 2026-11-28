@@ -52,6 +52,8 @@ export const player = {
     const L = this.live = new Audio(); L.preload = 'none'; L.setAttribute('playsinline', '');
     L.addEventListener('play', () => this.liveMode && this.setPlaying(true));
     L.addEventListener('timeupdate', () => this.liveMode && this.emit('time'));
+    L.addEventListener('ended', () => this.liveMode && this.onEnded());
+    L.addEventListener('loadedmetadata', () => this.liveMode && this.emit('time'));
     L.addEventListener('pause', () => this.liveMode && this.setPlaying(false));
     L.addEventListener('waiting', () => this.liveMode && this.emit('buffer', true));
     L.addEventListener('playing', () => this.liveMode && this.emit('buffer', false));
@@ -245,7 +247,7 @@ export const player = {
     const t = lib.track(id); if (!t) return;
     clearTimeout(this._errT); this.cancelFade();
     this.fromUpNext = this._nextFromUp === id; this._nextFromUp = null; this._wasPaused = false;
-    if (t.live) return this.loadLive(t, autoplay);
+    if (t.live || t.ext) return this.loadLive(t, autoplay);
     if (this.liveMode) { (this.liveTrack || lib.track(this.current))?.stop?.(); this.liveTrack = null; this.live.pause(); this.live.srcObject = null; this.live.removeAttribute('src'); this.live.load(); this.liveMode = false; }
     if (this.loop && this.current !== id) this.clearLoop(true);
     this.current = id; this.countedPlay = false; this.loading = true;
@@ -308,7 +310,7 @@ export const player = {
     } else this.el.pause();
   },
   toggle() { this.playing ? this.pause() : this.play(); },
-  seek(t) { if (this.liveMode) return; const d = this.duration; if (!d && !t) { this.el.currentTime = 0; return; } this.el.currentTime = clamp(t, 0, Math.max(0, d - 0.25)); this.emit('time'); this.updatePosition(); },
+  seek(t) { if (this.liveMode && this.track?.live) return; const d = this.duration; if (!d && !t) { this.el.currentTime = 0; return; } this.el.currentTime = clamp(t, 0, Math.max(0, d - 0.25)); this.emit('time'); this.updatePosition(); },
   seekBy(dt) { this.seek(this.time + dt); },
   flushListened() { if (this._lid && this._acc) lib.listened?.(this._lid, this._acc); this._acc = 0; this._lt = 0; },
   setPlaying(v) { if (this.playing === v) return; if (!v) this.flushListened(); this.playing = v; this.emit('state', v); if ('mediaSession' in navigator) navigator.mediaSession.playbackState = v ? 'playing' : 'paused'; },

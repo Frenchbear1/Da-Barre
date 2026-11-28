@@ -850,7 +850,7 @@ R.settings = () => {
       ${opt('Lyrics', 'Synced, karaoke-style lyrics from LRCLIB (free, open) when a song has none', ot('lyrics'))}
       ${opt('Song & artist info', 'Genre, release year and album from iTunes; artist photo and bio from Wikipedia', ot('info'))}
       ${opt('Find missing covers', 'From iTunes and the Cover Art Archive, only for songs without art', ot('covers'))}
-      ${opt('Live radio', 'Free internet radio stations from radio-browser.info', ot('radio'))}
+      ${opt('Free music', 'Ad-free Creative Commons music from Openverse and the Internet Archive', ot('freemusic'))}
       <p class="set-note">No accounts or keys. Only the song title and artist are sent, and results are saved on this device. Endless sounds work offline.</p>
     </div></div>`)); }
   // gestures
