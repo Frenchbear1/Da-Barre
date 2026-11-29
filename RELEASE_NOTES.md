@@ -1,3 +1,2 @@
-- Lyrics sync automatically, working ahead on the next songs in your queue
-- Free songs and sounds can be added to your library and playlists (downloaded or streamed); edit the queue by dragging and removing
-- Shortcut links to play any playlist, album, sound or mix (iPhone Shortcuts, Windows desktop shortcuts)
+- Mini player resizing fixed (sizes no longer balloon on scaled displays)
+- Share playlists as one file, or send them to your phone over Wi-Fi with a QR code; import on any device

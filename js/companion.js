@@ -39,8 +39,7 @@ export async function openCompanion() {
   host.closing = false; host.lastSeq = 0;
   await writeJSON('cmd.json', { hb: 0, q: [] });
   await writeJSON('state.json', snapshot());
-  const M = app.S.mini; const [dw, dh] = NP.MINI_SIZES[M.layout] || NP.MINI_SIZES.bar;
-  const w = M.w?.[M.layout] || dw, h = M.h?.[M.layout] || dh;
+  const M = app.S.mini; const [w, h] = NP.miniSize(M, M.layout);
   const opts = { width: w, height: h, borderless: true, transparent: true, alwaysOnTop: !!M.onTop, resizable: false, title: 'Pulse mini player', skipTaskbar: true, enableInspector: false, exitProcessOnClose: true, processArgs: '--port=0' };
   if (M.cx != null) { opts.x = M.cx; opts.y = M.cy; } else { opts.center = true; }
   try { await N().window.create('/index.html?mini=1', opts); }
@@ -117,7 +116,8 @@ export async function runCompanion() {
       const M = s.mini;
       if (lastTop !== M.onTop) { lastTop = M.onTop; app.P.win.onTop(!!M.onTop); }
       if (lastBlur !== !!M.desktopBlur) { lastBlur = !!M.desktopBlur; app.P.fixFrame?.(lastBlur); }
-      if (lastLayout !== null && lastLayout !== M.layout) { const [w, h] = NP.MINI_SIZES[M.layout]; await app.P.win.setSize(M.w?.[M.layout] || w, M.h?.[M.layout] || h); NP.keepOnScreen(); }
+      if (lastLayout !== null && lastLayout !== M.layout) { const [w, h] = NP.miniSize(M, M.layout); await app.P.win.setSize(w, h); NP.keepOnScreen(); }
+      if (lastLayout === null) { const [w, h] = NP.miniSize(M, M.layout); await app.P.win.setSize(w, h); NP.keepOnScreen(); }
       lastLayout = M.layout;
     } else if (s && Date.now() - s.at > 9000) { N().app.exit(); return; } // main window is gone
   };

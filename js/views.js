@@ -672,6 +672,7 @@ export function rerenderTrees(typing) {
 export function nodeMenu(id, at) {
   const n = lib.node(id); if (!n) return; const ids = lib.nodeTracks(id);
   const items = [
+    { label: 'Share…', icon: 'download', action: async () => (await import('./share.js')).shareDialog([id]) },
     { label: 'Copy shortcut link', icon: 'link', action: async () => (await import('./shortcuts.js')).copyShortcut(`${n.type === 'folder' ? 'folder' : 'playlist'}:${n.name}`, n.name) },
     app.isDesktop && { label: 'Create desktop shortcut', icon: 'ext', action: () => desktopShortcut(`${n.type === 'folder' ? 'folder' : 'playlist'}:${n.name}`, n.name) },
     ids.length && { label: 'Play', icon: 'play', action: () => player.playList(ids, 0, { type: 'node', id, label: n.name }) },
@@ -896,6 +897,11 @@ R.settings = () => {
       ${opt('Download free music when added', 'Adding a free song to your library (or a playlist) saves the file' + (app.isDesktop ? ' to Music › Pulse Downloads' : ' on this device') + '. Off: it streams instead', ot('autoDownload'))}
       <p class="set-note">No accounts or keys. Only the song title and artist are sent, and results are saved on this device. Endless sounds work offline.</p>
     </div></div>`)); }
+  // share & transfer
+  el.appendChild(h(`<div><h3>Share & transfer</h3><div class="set-group">
+    ${opt('Share playlists', 'Pick playlists or folders and make one file with the songs, folders, likes and lyrics' + (app.isDesktop ? ' — or send it straight to your phone on the same Wi-Fi' : ''), `<button class="pill" data-share>${ico('download')}Share…</button>`)}
+    ${opt('Import a Pulse file', 'Adds the playlists from a shared file; songs you already have are matched, not copied', `<button class="pill" data-import-share>${ico('plus')}Import…</button>`)}
+  </div></div>`));
   // shortcuts
   { const links = [['liked', 'Liked Songs'], ['all', 'Shuffle all my music'], ['recent', 'Recently Played'], ...[...lib.idx.genres.values()].sort((a, b) => b.tracks.length - a.tracks.length).slice(0, 4).map((g) => ['genre:' + g.name, g.name + ' mix']), ['sound:rain', 'Rain'], ['sound:ocean', 'Ocean'], ['sound:brown', 'Brown noise'], ['sound:sleep', 'Binaural · Sleep'], ['free:piano', 'Free piano music']];
     el.appendChild(h(`<div><h3>Shortcuts</h3><div class="set-group">
@@ -929,6 +935,8 @@ R.settings = () => {
   el.addEventListener('click', async (e) => {
     const t = e.target;
     const on = t.closest('[data-online]'); if (on) { const k = on.dataset.online; S.online ||= {}; S.online[k] = S.online[k] === false; on.classList.toggle('on', S.online[k] !== false); app.saveS(); return; }
+    if (t.closest('[data-share]')) { import('./share.js').then((m) => m.shareDialog()); return; }
+    if (t.closest('[data-import-share]')) { import('./share.js').then((m) => m.importDialog()); return; }
     const sc = t.closest('[data-sc]'); if (sc) { import('./shortcuts.js').then((m) => m.copyShortcut(sc.dataset.sc)); return; }
     const gg = t.closest('[data-gest]'); if (gg) { const k = gg.dataset.gest; S.gest[k] = !S.gest[k]; gg.classList.toggle('on', S.gest[k]); app.saveS(); return; }
     const tg = t.closest('[data-tog]'); if (tg) { const k = tg.dataset.tog; S[k] = !S[k]; tg.classList.toggle('on', S[k]); app.saveS(); applyTheme(); if (k === 'leveler') player.applyLeveler(); return; }

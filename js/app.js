@@ -104,8 +104,10 @@ function wireGrips() {
         let w = s.width, hh = s.height, x = pos.x, y = pos.y;
         if (mode.includes('r')) w = Math.max(minW, s.width + dx);
         if (mode.includes('b')) hh = Math.max(minH, s.height + dy);
-        if (mode.includes('l')) { w = Math.max(minW, s.width - dx); x = pos.x + (s.width - w) * dpr; }
-        if (mode.includes('t')) { hh = Math.max(minH, s.height - dy); y = pos.y + (s.height - hh) * dpr; }
+        const maxW = (screen.availWidth || 4000) - 20, maxH = (screen.availHeight || 3000) - 20;
+        w = Math.min(w, maxW); hh = Math.min(hh, maxH);
+        if (mode.includes('l')) { w = Math.min(maxW, Math.max(minW, s.width - dx)); x = pos.x + (s.width - w) * dpr; }
+        if (mode.includes('t')) { hh = Math.min(maxH, Math.max(minH, s.height - dy)); y = pos.y + (s.height - hh) * dpr; }
         W.setSize(w, hh); if (x !== pos.x || y !== pos.y) W.move(x, y);
       }, 16);
       const up = () => { g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); if (mini) { document.dispatchEvent(new CustomEvent('miniresized')); NP.keepOnScreen(); } };

@@ -440,6 +440,13 @@ export function sleepMenu(at) {
 }
 
 // ---------------- Mini player (desktop) ----------------
+export function miniSize(M, layout) {
+  const [dw, dh] = MINI_SIZES[layout] || MINI_SIZES.bar;
+  let w = M.w?.[layout] || dw, h = M.h?.[layout] || dh;
+  // sizes saved by older versions could be inflated by the display scale — fall back to defaults if they don't fit
+  if (w > screen.availWidth * 0.8 || h > screen.availHeight * 0.85) { w = dw; h = dh; if (M.w) delete M.w[layout]; if (M.h) delete M.h[layout]; }
+  return [w, h];
+}
 export const MINI_SIZES = { bar: [420, 104], card: [300, 440], square: [270, 270], strip: [440, 46], art: [220, 220] };
 let saved = null;
 // Keep the mini player fully on the screen it's on (after dragging, resizing or switching layouts)
@@ -464,9 +471,8 @@ export async function enterMini() {
   const W = app.P.win; closeNP(); closeLayer();
   try { saved = { size: await W.getSize(), pos: await W.getPos(), max: await W.isMax() }; if (saved.max) await W.unmax(); } catch {}
   document.body.classList.add('mini'); applyMini(); updateMini(true);
-  const [w, h] = MINI_SIZES[app.S.mini.layout] || MINI_SIZES.bar;
-  const mw = app.S.mini.w?.[app.S.mini.layout], mh = app.S.mini.h?.[app.S.mini.layout];
-  await W.setSize(mw || w, mh || h);
+  const [w, h] = miniSize(app.S.mini, app.S.mini.layout);
+  await W.setSize(w, h);
   if (app.S.mini.x != null) await W.move(app.S.mini.x, app.S.mini.y);
   W.onTop(app.S.mini.onTop); keepOnScreen();
   if (app.S.mini.desktopBlur) app.P.fixFrame?.(true);
@@ -533,7 +539,7 @@ function wireMini() {
       const order = ['bar', 'card', 'square', 'strip', 'art']; const W = app.P.win;
       try { const s = await W.getSize(); (M.w ||= {})[M.layout] = s.width; (M.h ||= {})[M.layout] = s.height; } catch {}
       M.layout = order[(order.indexOf(M.layout) + 1) % order.length]; app.saveS(); applyMini(); updateMini(true);
-      const [w, h] = MINI_SIZES[M.layout]; await W.setSize(M.w?.[M.layout] || w, M.h?.[M.layout] || h); keepOnScreen();
+      const [w, h] = miniSize(M, M.layout); await W.setSize(w, h); keepOnScreen();
     } else if (k === 'custom') { if (app.companion) companionSend('custom'); else await exitMiniForCustom(); }
   });
   // drag window from anywhere that's not a control
@@ -549,7 +555,7 @@ function wireMini() {
 }
 function miniMenu(at) {
   const M = app.S.mini;
-  menu([{ header: 'Layout' }, ...[['bar', 'Bar'], ['card', 'Card'], ['square', 'Square cover'], ['strip', 'Slim strip'], ['art', 'Cover only']].map(([k, l]) => ({ label: l, checked: M.layout === k, action: async () => { M.layout = k; app.saveS(); applyMini(); updateMini(true); const [w, h] = MINI_SIZES[k]; await app.P.win.setSize(M.w?.[k] || w, M.h?.[k] || h); keepOnScreen(); } })), '-', { label: 'Customize…', icon: 'palette', action: () => (app.companion ? companionSend('custom') : exitMiniForCustom()) }, { label: M.onTop ? 'Unpin from top' : 'Always on top', icon: 'pin', action: () => { M.onTop = !M.onTop; app.P.win.onTop(M.onTop); applyMini(); app.saveS(); } }, { label: 'Back to full player', icon: 'expand', action: exitMini }], at);
+  menu([{ header: 'Layout' }, ...[['bar', 'Bar'], ['card', 'Card'], ['square', 'Square cover'], ['strip', 'Slim strip'], ['art', 'Cover only']].map(([k, l]) => ({ label: l, checked: M.layout === k, action: async () => { M.layout = k; app.saveS(); applyMini(); updateMini(true); const [w, h] = miniSize(M, k); await app.P.win.setSize(w, h); keepOnScreen(); } })), '-', { label: 'Customize…', icon: 'palette', action: () => (app.companion ? companionSend('custom') : exitMiniForCustom()) }, { label: M.onTop ? 'Unpin from top' : 'Always on top', icon: 'pin', action: () => { M.onTop = !M.onTop; app.P.win.onTop(M.onTop); applyMini(); app.saveS(); } }, { label: 'Back to full player', icon: 'expand', action: exitMini }], at);
 }
 async function exitMiniForCustom() { await exitMini(); miniCustomize(); }
 export function miniCustomize() {
