@@ -175,13 +175,50 @@ export function albumKey(t) { return albumKeyOf(t); }
 // Track menu (context) & playlist picker
 // =====================================================================
 export function playlistPicker(ids, excludeId) {
-  const items = [{ label: 'New playlist', icon: 'plus', action: async () => { const name = await prompt('New playlist', '', 'My playlist'); if (!name) return; const n = lib.createNode('playlist', name); lib.addToPlaylist(n.id, ids); toast(`Added to ${name}`); } }, '-'];
-  const walk = (list, depth) => { for (const id of list) { const n = lib.node(id); if (!n) continue; if (n.type === 'folder') { items.push({ header: '  '.repeat(depth) + n.name }); walk(n.children, depth + 1); } else if (n.id !== excludeId) items.push({ label: n.name, icon: 'playlist', indent: depth, filter: n.name, action: () => { const c = lib.addToPlaylist(n.id, ids); toast(c ? `Added ${c > 1 ? c + ' songs' : ''} to ${n.name}`.replace('  ', ' ') : 'Already in ' + n.name); } }); } };
+  // ids can be a function: free songs/sounds are added to the library first, then to the playlist
+  const get = async () => (typeof ids === 'function' ? await ids() : ids);
+  const items = [{ label: 'New playlist', icon: 'plus', action: async () => { const name = await prompt('New playlist', '', 'My playlist'); if (!name) return; const n = lib.createNode('playlist', name); lib.addToPlaylist(n.id, await get()); toast(`Added to ${name}`); } }, '-'];
+  const walk = (list, depth) => { for (const id of list) { const n = lib.node(id); if (!n) continue; if (n.type === 'folder') { items.push({ header: '  '.repeat(depth) + n.name }); walk(n.children, depth + 1); } else if (n.id !== excludeId) items.push({ label: n.name, icon: 'playlist', indent: depth, filter: n.name, action: async () => { const c = lib.addToPlaylist(n.id, await get()); toast(c ? `Added ${c > 1 ? c + ' songs' : ''} to ${n.name}`.replace('  ', ' ') : 'Already in ' + n.name); } }); } };
   walk(lib.db.rootNodes, 0);
   return items;
 }
+// Menu for free songs and sounds that aren't in your library yet
+function freeMenu(list, at) {
+  const S = () => import('./save.js');
+  const sounds = list.filter((x) => x.gen), songs = list.filter((x) => x.ext);
+  const add = async () => {
+    const m = await S(); const ids = [];
+    if (songs.length) ids.push(...(await m.addFreeToLibrary(songs)));
+    if (sounds.length) { const { SOUNDS } = await import('./ambient.js'); for (const x of sounds) { const so = SOUNDS.find((y) => 'v:snd:' + y.id === x.id); const id = so && (await m.saveSound(so)); if (id) ids.push(id); } }
+    return ids.filter(Boolean);
+  };
+  const t = list[0], one = list.length === 1;
+  const items = [
+    { label: one ? 'Play' : `Play ${list.length}`, icon: 'play', action: () => player.playList(list.map((x) => x.id), 0, { type: 'sel', label: 'Selection' }, { shuffle: false }) },
+    { label: 'Add to queue', icon: 'plus', action: () => { player.addToQueue(list.map((x) => x.id)); toast('Added to queue'); } },
+    '-',
+    { label: sounds.length ? 'Save to library (10-min loop)' : autoLib() ? 'Add to library (downloads)' : 'Add to library', icon: 'download', action: add },
+    { label: 'Add to playlist', icon: 'playlist', sub: () => playlistPicker(add), searchSub: Object.keys(lib.db.nodes).length > 8 },
+    songs.length && !autoLib() && { label: 'Download to this device', icon: 'download', action: async () => { const m = await S(); for (const x of songs) await m.downloadFree(x); } },
+    one && t.link && { label: 'Open source page', icon: 'ext', action: () => app.P.openURL?.(t.link) }
+  ];
+  const head = `<div class="sheet-head"><div class="sw"><img src="${esc(t.cover || '')}" alt=""></div><div><b>${esc(one ? t.title : list.length + ' items')}</b><small>${esc(one ? t.artist : '')}${t.license ? ' • ' + esc(t.license) : ''}</small></div></div>`;
+  menu(items.filter((x) => x), at, { head });
+}
+const autoLib = () => app.S.online?.autoDownload !== false;
+// Windows: a desktop shortcut that starts Pulse playing something (or tells the open Pulse to)
+async function desktopShortcut(spec, name) {
+  try {
+    const exe = (window.NL_ARGS?.[0] || '').replace(/\//g, '\\'); if (!exe) throw new Error('exe path unknown');
+    const ps = `$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\${name.replace(/[^\w\s-]/g, '').trim() || 'Pulse'} (Pulse).lnk'); $s.TargetPath='${exe.replace(/'/g, "''")}'; $s.Arguments='--play="${spec.replace(/'/g, "''").replace(/"/g, '')}"'; $s.IconLocation='${exe.replace(/'/g, "''")},0'; $s.Save()`;
+    const enc = btoa(String.fromCharCode(...new Uint8Array(new Uint16Array([...ps].map((c) => c.charCodeAt(0))).buffer)));
+    const r = await window.Neutralino.os.execCommand(`powershell -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand ${enc}`);
+    toast(r.exitCode === 0 ? `Shortcut “${name}” is on your desktop — pin it to Start or the taskbar too` : 'Couldn’t create the shortcut');
+  } catch (e) { toast('Couldn’t create the shortcut'); }
+}
 export function trackMenu(ids, at, ctx = {}) {
   const t = T(ids[0]); if (!t) return;
+  if (ids.every((i) => lib.track(i)?.virtual)) return freeMenu(ids.map((i) => lib.track(i)), at);
   const one = ids.length === 1; const liked = ids.every((i) => lib.isLiked(i));
   const items = [
     { label: one ? 'Play' : `Play ${ids.length} songs`, icon: 'play', action: () => player.playList(ids, 0, { type: 'sel', label: 'Selection' }) },
@@ -194,7 +231,9 @@ export function trackMenu(ids, at, ctx = {}) {
     one && { label: 'Go to album', icon: 'album', action: () => go('album', { key: albumKey(t) }) },
     one && { label: 'Go to folder', icon: 'folder', action: () => { const root = lib.db.roots.find((r) => r.id === t.root); go('folders', { key: '/' + [root?.name || 'Imported', ...(t.dirs || [])].join('/') }); } },
     one && { label: 'Song info', icon: 'info', action: () => songInfo(t) },
-    one && app.isDesktop && { label: 'Show in File Explorer', icon: 'folder', action: () => app.P.revealTrack(t, lib.db.roots.find((r) => r.id === t.root)) },
+    t.ext && { label: 'Download to this device', icon: 'download', action: async () => { const S = await import('./save.js'); for (const i of ids) { const x = lib.track(i); if (x?.ext) await S.downloadFree(x); } } },
+    one && t.link && { label: 'Open source page', icon: 'ext', action: () => app.P.openURL?.(t.link) },
+    one && app.isDesktop && !t.ext && { label: 'Show in File Explorer', icon: 'folder', action: () => app.P.revealTrack(t, lib.db.roots.find((r) => r.id === t.root)) },
     ctx.playlist && '-',
     ctx.playlist && { label: 'Remove from this playlist', icon: 'x', action: () => { lib.removeFromPlaylist(ctx.playlist, ctx.indices); refresh(); } },
     '-',
@@ -410,7 +449,7 @@ R.album = ({ key }) => {
   const hero = heroEl({ kind: 'Album', title: al.name, art: al.cover ? coverImg(al.cover, false) : ico('album'), color, stats: `${lib.idx.artists.has(norm(al.artist)) ? `<a data-artist="${esc(norm(al.artist))}"><b>${esc(al.artist)}</b></a>` : `<b>${esc(al.artist)}</b>`}${al.year ? ' • ' + al.year : ''} • ${plural(al.tracks.length, 'song')}${discs > 1 ? ` (${discs} discs)` : ''}, ${fmtLong(sumDur(al.tracks))}` });
   hero.addEventListener('click', (e) => { const a = e.target.closest('[data-artist]'); if (a) go('artist', { key: a.dataset.artist }); });
   const el = listPage({ title: al.name, ids: al.tracks, source: { type: 'album', id: key, label: al.name }, hero, numbers: 'track', album: false });
-  const more = h(`<button class="ib" title="More">${ico('more')}</button>`); more.onclick = () => menu([{ label: 'Add to queue', icon: 'plus', action: () => player.addToQueue(al.tracks) }, { label: 'Add to playlist', icon: 'playlist', sub: () => playlistPicker(al.tracks) }, lib.idx.artists.has(norm(al.artist)) && { label: 'Go to artist', icon: 'artist', action: () => go('artist', { key: norm(al.artist) }) }], { el: more });
+  const more = h(`<button class="ib" title="More">${ico('more')}</button>`); more.onclick = () => menu([{ label: 'Add to queue', icon: 'plus', action: () => player.addToQueue(al.tracks) }, { label: 'Copy shortcut link', icon: 'link', action: async () => (await import('./shortcuts.js')).copyShortcut('album:' + al.name, al.name) }, app.isDesktop && { label: 'Create desktop shortcut', icon: 'ext', action: () => desktopShortcut('album:' + al.name, al.name) }, { label: 'Add to playlist', icon: 'playlist', sub: () => playlistPicker(al.tracks) }, lib.idx.artists.has(norm(al.artist)) && { label: 'Go to artist', icon: 'artist', action: () => go('artist', { key: norm(al.artist) }) }], { el: more });
   el.querySelector('.actions [data-a=shuffle]').after(more);
   // more by artist
   const ar = lib.idx.artists.get(norm(al.artist));
@@ -633,6 +672,8 @@ export function rerenderTrees(typing) {
 export function nodeMenu(id, at) {
   const n = lib.node(id); if (!n) return; const ids = lib.nodeTracks(id);
   const items = [
+    { label: 'Copy shortcut link', icon: 'link', action: async () => (await import('./shortcuts.js')).copyShortcut(`${n.type === 'folder' ? 'folder' : 'playlist'}:${n.name}`, n.name) },
+    app.isDesktop && { label: 'Create desktop shortcut', icon: 'ext', action: () => desktopShortcut(`${n.type === 'folder' ? 'folder' : 'playlist'}:${n.name}`, n.name) },
     ids.length && { label: 'Play', icon: 'play', action: () => player.playList(ids, 0, { type: 'node', id, label: n.name }) },
     ids.length && { label: 'Shuffle play', icon: 'shuffle', action: () => player.playList(ids, 0, { type: 'node', id, label: n.name }, { shuffle: true, randomStart: true }) },
     ids.length && { label: 'Add to queue', icon: 'queue', action: () => { player.addToQueue(ids); toast('Added to queue'); } },
@@ -847,11 +888,19 @@ R.settings = () => {
   // online
   { const O = (S.online ||= {}); const ot = (k) => `<div class="tog ${O[k] !== false ? 'on' : ''}" data-online="${k}"></div>`;
     el.appendChild(h(`<div><h3>Online</h3><div class="set-group">
-      ${opt('Lyrics', 'Synced, karaoke-style lyrics from LRCLIB (free, open) when a song has none', ot('lyrics'))}
+      ${opt('Lyrics', 'Synced, karaoke-style lyrics from LRCLIB and lyrics.ovh when a song has none', ot('lyrics'))}
+      ${opt('Sync lyrics automatically (AI)', 'For the playing song and the next two: lines the words up with the music, or writes them out if none exist. Runs on your device; uses some processor while it works', ot('autoLyrics'))}
       ${opt('Song & artist info', 'Genre, release year and album from iTunes; artist photo and bio from Wikipedia', ot('info'))}
       ${opt('Find missing covers', 'From iTunes and the Cover Art Archive, only for songs without art', ot('covers'))}
       ${opt('Free music', 'Ad-free Creative Commons music from Openverse and the Internet Archive', ot('freemusic'))}
+      ${opt('Download free music when added', 'Adding a free song to your library (or a playlist) saves the file' + (app.isDesktop ? ' to Music › Pulse Downloads' : ' on this device') + '. Off: it streams instead', ot('autoDownload'))}
       <p class="set-note">No accounts or keys. Only the song title and artist are sent, and results are saved on this device. Endless sounds work offline.</p>
+    </div></div>`)); }
+  // shortcuts
+  { const links = [['liked', 'Liked Songs'], ['all', 'Shuffle all my music'], ['recent', 'Recently Played'], ...[...lib.idx.genres.values()].sort((a, b) => b.tracks.length - a.tracks.length).slice(0, 4).map((g) => ['genre:' + g.name, g.name + ' mix']), ['sound:rain', 'Rain'], ['sound:ocean', 'Ocean'], ['sound:brown', 'Brown noise'], ['sound:sleep', 'Binaural · Sleep'], ['free:piano', 'Free piano music']];
+    el.appendChild(h(`<div><h3>Shortcuts</h3><div class="set-group">
+      <p class="set-note">Start playing anything from a link — any playlist, folder or album has <b>Copy shortcut link</b> in its ⋯ menu${app.isDesktop ? ', and <b>Create desktop shortcut</b> for a one-click icon' : ''}. On iPhone: Shortcuts app → <b>+</b> → <b>Open URLs</b> → paste a link → name it (e.g. “Play Worship”) so Siri can run it. iPhone opens these links in Safari, which keeps its own library — sounds and free music always work there.</p>
+      ${links.map(([spec, label]) => `<div class="opt"><div class="l"><b>${esc(label)}</b><small class="mono">?play=${esc(spec)}</small></div><div class="r"><button class="pill" data-sc="${esc(spec)}">${ico('link')}Copy link</button></div></div>`).join('')}
     </div></div>`)); }
   // gestures
   if (!app.isDesktop) {
@@ -880,6 +929,7 @@ R.settings = () => {
   el.addEventListener('click', async (e) => {
     const t = e.target;
     const on = t.closest('[data-online]'); if (on) { const k = on.dataset.online; S.online ||= {}; S.online[k] = S.online[k] === false; on.classList.toggle('on', S.online[k] !== false); app.saveS(); return; }
+    const sc = t.closest('[data-sc]'); if (sc) { import('./shortcuts.js').then((m) => m.copyShortcut(sc.dataset.sc)); return; }
     const gg = t.closest('[data-gest]'); if (gg) { const k = gg.dataset.gest; S.gest[k] = !S.gest[k]; gg.classList.toggle('on', S.gest[k]); app.saveS(); return; }
     const tg = t.closest('[data-tog]'); if (tg) { const k = tg.dataset.tog; S[k] = !S[k]; tg.classList.toggle('on', S[k]); app.saveS(); applyTheme(); if (k === 'leveler') player.applyLeveler(); return; }
     const pr = t.closest('[data-preset]'); if (pr) { applyPreset(pr.dataset.preset); refresh(); return; }

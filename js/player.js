@@ -204,6 +204,9 @@ export const player = {
   clearUpNext() { this.upNext = []; this.preloaded = null; this.emit('queue'); },
   moveUpNext(from, to) { const [x] = this.upNext.splice(from, 1); this.upNext.splice(to, 0, x); this.preloaded = null; this.emit('queue'); },
   upcomingContext(max = 80) { const out = []; for (let p = this.pos + 1; p < this.order.length && out.length < max; p++) out.push({ id: this.ctxList[this.order[p]], p }); if (this.repeat === 'all') for (let p = 0; p <= this.pos && out.length < max; p++) out.push({ id: this.ctxList[this.order[p]], p }); return out; },
+  // edit the "Next from …" part of the queue (positions after the current song)
+  removeContext(p) { if (p <= this.pos || p >= this.order.length) return; this.order.splice(p, 1); this.preloaded = null; this.emit('queue'); },
+  moveContext(from, to) { if (from <= this.pos || to <= this.pos || from >= this.order.length) return; const [x] = this.order.splice(from, 1); this.order.splice(Math.min(to, this.order.length), 0, x); this.preloaded = null; this.emit('queue'); },
   jumpTo(p) { this.pos = p; this.load(this.ctxList[this.order[p]], true); this.emit('queue'); },
   peekNext() {
     if (this.repeat === 'one') return this.current;
@@ -365,7 +368,7 @@ export const player = {
   onEnded() {
     if (this.sleep?.mode === 'track') { this.sleepFire(); return; }
     if (this.loop) { this.loopHit(); return; }
-    if (this.repeat === 'one') { this.countedPlay = false; this.seek(0); this.play(); return; }
+    if (this.repeat === 'one' || (this.track?.loop && this.repeat === 'off' && !this.upNext.length)) { this.countedPlay = false; this.seek(0); this.play(); return; } // saved sounds loop until you move on
     this.next(false);
   },
 

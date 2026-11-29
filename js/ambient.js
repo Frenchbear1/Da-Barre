@@ -5,7 +5,9 @@
 const SR = 44100;
 // Schedule the next random event, but hold off while the sound is paused (a suspended context) so events
 // don't pile up and all fire at once on resume.
-const tick = (ctx, fn, ms) => setTimeout(() => (ctx.state === 'closed' ? 0 : ctx.state === 'running' ? fn() : tick(ctx, fn, 400)), ms);
+// Offline rendering (saving a sound as a file) runs the same recipes on a virtual clock instead of timers
+const now = (ctx) => (ctx._off ? ctx._t : ctx.currentTime);
+const tick = (ctx, fn, ms) => { if (ctx._off) { ctx._q.push([ctx._t + ms / 1000, fn]); return; } setTimeout(() => (ctx.state === 'closed' ? 0 : ctx.state === 'running' ? fn() : tick(ctx, fn, 400)), ms); };
 function noiseBuffer(ctx, kind, secs = 8) {
   const n = ctx.sampleRate * secs, b = ctx.createBuffer(2, n, ctx.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
@@ -39,14 +41,14 @@ const R = {
     const drops = ctx.createBiquadFilter(); drops.type = 'bandpass'; drops.frequency.value = 3200; drops.Q.value = 1.4; drops.connect(out);
     const pan = ctx.createStereoPanner(); pan.connect(drops);
     let alive = true;
-    const drip = () => { if (!alive) return; const t = ctx.currentTime; const s = ctx.createBufferSource(); s.buffer = white; const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.25 + Math.random() * 0.35, t + 0.004); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05 + Math.random() * 0.06); pan.pan.setValueAtTime(Math.random() * 2 - 1, t); s.connect(g); g.connect(pan); s.start(t, Math.random() * 3, 0.15); tick(ctx, drip, 25 + Math.random() * 140); };
+    const drip = () => { if (!alive) return; const t = now(ctx); const s = ctx.createBufferSource(); s.buffer = white; const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.25 + Math.random() * 0.35, t + 0.004); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05 + Math.random() * 0.06); pan.pan.setValueAtTime(Math.random() * 2 - 1, t); s.connect(g); g.connect(pan); s.start(t, Math.random() * 3, 0.15); tick(ctx, drip, 25 + Math.random() * 140); };
     drip(); return { stop() { alive = false; } };
   },
   storm(ctx, out) {
     const r = R.rain(ctx, out); const brown = noiseBuffer(ctx, 'brown');
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 120; lp.connect(out);
     let alive = true;
-    const thunder = () => { if (!alive) return; const t = ctx.currentTime; const s = ctx.createBufferSource(); s.buffer = brown; const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1.4, t + 0.6 + Math.random()); g.gain.exponentialRampToValueAtTime(0.001, t + 6 + Math.random() * 4); s.connect(g); g.connect(lp); s.start(t, Math.random() * 3); tick(ctx, thunder, 18000 + Math.random() * 30000); };
+    const thunder = () => { if (!alive) return; const t = now(ctx); const s = ctx.createBufferSource(); s.buffer = brown; const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1.4, t + 0.6 + Math.random()); g.gain.exponentialRampToValueAtTime(0.001, t + 6 + Math.random() * 4); s.connect(g); g.connect(lp); s.start(t, Math.random() * 3); tick(ctx, thunder, 18000 + Math.random() * 30000); };
     tick(ctx, thunder, 6000); return { stop() { alive = false; r.stop(); } };
   },
   ocean(ctx, out) {
@@ -54,7 +56,7 @@ const R = {
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500; lp.connect(out);
     const surf = loop(ctx, p, lp, 0.6), body = loop(ctx, b, lp, 0.5);
     let alive = true;
-    const wave = () => { if (!alive) return; const t = ctx.currentTime, len = 7 + Math.random() * 6, peak = 0.6 + Math.random() * 0.5;
+    const wave = () => { if (!alive) return; const t = now(ctx), len = 7 + Math.random() * 6, peak = 0.6 + Math.random() * 0.5;
       for (const g of [surf.g.gain, body.g.gain]) { g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(peak, t + len * 0.45); g.linearRampToValueAtTime(0.12, t + len); }
       lp.frequency.cancelScheduledValues(t); lp.frequency.setValueAtTime(lp.frequency.value, t); lp.frequency.linearRampToValueAtTime(1400 + Math.random() * 900, t + len * 0.5); lp.frequency.linearRampToValueAtTime(350, t + len);
       tick(ctx, wave, len * 1000 - 200); };
@@ -70,7 +72,7 @@ const R = {
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 300; lp.connect(out); const bed = loop(ctx, b, lp, 1); lfo(ctx, bed.g.gain, 0.4, 0.25, 0.9);
     const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800; hp.connect(out);
     let alive = true;
-    const crack = () => { if (!alive) return; const t = ctx.currentTime, n = Math.random() < 0.25 ? 3 : 1;
+    const crack = () => { if (!alive) return; const t = now(ctx), n = Math.random() < 0.25 ? 3 : 1;
       for (let k = 0; k < n; k++) { const s = ctx.createBufferSource(); s.buffer = w; const g = ctx.createGain(); const tt = t + k * 0.03; g.gain.setValueAtTime(0.6 * Math.random() + 0.2, tt); g.gain.exponentialRampToValueAtTime(0.001, tt + 0.02 + Math.random() * 0.03); s.connect(g); g.connect(hp); s.start(tt, Math.random() * 2, 0.08); }
       tick(ctx, crack, 60 + Math.random() * 600); };
     crack(); return { stop() { alive = false; } };
@@ -93,7 +95,7 @@ const R = {
     // vinyl
     const crackle = ctx.createBiquadFilter(); crackle.type = 'highpass'; crackle.frequency.value = 2500; crackle.connect(out); loop(ctx, noiseBuffer(ctx, 'pink'), crackle, 0.035);
     const hiss = noiseBuffer(ctx, 'white', 2); let alive = true;
-    const pop = () => { if (!alive) return; const t = ctx.currentTime; const s = ctx.createBufferSource(); s.buffer = hiss; const g = ctx.createGain(); g.gain.setValueAtTime(0.15 * Math.random(), t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.01); s.connect(g); g.connect(crackle); s.start(t, Math.random(), 0.02); tick(ctx, pop, 80 + Math.random() * 500); }; pop();
+    const pop = () => { if (!alive) return; const t = now(ctx); const s = ctx.createBufferSource(); s.buffer = hiss; const g = ctx.createGain(); g.gain.setValueAtTime(0.15 * Math.random(), t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.01); s.connect(g); g.connect(crackle); s.start(t, Math.random(), 0.02); tick(ctx, pop, 80 + Math.random() * 500); }; pop();
     const keys = (t, midi, dur, vel = 0.12) => { const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(); o1.type = 'sine'; o2.type = 'triangle'; o1.frequency.value = mtof(midi); o2.frequency.value = mtof(midi) * 1.002; const g = ctx.createGain(); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(2400, t); f.frequency.exponentialRampToValueAtTime(700, t + dur);
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + 0.015); g.gain.exponentialRampToValueAtTime(vel * 0.4, t + 0.4); g.gain.exponentialRampToValueAtTime(0.0008, t + dur + 0.6);
       o1.connect(f); o2.connect(f); f.connect(g); g.connect(master); g.connect(verb); o1.start(t); o2.start(t); o1.stop(t + dur + 0.7); o2.stop(t + dur + 0.7); };
@@ -130,7 +132,7 @@ const R = {
     const verb = reverb(ctx, 5, 2); const wet = ctx.createGain(); wet.gain.value = 0.6; verb.connect(wet); wet.connect(out);
     const dry = ctx.createGain(); dry.gain.value = 0.4; dry.connect(out); let alive = true;
     const scale = [0, 2, 4, 7, 9]; let root = 45 + Math.floor(Math.random() * 7);
-    const chord = () => { if (!alive) return; const t = ctx.currentTime, len = 9 + Math.random() * 6;
+    const chord = () => { if (!alive) return; const t = now(ctx), len = 9 + Math.random() * 6;
       const notes = [0, 7, 12, scale[Math.floor(Math.random() * 5)] + 12, scale[Math.floor(Math.random() * 5)] + 19];
       for (const n of notes) { const o = ctx.createOscillator(); o.type = Math.random() < 0.5 ? 'sine' : 'triangle'; o.frequency.value = mtof(root + n); o.detune.value = Math.random() * 10 - 5; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900; const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + len * 0.4); g.gain.linearRampToValueAtTime(0, t + len * 1.3); o.connect(f); f.connect(g); g.connect(dry); g.connect(verb); o.start(t); o.stop(t + len * 1.35); }
       if (Math.random() < 0.4) root = 45 + [0, 2, 5, 7][Math.floor(Math.random() * 4)];
@@ -184,3 +186,34 @@ export function soundTrack(s) {
     stop() { try { inst?.stop(); ctx?.close(); } catch {} ctx = null; inst = null; dest = null; }
   };
 }
+
+// ---------- Save a sound as a file: render N minutes offline, crossfade the ends so it loops seamlessly ----------
+export async function renderSound(s, secs = 600, onProgress) {
+  const sr = 24000, ch = s.recipe === 'binaural' ? 2 : 1, xf = 4; // 4 s crossfade for the loop seam
+  const total = secs + xf;
+  const ctx = new OfflineAudioContext(ch, Math.ceil(total * sr), sr); ctx._off = true; ctx._t = 0; ctx._q = [];
+  const out = ctx.createGain(); out.connect(ctx.destination);
+  R[s.recipe || s.id](ctx, out, s.opt);
+  while (ctx._q.length) { ctx._q.sort((a, b) => a[0] - b[0]); const [at, fn] = ctx._q.shift(); if (at >= total) continue; ctx._t = at; fn(); }
+  onProgress?.(30);
+  const buf = await ctx.startRendering(); onProgress?.(80);
+  const n = Math.floor(secs * sr), f = Math.floor(xf * sr), chans = [];
+  for (let c = 0; c < ch; c++) {
+    const d = buf.getChannelData(c), o = new Float32Array(n);
+    o.set(d.subarray(0, n));
+    for (let i = 0; i < f; i++) { const k = i / f; o[i] = d[n + i] * (1 - k) + d[i] * k; } // tail fades into the head → seamless loop
+    let peak = 0; for (let i = 0; i < n; i += 7) peak = Math.max(peak, Math.abs(o[i])); const gain = peak > 0.98 ? 0.98 / peak : 1;
+    if (gain !== 1) for (let i = 0; i < n; i++) o[i] *= gain;
+    chans.push(o);
+  }
+  return wav(chans, sr);
+}
+function wav(chans, sr) {
+  const ch = chans.length, n = chans[0].length, bytes = n * ch * 2, b = new ArrayBuffer(44 + bytes), v = new DataView(b);
+  const w = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + bytes, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * ch * 2, true); v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, bytes, true);
+  let o = 44; for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) { const x = Math.max(-1, Math.min(1, chans[c][i])); v.setInt16(o, x < 0 ? x * 0x8000 : x * 0x7fff, true); o += 2; }
+  return new Blob([b], { type: 'audio/wav' });
+}
+export const soundCoverOf = (s) => svgCover(s);

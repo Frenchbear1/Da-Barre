@@ -30,9 +30,41 @@ async function getLyrics(t) {
   const r = { synced: synced && synced.length > 2 ? synced : null, plain: text.replace(/\[[^\]]*\]/g, '').trim(), src };
   lyricCache.set(t.id, r); return r;
 }
+// ---------------- Automatic lyrics (thinks ahead through the queue) ----------------
+// For the playing song and the next two: load synced lyrics; if only the words exist, the on-device AI syncs them
+// to the song; if no words exist anywhere, it transcribes. Runs one song at a time in the background.
+const autoLyr = new Map(); // id -> { state: 'busy'|'done'|'fail', msg, pct }
+const autoOn = () => app.S.online?.autoLyrics !== false && !app.companion;
+function lyrStatus(id, msg, pct) { const st = autoLyr.get(id) || {}; st.msg = msg; st.pct = pct; autoLyr.set(id, st); document.dispatchEvent(new CustomEvent('pulse-lyr', { detail: { id, msg, pct } })); }
+async function lyricWork(t) {
+  try {
+    const L = await getLyrics(t);
+    if (L?.synced) { autoLyr.set(t.id, { state: 'done' }); return; }
+    if (!t.duration || t.duration > 15 * 60) { autoLyr.set(t.id, { state: 'fail' }); return; } // skip very long tracks
+    const T = await import('./transcribe.js');
+    const cb = (msg, pct) => lyrStatus(t.id, msg, pct);
+    lyrStatus(t.id, L?.plain ? 'Syncing the words to the song…' : 'Listening for lyrics…', 0);
+    const r = L?.plain ? await T.syncLyrics(t, L.plain, cb) : await T.transcribeLyrics(t, cb);
+    if (r && t.virtual) lyricCache.set(t.id, { synced: parseLRC(r), plain: L?.plain || '', src: L?.plain ? 'Synced on this device (AI)' : 'Transcribed on this device (AI)' });
+    else lyricCache.delete(t.id);
+    autoLyr.set(t.id, { state: r ? 'done' : 'fail' });
+    document.dispatchEvent(new CustomEvent('pulse-lyr', { detail: { id: t.id, done: true } }));
+    if (r && t.id === player.current) { drawPanel(); if (npTab === 'lyrics') { npTab = null; npRight('lyrics'); } }
+  } catch (e) { autoLyr.set(t.id, { state: 'fail' }); document.dispatchEvent(new CustomEvent('pulse-lyr', { detail: { id: t.id, done: true } })); }
+}
+export const lyricsAhead = debounce(() => {
+  if (!autoOn() || !player.current) return;
+  const ids = [player.current, ...player.upNext.slice(0, 2), ...player.upcomingContext(3).map((c) => c.id)];
+  const uniq = [...new Set(ids)].slice(0, 3);
+  for (const id of uniq) { const t = lib.track(id); if (!t || t.live || autoLyr.has(id)) continue; autoLyr.set(id, { state: 'busy' }); lyricWork(t); }
+}, 1500);
+
 export async function lyricsEl(t) {
   const L = await getLyrics(t);
   if (!t) return h('<div class="empty"><p>Play something to see lyrics.</p></div>');
+  const busy = autoOn() && autoLyr.get(t.id)?.state === 'busy';
+  const live = (e) => { const st = e.querySelector('.ai-st'); if (!st) return e; const on = (ev) => { if (!e.isConnected) { document.removeEventListener('pulse-lyr', on); return; } if (ev.detail.id === t.id && !ev.detail.done) st.textContent = ev.detail.msg + (ev.detail.pct ? ` ${Math.round(ev.detail.pct)}%` : ''); }; document.addEventListener('pulse-lyr', on); const cur = autoLyr.get(t.id); if (cur?.msg) st.textContent = cur.msg + (cur.pct ? ` ${Math.round(cur.pct)}%` : ''); return e; };
+  if (!L && busy) return live(h(`<div class="empty" style="padding:36px 10px"><svg><use href="#i-lyrics"/></svg><h3>Finding the lyrics…</h3><p>Pulse is listening to the song on your device to write them out, synced.</p><small class="ai-st"></small></div>`));
   if (!L) {
     const e = h(`<div class="empty" style="padding:36px 10px"><svg><use href="#i-lyrics"/></svg><h3>No lyrics found</h3><p>${t.live ? 'This one doesn’t have words.' : 'Nothing online or in the file. Pulse can listen to the song and write them out with on-device AI (beta) — rough on busy mixes, but synced.'}</p>${t.live ? '' : `<button class="pill solid" data-ai>${ico('spark')}Transcribe lyrics</button><small class="ai-st"></small>`}</div>`);
     e.querySelector('[data-ai]')?.addEventListener('click', async (ev) => {
@@ -47,6 +79,7 @@ export async function lyricsEl(t) {
     return e;
   }
   if (!L.synced) {
+    if (busy) return live(h(`<div class="lyrics plain"><div class="lyr-sync"><span class="spin"></span><small class="ai-st">Syncing the words to the song…</small></div>${L.plain.split(/\n{2,}/).map((p) => `<p>${esc(p)}</p>`).join('')}<div class="lyr-src">${esc(L.src)}</div></div>`));
     const e = h(`<div class="lyrics plain">${t.live ? '' : `<div class="lyr-sync"><button class="pill solid" data-sync>${ico('spark')}Sync to the song</button><small>The AI listens for when each line is sung (on your device)</small></div>`}${L.plain.split(/\n{2,}/).map((p) => `<p>${esc(p)}</p>`).join('')}<div class="lyr-src">${esc(L.src)}</div></div>`);
     e.querySelector('[data-sync]')?.addEventListener('click', async (ev) => {
       const b = ev.currentTarget, st = e.querySelector('.lyr-sync small'); b.disabled = true;
@@ -80,27 +113,44 @@ export async function lyricsEl(t) {
 // ---------------- Queue ----------------
 export function queueEl(dark) {
   const cur = player.track; const el = h('<div class="queue"></div>');
-  const row = (id, extra = '', cls = '') => { const t = lib.track(id); if (!t) return ''; return `<div class="qrow ${cls}" data-id="${id}" ${extra}><div class="th">${t.cover ? coverImg(t.cover, true) : ico('note')}</div><div class="tt"><b>${esc(t.title)}</b><small>${esc(t.artist || 'Unknown Artist')}</small></div>${cls.includes('up') ? `<span class="grip" title="Drag to reorder">${ico('grip')}</span><button class="ib sm x" title="Remove">${ico('x')}</button>` : ''}</div>`; };
+  const row = (id, extra = '', cls = '') => { const t = lib.track(id); if (!t) return ''; return `<div class="qrow ${cls}" data-id="${id}" ${extra}><div class="th">${t.cover ? coverImg(t.cover, true) : ico('note')}</div><div class="tt"><b>${esc(t.title)}</b><small>${esc(t.artist || 'Unknown Artist')}</small></div>${cls.includes('up') || cls.includes('ctx') ? `<button class="ib sm x" title="Remove from queue">${ico('x')}</button><span class="grip" title="Drag to reorder">${ico('grip')}</span>` : ''}</div>`; };
   let html = '';
   if (cur) html += `<div class="q-h">Now playing</div>${row(cur.id, '', 'cur')}`;
-  if (player.upNext.length) html += `<div class="q-h">Next in queue <a data-clear>Clear</a></div>` + player.upNext.map((id, i) => row(id, `data-u="${i}" draggable="true"`, 'up')).join('');
+  if (player.upNext.length) html += `<div class="q-h">Next in queue <a data-clear>Clear</a></div>` + player.upNext.map((id, i) => row(id, `data-u="${i}"`, 'up')).join('');
   const ctx = player.upcomingContext(100);
-  if (ctx.length) html += `<div class="q-h">Next from: ${esc(player.source?.label || 'Library')} <small>${player.shuffle ? 'Shuffled' : ''}</small></div>` + ctx.map((c) => row(c.id, `data-p="${c.p}"`)).join('');
+  if (ctx.length) html += `<div class="q-h">Next from: ${esc(player.source?.label || 'Library')} <small>${player.shuffle ? 'Shuffled' : ''}</small></div>` + ctx.map((c) => row(c.id, `data-p="${c.p}"`, c.p > player.pos ? 'ctx' : '')).join('');
   if (!cur && !html) html = '<div class="empty"><svg><use href="#i-queue"/></svg><p>Your queue is empty.</p></div>';
   el.innerHTML = html; hydrate(el);
   el.addEventListener('click', (e) => {
     const r = e.target.closest('.qrow'); if (!r) { if (e.target.closest('[data-clear]')) player.clearUpNext(); return; }
-    if (e.target.closest('.x')) { player.removeUpNext(+r.dataset.u); return; }
+    if (e.target.closest('.grip')) return;
+    if (e.target.closest('.x')) { r.classList.add('leaving'); setTimeout(() => (r.dataset.u != null ? player.removeUpNext(+r.dataset.u) : player.removeContext(+r.dataset.p)), 180); return; }
     if (r.dataset.u != null) { const [id] = player.upNext.splice(+r.dataset.u, 1); player.load(id, true); player.emit('queue'); }
     else if (r.dataset.p != null) player.jumpTo(+r.dataset.p);
     else if (r.classList.contains('cur')) player.toggle();
   });
   el.addEventListener('contextmenu', (e) => { const r = e.target.closest('.qrow'); if (!r) return; e.preventDefault(); trackMenu([r.dataset.id], { x: e.clientX, y: e.clientY }); });
-  let drag = null, over = null;
-  el.addEventListener('dragstart', (e) => { const r = e.target.closest('.qrow.up'); if (!r) return; drag = +r.dataset.u; r.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'q'); });
-  el.addEventListener('dragover', (e) => { if (drag == null) return; const r = e.target.closest('.qrow.up'); if (!r) return; e.preventDefault(); over?.classList.remove('drop-above'); over = r; r.classList.add('drop-above'); });
-  el.addEventListener('drop', (e) => { if (drag == null || !over) return; e.preventDefault(); let to = +over.dataset.u; if (to > drag) to--; player.moveUpNext(drag, to); drag = null; });
-  el.addEventListener('dragend', () => { drag = null; over?.classList.remove('drop-above'); });
+  // drag the handle to reorder (mouse or touch); a row can only move within its own section
+  el.addEventListener('pointerdown', (e) => {
+    const g = e.target.closest('.grip'); if (!g) return; const r = g.closest('.qrow'); e.preventDefault();
+    const sect = r.dataset.u != null ? 'u' : 'p'; const rows = [...el.querySelectorAll(`.qrow[data-${sect}]`)].filter((x) => sect === 'u' || x.classList.contains('ctx'));
+    const y0 = e.clientY, h0 = r.offsetHeight; let target = rows.indexOf(r); const from = target;
+    r.classList.add('dragging'); g.setPointerCapture(e.pointerId);
+    const mv = (ev) => {
+      const dy = ev.clientY - y0; r.style.transform = `translateY(${dy}px)`;
+      target = Math.max(0, Math.min(rows.length - 1, from + Math.round(dy / h0)));
+      rows.forEach((x, k) => { if (x === r) return; const shift = from < target && k > from && k <= target ? -h0 : from > target && k < from && k >= target ? h0 : 0; x.style.transform = shift ? `translateY(${shift}px)` : ''; });
+    };
+    const up = () => {
+      g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up);
+      rows.forEach((x) => (x.style.transform = '')); r.classList.remove('dragging');
+      if (target === from) return;
+      if (sect === 'u') player.moveUpNext(from, target);
+      else player.moveContext(+rows[from].dataset.p, +rows[target].dataset.p);
+      navigator.vibrate?.(6);
+    };
+    g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+  });
   return el;
 }
 // Spotify-style "Now playing" view in the side panel (used instead of full screen on wide windows)
@@ -495,7 +545,7 @@ function wireMini() {
   mini.addEventListener('contextmenu', (e) => { e.preventDefault(); miniMenu({ x: e.clientX, y: e.clientY }); });
   miniSeek = slider($('#miniSeek'), { get: () => player.duration ? player.time / player.duration : 0, set: (v) => player.seek(v * player.duration) });
   miniVol = slider($('#miniVol'), { get: () => app.S.volume, set: (v) => { player.setVolume(v); miniModes(); }, preview: (v, hover) => { if (!hover) player.setVolume(v); } });
-  player.on((e) => { if (e === 'mode' || e === 'volume') miniModes(); });
+  player.on((e) => { if (e === 'mode' || e === 'volume') miniModes(); if (e === 'queue') lyricsAhead(); });
 }
 function miniMenu(at) {
   const M = app.S.mini;
@@ -556,6 +606,7 @@ export function npTick() {
 }
 export function refreshArt() { lastNPTrack = null; lastMini = null; updateNP(); updateMini(); drawPanel(); }
 export function onTrackChange() {
+  lyricsAhead();
   autoCover(player.track);
   if (app.S.panel === 'lyrics' || app.S.panel === 'info' || app.S.panel === 'queue') drawPanel();
   updateNP(); updateMini();

@@ -14,7 +14,7 @@ export const DEFAULTS = {
   npView: 'panel',
   gest: { right: 'queue', left: 'like', miniSwipe: true, miniUp: true, npDown: true, artSwipe: true, artDouble: true, haptics: true }
 };
-export const VERSION = '1.6.2';
+export const VERSION = '1.7.0';
 export const REPO = 'Frenchbear1/Pulse';
 export const app = {
   S: null, P: null, isDesktop: false, isMobile: false,
@@ -162,7 +162,7 @@ export function swipeDown(el, close, when) {
   if (!el || el._swipe) return; el._swipe = true;
   const scrolledTop = (t) => { for (let n = t; n && n !== el.parentElement; n = n.parentElement) { if (n.scrollTop > 0 && n.scrollHeight > n.clientHeight) return false; if (n === el) break; } return true; };
   let s = null;
-  el.addEventListener('touchstart', (e) => { if (e.touches.length !== 1 || (when && !when()) || e.target.closest('input[type=range], textarea, .slider, .no-swipe')) { s = null; return; } const t = e.touches[0]; s = { x0: t.clientX, y0: t.clientY, on: false, dy: 0, top: scrolledTop(e.target), h: [[t.clientY, e.timeStamp]] }; }, { passive: true });
+  el.addEventListener('touchstart', (e) => { if (e.touches.length !== 1 || (when && !when()) || e.target.closest('input[type=range], textarea, .slider, .no-swipe, .grip')) { s = null; return; } const t = e.touches[0]; s = { x0: t.clientX, y0: t.clientY, on: false, dy: 0, top: scrolledTop(e.target), h: [[t.clientY, e.timeStamp]] }; }, { passive: true });
   el.addEventListener('touchmove', (e) => {
     if (!s) return; const t = e.touches[0], dy = t.clientY - s.y0, dx = t.clientX - s.x0;
     if (!s.on) { if (s.top && dy > 3 && dy > Math.abs(dx)) { s.on = true; s.base = dy; el.classList.add('swiping-down'); } else if (Math.abs(dy) > 3 || Math.abs(dx) > 3) { s = null; return; } else return; }

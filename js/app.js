@@ -23,6 +23,8 @@ async function boot() {
   const mod = isDesktop ? await import('./platform-desktop.js') : await import('./platform-web.js');
   const P = app.P = isDesktop ? mod.createDesktopPlatform() : mod.createWebPlatform();
   await P.init();
+  // single instance on Windows: if Pulse is already open, hand it the shortcut (or just bring it forward) and quit
+  if (isDesktop && await forwardToRunning()) return;
   await lib.load(P);
   if (isDesktop) await Promise.all(lib.db.roots.filter((r) => r.path).map((r) => P.mountRoot(r).catch(() => {})));
   player.init(P, app.S);
@@ -36,6 +38,7 @@ async function boot() {
   updateBar(); updateState(); updateModes(); updateVolume();
   if (app.S.panelOpen !== false && !app.isMobile) NP.openPanel(app.S.panel || 'info');
   requestAnimationFrame(() => document.body.classList.remove('booting'));
+  import('./shortcuts.js').then((m) => m.handleLaunchShortcut());
   if (lib.readOnly) setTimeout(() => toast("Couldn't read your library, so nothing will be saved this session (your data is untouched). Restart Pulse to try again.", 9000), 600);
 
   // desktop: background rescan + folder watching
@@ -55,6 +58,27 @@ async function boot() {
   }
 }
 // The separate mini-player window: no library, no audio — it mirrors the main window (see companion.js)
+// ---- Windows single instance + shortcuts: tiny files in PulseData/ipc ----
+async function forwardToRunning() {
+  const N = window.Neutralino, dir = app.P.dataDir + '/ipc';
+  try { await N.filesystem.createDirectory(dir); } catch {}
+  let main = null; try { main = JSON.parse(await N.filesystem.readFile(dir + '/main.json')); } catch {}
+  if (main && main.pid !== window.NL_PID && Date.now() - main.hb < 6000) {
+    const spec = (window.NL_ARGS || []).map((a) => /^--play=(.*)$/.exec(a)?.[1]).find(Boolean) || null;
+    await N.filesystem.writeFile(dir + '/remote.json', JSON.stringify({ at: Date.now(), spec: spec && spec.replace(/^"|"$/g, ''), shuffle: (window.NL_ARGS || []).includes('--shuffle') }));
+    await N.app.exit(); return true;
+  }
+  const beat = () => N.filesystem.writeFile(dir + '/main.json', JSON.stringify({ pid: window.NL_PID, hb: Date.now() })).catch(() => {});
+  beat(); setInterval(beat, 3000);
+  let last = Date.now();
+  setInterval(async () => {
+    let r = null; try { r = JSON.parse(await N.filesystem.readFile(dir + '/remote.json')); } catch { return; }
+    if (!r || r.at <= last) return; last = r.at;
+    app.P.win.show();
+    if (r.spec) (await import('./shortcuts.js')).runShortcut(r.spec, r.shuffle);
+  }, 1200);
+  return false;
+}
 async function bootCompanion() {
   app.companion = true; document.body.classList.add('mini', 'companion');
   applyTheme();

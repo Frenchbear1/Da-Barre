@@ -1,3 +1,3 @@
-- Lyrics: real words from LRCLIB or lyrics.ovh, synced to the song by on-device AI
-- Activity bell replaces the status pill (no more title-bar jumping); one toast at a time
-- Sidebar expands in place on small windows; colons line up with the morphing digits
+- Lyrics sync automatically, working ahead on the next songs in your queue
+- Free songs and sounds can be added to your library and playlists (downloaded or streamed); edit the queue by dragging and removing
+- Shortcut links to play any playlist, album, sound or mix (iPhone Shortcuts, Windows desktop shortcuts)
