@@ -324,17 +324,19 @@ public static class PulseWin {
       exit: () => N().app.exit(),
       // Sizes in CSS (logical) pixels everywhere. Neutralino reports physical pixels and, depending on settings,
       // sets either — so read the size from the page and calibrate setSize once against what actually happens.
-      _k: null,
+      _k: null, _min: null,
       async setSize(w, h) {
         w = Math.round(w); h = Math.round(h);
-        const k = p.win._k ?? 1;
-        await N().window.setSize({ width: Math.round(w * k), height: Math.round(h * k), resizable: false });
+        const k = p.win._k ?? 1, mn = p.win._min || [720, 480];
+        // the minimum is part of every resize: the config's 720×480 would otherwise stop the mini player shrinking
+        const lim = (kk) => ({ minWidth: Math.round(mn[0] * kk), minHeight: Math.round(mn[1] * kk) });
+        await N().window.setSize({ width: Math.round(w * k), height: Math.round(h * k), ...lim(k), resizable: false });
         if (p.win._k == null && (devicePixelRatio || 1) !== 1) {
           await new Promise((r) => setTimeout(r, 60));
           // if the window came out ~dpr times too small, setSize takes physical pixels on this machine
           const ratio = w / Math.max(1, outerWidth);
           p.win._k = Math.abs(ratio - devicePixelRatio) < 0.2 ? devicePixelRatio : 1;
-          if (p.win._k !== 1) await N().window.setSize({ width: Math.round(w * p.win._k), height: Math.round(h * p.win._k), resizable: false });
+          if (p.win._k !== 1) await N().window.setSize({ width: Math.round(w * p.win._k), height: Math.round(h * p.win._k), ...lim(p.win._k), resizable: false });
         }
       },
       getSize: async () => ({ width: outerWidth, height: outerHeight }),

@@ -1,3 +1,3 @@
-- Pulse is now **Da Barre** — your library, playlists and settings come along, and your old shortcuts are pointed at the new app
-- Videos play in every format (iPhone HEVC/HDR, MKV, AVI, WMV…) with instant thumbnails from Windows, and huge folders stay smooth; the one-time 29 MB video engine downloads only when a video needs it
-- The mini player customizer is back to the live 1:1 preview, and the sidebar and Library page now keep their own sort and view
+- Lyrics stay in time: the AI now re-times online lyrics to your exact recording (music-video cuts, radio edits) and its own timing no longer creeps early — plus a "Re-time" link under the lyrics
+- Mini player resizes to any size or shape with a new Auto layout and a sharp cover; videos start instantly when Windows can play them, and removed video folders no longer leave blank tiles
+- The activity bell stays steady while things update; on iPhone, CarPlay gets a Lyrics screen with an adjustable delay for your car's stereo

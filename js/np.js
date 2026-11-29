@@ -1,6 +1,6 @@
 // Now Playing overlay, side panel (queue / lyrics / info), visualizer, sound panel, sleep timer, mini player.
 import { app, lib, player, toast, go, menu, modal, closeLayer, swipeDown, coverImg, hydrate, ico, setImg, setLikeBtn, burst, marquee, slider, applyAccent, hexToRgb, flip } from './core.js';
-import { $, $$, esc, h, fmtTime, clamp, debounce } from './util.js';
+import { $, $$, esc, h, fmtTime, clamp, debounce, throttle } from './util.js';
 import { EQ_FREQS, EQ_PRESETS } from './player.js';
 import { trackMenu, albumKey, longPress } from './views.js';
 import { fetchLyrics, songInfo, artistInfo, fillFromInfo, findCover } from './online.js';
@@ -39,7 +39,12 @@ function lyrStatus(id, msg, pct) { const st = autoLyr.get(id) || {}; st.msg = ms
 async function lyricWork(t) {
   try {
     const L = await getLyrics(t);
-    if (L?.synced) { autoLyr.set(t.id, { state: 'done' }); return; }
+    if (L?.synced) {
+      const how = lyricCheck(t);
+      if (how) await fixTiming(t, L, how, (msg, pct) => lyrStatus(t.id, msg, pct));
+      autoLyr.set(t.id, { state: 'done' }); document.dispatchEvent(new CustomEvent('pulse-lyr', { detail: { id: t.id, done: true } }));
+      return;
+    }
     if (!t.duration || t.duration > 15 * 60) { autoLyr.set(t.id, { state: 'fail' }); return; } // skip very long tracks
     const T = await import('./transcribe.js');
     const cb = (msg, pct) => lyrStatus(t.id, msg, pct);
@@ -51,6 +56,31 @@ async function lyricWork(t) {
     document.dispatchEvent(new CustomEvent('pulse-lyr', { detail: { id: t.id, done: true } }));
     if (r && t.id === player.current) { drawPanel(); if (npTab === 'lyrics') { npTab = null; npRight('lyrics'); } }
   } catch (e) { autoLyr.set(t.id, { state: 'fail' }); document.dispatchEvent(new CustomEvent('pulse-lyr', { detail: { id: t.id, done: true } })); }
+}
+// Should synced lyrics be re-timed against this recording? Online lyrics are timed to the studio version; if this
+// file is a different length (video rip, radio edit…) or we don't know, check. Lyrics the AI made before the
+// timing fix are redone once.
+function lyricCheck(t) {
+  if (t.lrc || app.S.online?.checkLyrics === false) return null;
+  const src = lib.db.lyricSrc?.[t.id], ver = lib.db.lyricVer?.[t.id] || (t.virtual ? t.lyricVer : 0) || 0;
+  if (ver >= 2) return null;
+  if (src === 'ai') return 'transcribe';
+  if (src === 'synced') return 'resync';
+  const ld = lib.db.lyricDur?.[t.id] ?? t.lyricDur;
+  if (ld && t.duration && Math.abs(ld - t.duration) <= 1.5) return null; // same length as the timed version: trust it
+  return 'verify';
+}
+async function fixTiming(t, L, how, cb) {
+  const T = await import('./transcribe.js');
+  let r = null;
+  if (how === 'transcribe') r = await T.transcribeLyrics(t, cb);
+  else if (how === 'resync') r = await T.syncLyrics(t, L.plain || L.synced.map((l) => l.txt).join('\n'), cb);
+  else r = await T.verifyLyrics(t, L.synced, cb);
+  if (t.virtual) { t.lyricVer = 2; if (r) lyricCache.set(t.id, { ...L, synced: parseLRC(r), src: L.src + ' · timed to this recording' }); }
+  else lyricCache.delete(t.id);
+  if (r && t.id === player.current && npTab === 'lyrics') { npTab = null; npRight('lyrics'); }
+  if (r && t.id === player.current) drawPanel();
+  return r;
 }
 export const lyricsAhead = debounce(() => {
   if (!autoOn() || !player.current) return;
@@ -93,7 +123,14 @@ export async function lyricsEl(t) {
     });
     return e;
   }
-  const el = h(`<div class="lyrics synced">${L.synced.map((l, i) => `<p data-i="${i}" data-t="${l.t}">${esc(l.txt) || '♪'}</p>`).join('')}<div class="lyr-src">${esc(L.src)}</div></div>`);
+  const checking = busy && autoLyr.get(t.id)?.msg;
+  const el = h(`<div class="lyrics synced">${L.synced.map((l, i) => `<p data-i="${i}" data-t="${l.t}">${esc(l.txt) || '♪'}</p>`).join('')}<div class="lyr-src">${esc(L.src)}${lib.db.lyricVer?.[t.id] >= 2 && lib.db.lyricSrc?.[t.id] === 'LRCLIB' ? ' · timed to your recording' : ''}${t.lrc || t.live ? '' : `<button class="lyr-fix" data-fix title="The AI listens to this recording and re-times every line">${checking ? 'Checking the timing…' : 'Lines early or late? Re-time'}</button>`}</div></div>`);
+  el.querySelector('[data-fix]')?.addEventListener('click', async (ev) => {
+    ev.stopPropagation(); const b = ev.currentTarget; if (b.disabled) return; b.disabled = true;
+    const how = lib.db.lyricSrc?.[t.id] === 'ai' ? 'transcribe' : lib.db.lyricSrc?.[t.id] === 'synced' ? 'resync' : 'verify';
+    try { const r = await fixTiming(t, L, how, (msg, pct) => { b.textContent = msg + (pct ? ` ${Math.round(pct)}%` : ''); }); if (!r) { b.textContent = 'Timing already matches'; } else toast('Lyrics re-timed to this recording'); }
+    catch (err) { b.textContent = 'Couldn’t re-time: ' + (err.message || err); b.disabled = false; }
+  });
   el.addEventListener('click', (e) => { const p = e.target.closest('p[data-t]'); if (p) { player.seek(+p.dataset.t + 0.01); if (!player.playing) player.play(); } });
   let last = -1; let userScroll = 0;
   const sc = () => el.closest('#panelBody, .np-right');
@@ -463,7 +500,21 @@ export function miniSize(M, layout) {
   if (w > screen.availWidth * 0.8 || h > screen.availHeight * 0.85) { w = dw; h = dh; if (M.w) delete M.w[layout]; if (M.h) delete M.h[layout]; }
   return [w, h];
 }
-export const MINI_SIZES = { bar: [420, 104], card: [300, 440], square: [270, 270], strip: [440, 46], art: [220, 220] };
+export const MINI_SIZES = { auto: [420, 104], bar: [420, 104], card: [300, 440], square: [270, 270], strip: [440, 46], art: [220, 220] };
+export const MINI_MIN = [120, 36];
+// "Auto": drag the mini player to any size and shape and the layout follows it
+export function autoLayout(w, h) {
+  if (h <= 72) return 'strip';
+  const r = w / Math.max(1, h);
+  return r >= 1.3 ? 'bar' : r > 0.8 ? 'square' : 'card';
+}
+export function miniLayout(M = app.S.mini, w, h) {
+  if (M.layout !== 'auto') return M.layout;
+  if (w == null) { if (document.body.classList.contains('mini')) { w = innerWidth; h = innerHeight; } else [w, h] = miniSize(M, 'auto'); }
+  return autoLayout(w, h);
+}
+// once: everyone moves to Auto (fixed layouts are still in the menu)
+function miniMigrate(M) { if (!M.autoV) { M.autoV = 1; M.layout = 'auto'; app.saveS(); } }
 let saved = null;
 // Keep the mini player fully on the screen it's on (after dragging, resizing or switching layouts)
 export async function keepOnScreen() {
@@ -483,11 +534,12 @@ async function afterDrag() {
 }
 export async function enterMini() {
   if (!app.isDesktop || document.body.classList.contains('mini')) return;
-  app.S.mini.separate = false;
+  app.S.mini.separate = false; miniMigrate(app.S.mini);
   const W = app.P.win; closeNP(); closeLayer();
   try { saved = { size: await W.getSize(), pos: await W.getPos(), max: await W.isMax() }; if (saved.max) await W.unmax(); } catch {}
-  document.body.classList.add('mini'); applyMini(); updateMini(true);
+  W._min = MINI_MIN; // let Windows shrink the window to any size (the main window keeps its 720×480 minimum)
   const [w, h] = miniSize(app.S.mini, app.S.mini.layout);
+  document.body.classList.add('mini'); applyMini(w, h); updateMini(true);
   await W.setSize(w, h);
   if (app.S.mini.x != null) await W.move(app.S.mini.x, app.S.mini.y);
   W.onTop(app.S.mini.onTop); keepOnScreen();
@@ -498,12 +550,13 @@ export async function exitMini() {
   if (!document.body.classList.contains('mini')) return; const W = app.P.win;
   if (app.S.mini.desktopBlur) app.P.fixFrame?.(false);
   try { const p = await W.getPos(); app.S.mini.x = p.x; app.S.mini.y = p.y; const s = await W.getSize(); (app.S.mini.w ||= {})[app.S.mini.layout] = s.width; (app.S.mini.h ||= {})[app.S.mini.layout] = s.height; app.saveS(); } catch {}
-  document.body.classList.remove('mini'); W.onTop(false);
+  document.body.classList.remove('mini'); W.onTop(false); W._min = null;
   if (saved) { await W.setSize(saved.size.width, saved.size.height); W.move(saved.pos.x, saved.pos.y); if (saved.max) W.toggleMax(); }
 }
-export function applyMini() {
+export function applyMini(w, h) {
   const M = app.S.mini, mini = $('#mini');
-  mini.className = 'miniplayer l-' + M.layout + (player.playing ? '' : ' paused');
+  const lay = miniLayout(M, w, h); mini.dataset.lay = lay;
+  mini.className = 'miniplayer l-' + lay + (M.layout === 'auto' ? ' auto' : '') + (player.playing ? '' : ' paused');
   const st = mini.style; st.setProperty('--mini-a', M.opacity); st.setProperty('--mini-blur', M.blur + 'px'); st.setProperty('--mini-r', M.radius + 'px'); st.setProperty('--mini-art', M.art ? 0.9 : 0);
   document.body.classList.toggle('mini-noart', !M.art); document.body.classList.toggle('mini-noprog', !M.progress); document.body.classList.toggle('mini-notimes', !M.times);
   $('#mini [data-m=pin]').classList.toggle('on', M.onTop);
@@ -528,7 +581,7 @@ export async function updateMini(force) {
   setLikeBtn($('#mini [data-m=like]'), lib.isLiked(t.id));
   if (lastMini !== t.id || force) {
     lastMini = t.id; $('#miniTitle').textContent = t.title; $('#miniArtist').textContent = t.artist || 'Unknown Artist';
-    setImg($('.mini-art img'), t.cover, app.S.mini.layout === 'strip' || app.S.mini.layout === 'bar');
+    setImg($('.mini-art img'), t.cover, false); // full-size cover: the mini can be resized to anything, so never upscale a thumbnail
     const u = t.cover ? await app.P.coverURL(t.cover, true) : null; const bg = $('.mini-bg img'); if (u) bg.src = u; else bg.removeAttribute('src');
     marquee($('#mini .marq'));
   }
@@ -541,6 +594,13 @@ export function miniTime() {
 let miniSeek, miniVol;
 function wireMini() {
   const mini = $('#mini');
+  // Auto layout follows the window's shape live while you resize it
+  let lastLay = null;
+  addEventListener('resize', throttle(() => {
+    if (!document.body.classList.contains('mini') || app.S.mini.layout !== 'auto') return;
+    const lay = autoLayout(innerWidth, innerHeight); if (lay === lastLay) return; lastLay = lay; applyMini();
+  }, 60));
+  document.addEventListener('miniresized', () => { const M = app.S.mini; (M.w ||= {})[M.layout] = innerWidth; (M.h ||= {})[M.layout] = innerHeight; app.saveS(); });
   mini.addEventListener('click', async (e) => {
     if (e.target.closest('.mini-hover .trig')) { e.target.closest('.mini-hover').classList.toggle('open'); return; }
     const b = e.target.closest('[data-m]'); if (!b) return; const k = b.dataset.m; const M = app.S.mini;
@@ -552,7 +612,7 @@ function wireMini() {
     else if (k === 'exit') exitMini();
     else if (k === 'pin') { M.onTop = !M.onTop; app.P.win.onTop(M.onTop); applyMini(); app.saveS(); toast(M.onTop ? 'Always on top' : 'Not on top'); }
     else if (k === 'layout') {
-      const order = ['bar', 'card', 'square', 'strip', 'art']; const W = app.P.win;
+      const order = ['auto', 'bar', 'card', 'square', 'strip', 'art']; const W = app.P.win;
       try { const s = await W.getSize(); (M.w ||= {})[M.layout] = s.width; (M.h ||= {})[M.layout] = s.height; } catch {}
       M.layout = order[(order.indexOf(M.layout) + 1) % order.length]; app.saveS(); applyMini(); updateMini(true);
       const [w, h] = miniSize(M, M.layout); await W.setSize(w, h); keepOnScreen();
@@ -571,16 +631,16 @@ function wireMini() {
 }
 function miniMenu(at) {
   const M = app.S.mini;
-  menu([{ header: 'Layout' }, ...[['bar', 'Bar'], ['card', 'Card'], ['square', 'Square cover'], ['strip', 'Slim strip'], ['art', 'Cover only']].map(([k, l]) => ({ label: l, checked: M.layout === k, action: async () => { M.layout = k; app.saveS(); applyMini(); updateMini(true); const [w, h] = miniSize(M, k); await app.P.win.setSize(w, h); keepOnScreen(); } })), '-', { label: 'Customize…', icon: 'palette', action: () => (app.companion ? companionSend('custom') : exitMiniForCustom()) }, { label: M.onTop ? 'Unpin from top' : 'Always on top', icon: 'pin', action: () => { M.onTop = !M.onTop; app.P.win.onTop(M.onTop); applyMini(); app.saveS(); } }, { label: 'Back to full player', icon: 'expand', action: exitMini }], at);
+  menu([{ header: 'Layout' }, ...[['auto', 'Auto — follows the size'], ['bar', 'Bar'], ['card', 'Card'], ['square', 'Square cover'], ['strip', 'Slim strip'], ['art', 'Cover only']].map(([k, l]) => ({ label: l, checked: M.layout === k, action: async () => { M.layout = k; app.saveS(); applyMini(); updateMini(true); const [w, h] = miniSize(M, k); await app.P.win.setSize(w, h); keepOnScreen(); } })), '-', { label: 'Customize…', icon: 'palette', action: () => (app.companion ? companionSend('custom') : exitMiniForCustom()) }, { label: M.onTop ? 'Unpin from top' : 'Always on top', icon: 'pin', action: () => { M.onTop = !M.onTop; app.P.win.onTop(M.onTop); applyMini(); app.saveS(); } }, { label: 'Back to full player', icon: 'expand', action: exitMini }], at);
 }
 async function exitMiniForCustom() { await exitMini(); miniCustomize(); }
 export function miniCustomize() {
-  const M = app.S.mini; M.separate = false; // back to the in-dialog 1:1 preview; the mini replaces the main window
+  const M = app.S.mini; M.separate = false; miniMigrate(M); // back to the in-dialog 1:1 preview; the mini replaces the main window
   const seg = (k, opts) => `<div class="seg" data-mseg="${k}">${opts.map(([v, l]) => `<button data-v="${v}" class="${M[k] === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   const tg = (k) => `<div class="tog ${M[k] ? 'on' : ''}" data-mtog="${k}"></div>`;
   const m = modal(`<h2>Mini player <button class="ib sm" data-close>${ico('x')}</button></h2>
     <div class="mini-stage" id="miniStage"><small></small></div>
-    <div class="opt"><div class="l"><b>Layout</b></div><div class="r">${seg('layout', [['bar', 'Bar'], ['card', 'Card'], ['square', 'Square'], ['strip', 'Strip'], ['art', 'Cover']])}</div></div>
+    <div class="opt"><div class="l"><b>Layout</b><small>Auto changes with the shape you drag it to</small></div><div class="r">${seg('layout', [['auto', 'Auto'], ['bar', 'Bar'], ['card', 'Card'], ['square', 'Square'], ['strip', 'Strip'], ['art', 'Cover']])}</div></div>
     <div class="opt"><div class="l"><b>Background opacity</b><small>Lower = see-through to your desktop</small></div><div class="r"><input type="range" min="0" max="1" step="0.01" value="${M.opacity}" data-mr="opacity"><span class="val">${Math.round(M.opacity * 100)}%</span></div></div>
     <div class="opt"><div class="l"><b>Album-art glow</b><small>Blurred cover behind the controls</small></div><div class="r">${tg('art')}</div></div>
     <div class="opt"><div class="l"><b>Blur strength</b></div><div class="r"><input type="range" min="0" max="90" step="1" value="${M.blur}" data-mr="blur"><span class="val">${M.blur}px</span></div></div>
@@ -595,7 +655,7 @@ export function miniCustomize() {
   const drawPreview = async () => {
     applyMini(); await updateMini(true);
     stage.querySelector('.miniplayer')?.remove();
-    const [w, hh] = miniSize(M, M.layout);
+    const [w, hh] = miniSize(M, M.layout); applyMini(w, hh);
     const c = $('#mini').cloneNode(true); c.id = 'miniPreview'; c.classList.add('preview');
     c.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
     c.style.width = w + 'px'; c.style.height = hh + 'px';

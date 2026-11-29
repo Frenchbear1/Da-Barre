@@ -12,6 +12,8 @@ struct SettingsView: View {
     @State private var importer: Importer?
     @State private var lastImporter: Importer = .folder
     @State private var showSound = false
+    /// Car stereos play a little behind the phone; CarPlay lyrics are shown this much later.
+    @AppStorage("carplay.lyricsDelay") private var carLyricsDelay: Double = 0
 
     enum Importer {
         case folder, songs, backup
@@ -99,6 +101,14 @@ struct SettingsView: View {
                 Button { showSound = true } label: { Label("Sound: EQ, speed, crossfade…", systemImage: "slider.vertical.3") }
                 Toggle("Live Activity while playing", isOn: $services.appearance.liveActivity)
             }
+
+            Section {
+                Stepper(value: $carLyricsDelay, in: -2...3, step: 0.1) {
+                    LabeledContent("Lyrics delay", value: carLyricsDelay == 0 ? "None" : String(format: "%+.1f s", carLyricsDelay))
+                }
+                Text("Car stereos play a little behind your iPhone, so lyrics can look early in the car. Nudge them later until each line lands as it’s sung. Applies to the Lyrics screen in CarPlay only.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: { Text("CarPlay") }
 
             Section {
                 LabeledContent("Status", value: services.watch.statusText)

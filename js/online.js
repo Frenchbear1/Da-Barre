@@ -54,10 +54,10 @@ export async function fetchLyrics(t) {
   let text = r?.syncedLyrics || r?.plainLyrics || null;
   // second source for the words: lyrics.ovh (free, plain text) — Da Barre can sync plain words to the song itself
   if (!text && artist) { try { const o = await getJSON(`https://api.lyrics.ovh/v1/${enc(artist)}/${enc(title)}`, { timeout: 7000 }); const w = (o?.lyrics || '').replace(/^Paroles de la chanson.*\n/i, '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim(); if (w.length > 40) text = w; } catch {} }
-  if (t.virtual) return text; // streamed songs: show it, don't store it in your library
+  if (t.virtual) { if (text && r?.duration) t.lyricDur = r.duration; return text; } // streamed songs: show it, don't store it in your library
   (lib.db.noLyrics ||= {});
   if (!text) { lib.db.noLyrics[t.id] = Date.now(); lib.save(); return null; }
-  delete lib.db.noLyrics[t.id]; lib.db.lyrics[t.id] = text; (lib.db.lyricSrc ||= {})[t.id] = 'LRCLIB'; t.hasLyrics = true; lib.save();
+  delete lib.db.noLyrics[t.id]; lib.db.lyrics[t.id] = text; (lib.db.lyricSrc ||= {})[t.id] = 'LRCLIB'; if (r?.duration) (lib.db.lyricDur ||= {})[t.id] = r.duration; if (lib.db.lyricVer) delete lib.db.lyricVer[t.id]; t.hasLyrics = true; lib.save();
   return text;
 }
 

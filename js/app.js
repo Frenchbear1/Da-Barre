@@ -99,7 +99,7 @@ function wireGrips() {
       if (W._max) return;
       e.preventDefault(); g.setPointerCapture(e.pointerId);
       const mode = g.dataset.g; const s = await W.getSize(); const pos = await W.getPos(); const sx = e.screenX, sy = e.screenY;
-      const mini = document.body.classList.contains('mini'); const minW = mini ? 180 : 720, minH = mini ? 40 : 480;
+      const mini = document.body.classList.contains('mini'); const minW = mini ? 120 : 720, minH = mini ? 36 : 480;
       const dpr = devicePixelRatio || 1;
       const mv = throttle((ev) => {
         const dx = ev.screenX - sx, dy = ev.screenY - sy;
@@ -405,17 +405,22 @@ const notes = window.__pulseNotes = {
       keep.add(it.key); let row = list.querySelector(`[data-k="${it.key}"]`);
       if (!row) { row = document.createElement('div'); row.className = 'np-it'; row.dataset.k = it.key; row.innerHTML = '<span class="np-ic"></span><div class="np-tx"><b></b><small></small><div class="np-bar"><i></i></div></div><button class="pill np-act"></button>'; list.appendChild(row); }
       row.classList.toggle('done', !!it.fin);
-      row.querySelector('.np-ic').innerHTML = it.fin ? ico('check') : '<span class="spin"></span>';
-      row.querySelector('b').textContent = it.fin ? it.msg : it.label;
+      // touch only what changed: replacing the spinner or moving rows restarts their animations (the flicker)
+      if (row._fin !== !!it.fin) { row._fin = !!it.fin; row.querySelector('.np-ic').innerHTML = it.fin ? ico('check') : '<span class="spin"></span>'; }
+      const tx = it.fin ? it.msg : it.label, bb = row.querySelector('b'); if (bb.textContent !== tx) bb.textContent = tx;
       const sm = row.querySelector('small');
-      if (it.fin) { sm._flip = null; sm._cells = null; sm.classList.remove('flipnum'); sm.textContent = ago(it.at); }
+      if (it.fin) { if (sm._cells || sm.classList.contains('flipnum')) { sm._flip = null; sm._cells = null; sm.classList.remove('flipnum'); } const a = ago(it.at); if (sm.textContent !== a) sm.textContent = a; }
       else { const tl = (it.total || 0).toLocaleString(); flip(sm, `${(it.done || 0).toLocaleString().padStart(tl.length, ' ')} / ${tl}`); }
-      row.querySelector('.np-bar').style.display = it.fin ? 'none' : ''; row.querySelector('.np-bar i').style.width = (it.total ? (it.done / it.total) * 100 : 0) + '%';
-      const btn = row.querySelector('.np-act'); btn.style.display = it.fin && it.action ? '' : 'none'; if (it.action) { btn.textContent = it.action.label; btn.onclick = () => { it.action.run(); it.action = null; this.render(); }; }
+      const bar = row.querySelector('.np-bar'), bd = it.fin ? 'none' : ''; if (bar.style.display !== bd) bar.style.display = bd;
+      bar.firstChild.style.transform = `scaleX(${it.total ? Math.min(1, it.done / it.total) : 0})`;
+      const btn = row.querySelector('.np-act'), sd = it.fin && it.action ? '' : 'none'; if (btn.style.display !== sd) btn.style.display = sd;
+      if (it.action && btn.textContent !== it.action.label) btn.textContent = it.action.label;
+      btn.onclick = () => { it.action?.run(); it.action = null; this.render(); };
     }
     list.querySelectorAll('.np-it').forEach((r) => { if (!keep.has(r.dataset.k)) r.remove(); });
-    // keep list order = items order
-    this.items.forEach((it) => list.appendChild(list.querySelector(`[data-k="${it.key}"]`)));
+    // keep list order = items order (only move rows when it actually changed)
+    const order = this.items.map((it) => it.key).join('|');
+    if ([...list.children].map((r) => r.dataset.k).join('|') !== order) this.items.forEach((it) => list.appendChild(list.querySelector(`[data-k="${it.key}"]`)));
   },
   open() {
     if (this.pop?.isConnected) { closeLayer(); return; }

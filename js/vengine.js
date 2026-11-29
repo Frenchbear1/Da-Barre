@@ -58,6 +58,7 @@ function onLine(l) {
   if (k === 'o') j.out?.(rest); else if (k === 'e') j.err?.(rest); else if (k === 'q') { jobs.delete(id); j.resolve(+rest); }
 }
 export const helperOK = () => fails < 2;
+export function warm() { helper().catch(() => {}); }
 async function helper() {
   if (H) return H;
   if (fails >= 2) throw new Error('video helper unavailable');

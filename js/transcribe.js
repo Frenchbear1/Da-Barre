@@ -36,7 +36,7 @@ export const transcribeLyrics = queued(async (t, onStatus) => {
     .filter((l) => l.txt && !/^[\[\(♪].*[\]\)♪]?$/.test(l.txt) && !/^(thank you\.?|thanks for watching!?|you)$/i.test(l.txt));
   if (lines.length < 2) return null;
   const lrc = lines.map((l) => fmt(l.t) + l.txt).join('\n');
-  lib.db.lyrics[t.id] = lrc; (lib.db.lyricSrc ||= {})[t.id] = 'ai'; delete lib.db.noLyrics?.[t.id]; t.hasLyrics = true; lib.save();
+  lib.db.lyrics[t.id] = lrc; (lib.db.lyricSrc ||= {})[t.id] = 'ai'; (lib.db.lyricVer ||= {})[t.id] = 2; delete lib.db.noLyrics?.[t.id]; t.hasLyrics = true; lib.save();
   return lrc;
 });
 
@@ -51,7 +51,7 @@ function sim(a, b) {
   for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
   return 1 - prev[n] / Math.max(m, n);
 }
-export function alignLines(lines, heard) {
+export function alignLines(lines, heard, raw = false) {
   const L = []; lines.forEach((ln, li) => tok(ln).forEach((w) => L.push({ w, li })));
   const H = heard; const n = L.length, m = H.length; if (!n || !m) return null;
   // banded DP keeps memory/time small for long songs
@@ -71,6 +71,7 @@ export function alignLines(lines, heard) {
   const start = new Array(lines.length).fill(null);
   let i = n, j = m;
   while (i > 0 || j > 0) { const b = back[at(i, j)]; if (b === 1) { if (sim(L[i - 1].w, H[j - 1].w) >= 0.7) { const li = L[i - 1].li; start[li] = Math.min(start[li] ?? Infinity, H[j - 1].t); } i--; j--; } else if (b === 2) i--; else if (b === 3) j--; else break; }
+  if (raw) return start;
   // fill gaps by interpolation and keep times increasing
   const known = start.map((t, k) => (t == null ? null : [k, t])).filter(Boolean);
   if (known.length < Math.max(2, lines.length * 0.25)) return null; // too little matched to trust
@@ -93,6 +94,52 @@ export const syncLyrics = queued(async (t, plain, onStatus) => {
   if (!times) return null;
   const lrc = sung.map((o, k) => fmt(times[k]) + o.x).join('\n');
   if (t.virtual) return lrc;
-  lib.db.lyrics[t.id] = lrc; (lib.db.lyricSrc ||= {})[t.id] = 'synced'; t.hasLyrics = true; lib.save();
+  lib.db.lyrics[t.id] = lrc; (lib.db.lyricSrc ||= {})[t.id] = 'synced'; (lib.db.lyricVer ||= {})[t.id] = 2; t.hasLyrics = true; lib.save();
+  return lrc;
+});
+
+// lyric line times (synced) + where the AI heard each line start (raw, null = not heard) -> corrected times, or null
+export function retime(synced, raw) {
+  const L = synced.map((l) => l.t), N = L.length;
+  let A = (raw || []).map((x, k) => (x == null || !synced[k].txt ? null : x));
+  // drop matches that disagree with both neighbours (a word recognised in the wrong place)
+  const d = A.map((x, k) => (x == null ? null : x - L[k]));
+  const idx = d.map((x, k) => (x == null ? -1 : k)).filter((k) => k >= 0);
+  for (let q = 0; q < idx.length; q++) {
+    const k = idx[q], p = idx[q - 1], n = idx[q + 1];
+    if (p != null && n != null && Math.abs(d[p] - d[n]) < 1.5 && Math.abs(d[k] - d[p]) > 3 && Math.abs(d[k] - d[n]) > 3) A[k] = null;
+  }
+  // keep anchors in time order
+  let prev = -Infinity; for (let k = 0; k < N; k++) if (A[k] != null) { if (A[k] <= prev) A[k] = null; else prev = A[k]; }
+  const anchors = A.map((x, k) => (x == null ? null : k)).filter((k) => k != null);
+  if (anchors.length < Math.max(3, N * 0.25)) return null; // couldn't hear enough to judge: leave as is
+  const out = L.map((lt, k) => {
+    if (A[k] != null) return A[k];
+    const a = anchors.filter((x) => x < k).pop(), b = anchors.find((x) => x > k);
+    if (a != null && b != null && L[b] > L[a]) return A[a] + (lt - L[a]) * (A[b] - A[a]) / (L[b] - L[a]);
+    const r = a != null ? a : b; return A[r] + (lt - L[r]);
+  });
+  for (let k = 1; k < N; k++) if (out[k] < out[k - 1] + 0.2) out[k] = out[k - 1] + 0.2;
+  const shift = out.reduce((m, x, k) => Math.max(m, Math.abs(x - L[k])), 0);
+  if (shift < 0.6) return null; // already in time
+  return out;
+}
+
+// ---------- Check downloaded synced lyrics against *this* recording ----------
+// Online lyrics are timed to the studio version. A music-video rip, radio edit or remaster can have a longer
+// intro, an extra break or a different length, so the lines drift and end up running ahead. The AI listens for
+// where lines really start; those anchors re-time the lyrics, and lines it didn't catch keep their original
+// spacing between the nearest anchors. Returns new LRC text, or null if the lyrics already fit.
+export const verifyLyrics = queued(async (t, synced, onStatus) => {
+  if (!t || t.live || !synced?.length) return null;
+  onStatus?.('Checking the timing against your song…', 0);
+  const res = await listen(await decode16k(t), onStatus, true);
+  const heard = []; for (const c of res.chunks || []) for (const w of tok(c.text || '')) heard.push({ w, t: c.timestamp?.[0] ?? 0 });
+  const raw = alignLines(synced.map((l) => l.txt || ''), heard, true);
+  const out = retime(synced, raw);
+  if (!out) { (lib.db.lyricVer ||= {})[t.id] = 2; if (!t.virtual) lib.save(); return null; }
+  const lrc = synced.map((l, k) => fmt(Math.max(0, out[k])) + (l.txt || '')).join('\n');
+  if (t.virtual) return lrc;
+  lib.db.lyrics[t.id] = lrc; (lib.db.lyricSrc ||= {})[t.id] = 'LRCLIB'; (lib.db.lyricVer ||= {})[t.id] = 2; t.hasLyrics = true; lib.save();
   return lrc;
 });

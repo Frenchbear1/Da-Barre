@@ -4,7 +4,7 @@ import PulseKit
 /// Builds and refreshes Pulse's CarPlay UI:
 ///
 ///   Tab bar:  Recents | Playlists | Library
-///   Now Playing: the system CPNowPlayingTemplate (shuffle, repeat, like, speed, Up Next),
+///   Now Playing: the system CPNowPlayingTemplate (shuffle, repeat, like, speed, lyrics, Up Next),
 ///                pushed whenever something starts playing. The car's own "Now Playing" button also
 ///                opens it - CarPlay doesn't allow Now Playing as a tab.
 ///
@@ -19,6 +19,7 @@ final class CarPlayCoordinator: NSObject {
     private let playlists = CPListTemplate(title: "Playlists", sections: [])
     private let browse = CPListTemplate(title: "Library", sections: [])
     private var refreshTask: Task<Void, Never>?
+    private let lyricsScreen = CarPlayLyrics()
 
     private var services: AppServices { .shared }
     private var library: LibraryStore { services.library }
@@ -39,6 +40,7 @@ final class CarPlayCoordinator: NSObject {
         let tabs = CPTabBarTemplate(templates: [recents, playlists, browse])
         ic.setRootTemplate(tabs, animated: false, completion: nil)
         configureNowPlaying()
+        lyricsScreen.start()
         Task {
             await services.start()   // CarPlay can launch Pulse before the phone UI ever opens
             rebuildAll()
@@ -48,6 +50,7 @@ final class CarPlayCoordinator: NSObject {
 
     func disconnect() {
         interface = nil
+        lyricsScreen.stop()
         CPNowPlayingTemplate.shared.remove(self)
     }
 
@@ -256,7 +259,13 @@ final class CarPlayCoordinator: NSObject {
             let i = steps.firstIndex(of: self.player.settings.speed) ?? 0
             self.player.settings.speed = steps[(i + 1) % steps.count]
         }
-        CPNowPlayingTemplate.shared.updateNowPlayingButtons([shuffle, repeatButton, like, rate])
+        let lyrics = CPNowPlayingImageButton(image: UIImage(systemName: "quote.bubble")!) { [weak self] _ in self?.showLyrics() }
+        CPNowPlayingTemplate.shared.updateNowPlayingButtons([shuffle, repeatButton, like, rate, lyrics])
+    }
+
+    private func showLyrics() {
+        guard let ic = interface, ic.topTemplate !== lyricsScreen.template else { return }
+        ic.pushTemplate(lyricsScreen.template, animated: true, completion: nil)
     }
 
     private func showNowPlaying(animated: Bool) {

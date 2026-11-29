@@ -1211,3 +1211,13 @@ body.side-narrow.side-drawer { --side-w: 250px; }
 .lyrics.synced p, .lyrics.synced p.on, .np-right .lyrics.synced p.on { text-shadow: none !important; }
 .lyrics.synced p.on { filter: drop-shadow(0 0 14px rgba(var(--acc-rgb), .35)); }
 .np-right .lyrics.synced p.on { filter: drop-shadow(0 0 16px rgba(255,255,255,.25)); }
+.lyrics .lyr-fix { display: block; margin: 8px 0 0; padding: 0; border: 0; background: none; font: 500 12px var(--font); color: var(--tx3); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.lyrics .lyr-fix:hover { color: var(--tx2); }
+.lyrics .lyr-fix:disabled { text-decoration: none; cursor: default; }
+/* bell panel: steady while counts tick — no scrollbar popping, nothing re-laid out */
+.menu.notes-menu { overflow: hidden; }
+.notes-menu .np-list { overflow-x: hidden; scrollbar-gutter: stable; overscroll-behavior: contain; contain: layout paint; }
+.notes-menu .np-tx small { font-variant-numeric: tabular-nums; overflow: hidden; height: 16px; line-height: 16px; contain: layout paint; }
+.notes-menu .np-bar i { width: 100% !important; transform-origin: left; transition: transform .4s ease; will-change: transform; }
+.notes-menu .np-it { contain: layout; }
+@container (max-width: 240px) { .l-strip .mini-art, .l-strip .mini-meta small { display: none; } }

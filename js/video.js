@@ -68,7 +68,9 @@ async function ensureMounted(rootId) {
   await P().mountRoot(r); mounted.add(rootId);
 }
 async function scanRoot(r) {
-  const list = await P().listVideoRoot(r); mounted.add(r.id);
+  const list = await P().listVideoRoot(r);
+  if (!vroots().some((x) => x.id === r.id)) return 0; // the folder was removed while it was being read
+  mounted.add(r.id);
   const db = V(), hid = hiddenV(), seen = new Set();
   for (const f of list) {
     seen.add(f.id); if (hid[f.id]) continue;
@@ -98,7 +100,15 @@ async function removeVideoFolder(r) {
   for (const v of Object.values(V())) if (v.root === r.id && !v.stored) dropVideo(v);
   for (const [id, root] of Object.entries(hiddenV())) if (root === r.id) delete hiddenV()[id];
   lib.db.videoRoots = vroots().filter((x) => x.id !== r.id); mounted.delete(r.id);
-  save(); redraw(); toast(`Removed “${r.name}”`);
+  await lib.saveNow(); redraw(); toast(`Removed “${r.name}”`);
+}
+// videos whose folder isn't in Da Barre any more (e.g. removed mid-scan before 1.8.1): gone for good
+function purgeOrphans() {
+  if (!isDesk()) return 0; let n = 0;
+  const roots = new Set(vroots().map((r) => r.id));
+  for (const v of Object.values(V())) if (!v.stored && !roots.has(v.root)) { dropVideo(v); n++; }
+  if (n) save();
+  return n;
 }
 function dropVideo(v) {
   if (v.poster) P().deleteCover(v.poster).catch(() => {});
@@ -343,6 +353,7 @@ function longPress(el, fn) {
 export function renderVideos(params = {}) {
   addIcons();
   const desk = isDesk();
+  if (desk) { purgeOrphans(); if (vroots().length) E().then((e) => e.warm()).catch(() => {}); } // helper ready before the first thumbnail or play
   const el = h(`<div class="page videos">
     <div class="page-h"><h1>Videos</h1>
       ${desk ? `<button class="pill solid" data-a="addfolder">${ico('folder')}<span>Add video folder</span></button>` : `<button class="pill solid" data-a="import">${ico('import')}<span>Import videos</span></button>`}
@@ -355,6 +366,11 @@ export function renderVideos(params = {}) {
   pageEl = el;
   const seen = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { seen.unobserve(e.target); seePoster(e.target.dataset.vid); } }, { rootMargin: '700px 0px' });
   const prevCleanup = app.cleanup; app.cleanup = () => { prevCleanup?.(); seen.disconnect(); if (pageEl === el) pageEl = null; };
+  // a thumbnail file that's gone (cleaned up, or a different PC): make a new one instead of showing a blank tile
+  el.addEventListener('error', (e) => {
+    const c = e.target?.tagName === 'IMG' && e.target.closest('.vcard'), v = c && V()[c.dataset.vid];
+    if (v?.poster) { v.poster = null; v.noPoster = false; posterTried.delete(v.id); saveSoon(); updateCardSoon(v); seePoster(v.id); }
+  }, true);
   const body = el.querySelector('.v-body'), qIn = el.querySelector('.v-q input'), sortB = el.querySelector('.v-sort');
   let q = params.q || ''; qIn.value = q;
   const sorts = [['name', 'Name'], ['added', 'Recently added'], ['length', 'Length']];
@@ -780,25 +796,34 @@ async function deskRoute(v, o = {}) {
   const path = pathOf(v); if (!path) return null;
   let eng = null; try { eng = await E(); } catch {}
   if (eng && !o.forceEngine) { const c = eng.cachedURL(v); if (c) return { url: c, revoke() {}, cached: true }; }
-  const ff = eng && (await eng.hasFF());
-  if (ff) {
-    const info = await eng.probe(path).catch(() => null);
-    if (info && !info.vcodec && !info.dur) return null; // not a readable video (moved or broken)
-    if (info) { if (info.dur && !v.duration) v.duration = info.dur; if (info.w) { v.w = info.w; v.h = info.h; } }
-    if (info && (o.forceEngine || !eng.playsNatively(info, (v.name.split('.').pop() || '').toLowerCase()))) return { engine: { eng, path, info: o.forceEncode ? { ...info, forceEncode: true } : info } };
-  } else if (!NATIVE_EXT.test(v.name) || o.forceEngine) return { needEngine: true };
-  await ensureMounted(v.root);
-  return { url: P().videoURL(v), revoke() {}, native: true };
+  const ext = (v.name.split('.').pop() || '').toLowerCase();
+  // The web view plays most files itself, so start those instantly (no probing). If it turns out it can't
+  // (no picture, or an error), the engine takes over and the video remembers that for next time.
+  if (!o.forceEngine && NATIVE_EXT.test(v.name) && v.route !== 'engine') { await ensureMounted(v.root); return { url: P().videoURL(v), revoke() {}, native: true }; }
+  if (!eng || !(await eng.hasFF())) return NATIVE_EXT.test(v.name) && !o.forceEngine ? { url: P().videoURL(v), revoke() {}, native: true } : { needEngine: true };
+  const info = await eng.probe(path).catch(() => null);
+  if (info && !info.vcodec && !info.dur) return null; // not a readable video (moved or broken)
+  if (info) { if (info.dur && !v.duration) v.duration = info.dur; if (info.w) { v.w = info.w; v.h = info.h; } }
+  if (info && !o.forceEngine && eng.playsNatively(info, ext)) { await ensureMounted(v.root); return { url: P().videoURL(v), revoke() {}, native: true }; }
+  if (!info) return null;
+  return { engine: { eng, path, info: o.forceEncode ? { ...info, forceEncode: true } : info } };
 }
 function engineFallback(s) {
   if (!isDesk() || !s?.v || s.v.stored) return false;
-  if (s.src?.native && !s.opts.forceEngine) { s.el.classList.add('buffering'); hideMsg(); loadVideo(s.v, { ...s.opts, forceEngine: true, keepPos: s.video.currentTime }); return true; }
+  if (s.src?.native && !s.opts.forceEngine) { s.v.route = 'engine'; saveSoon(); s.el.classList.add('buffering'); hideMsg(); loadVideo(s.v, { ...s.opts, forceEngine: true, keepPos: s.video.currentTime }); return true; }
   if (s.src?.stream && s.src.stream.copy && !s.opts.forceEncode) { hideMsg(); loadVideo(s.v, { ...s.opts, forceEngine: true, forceEncode: true, keepPos: s.video.currentTime }); return true; }
   return false;
 }
 function offerEngine(s, v) {
   showMsg('This video needs the video engine', `A one-time ${29} MB download lets Da Barre play every format — iPhone HEVC and HDR, MKV, AVI, WMV and more — with fast thumbnails.`,
     { label: 'Get video engine', run: async (b) => { b.disabled = true; const sp = b.querySelector('span'); const ok = await getEngine((x) => (sp.textContent = `Downloading… ${Math.round(x * 100)}%`)); if (S === s && s.v === v) { if (ok) { hideMsg(); loadVideo(v, s.opts); } else { b.disabled = false; sp.textContent = 'Try again'; } } } });
+}
+// iPhone videos are HEVC. Windows decodes it natively with Microsoft's free extension, and then they play
+// instantly instead of being converted. Mention it once per session.
+let hevcTold = false;
+function hevcTip() {
+  if (hevcTold) return; hevcTold = true;
+  window.__pulseNotes?.note('Tip: Microsoft’s free “HEVC Video Extensions from Device Manufacturer” lets iPhone videos play instantly, without converting', { label: 'Get it', run: () => P().openURL?.('ms-windows-store://pdp/?ProductId=9N4WGH0Z6VHQ') });
 }
 async function startStream(s, v, { eng, path, info }) {
   const st = new eng.Stream(s.video, v, path, info, {
@@ -807,6 +832,7 @@ async function startStream(s, v, { eng, path, info }) {
     onFail: (m) => { if (S === s && s.v === v) { s.el.classList.remove('buffering'); showMsg('Can’t play this video', m); } }
   });
   s.src = { revoke: () => st.close(), stream: st };
+  if (!st.copy && info.vcodec === 'hevc') hevcTip();
   v.last = Date.now(); v.missing = false;
   const at = s.opts.keepPos > 1 ? s.opts.keepPos : s.resumeFrom > 5 ? s.resumeFrom : 0;
   if (s.opts.keepPos > 1) s.resumeFrom = s.opts.keepPos;

@@ -901,6 +901,7 @@ R.settings = () => {
     el.appendChild(h(`<div><h3>Online</h3><div class="set-group">
       ${opt('Lyrics', 'Synced, karaoke-style lyrics from LRCLIB and lyrics.ovh when a song has none', ot('lyrics'))}
       ${opt('Sync lyrics automatically (AI)', 'For the playing song and the next two: lines the words up with the music, or writes them out if none exist. Runs on your device; uses some processor while it works', ot('autoLyrics'))}
+      ${opt('Keep lyrics in time with your recording (AI)', 'Online lyrics are timed to the studio version. When your file is a different cut (music video, radio edit), the AI listens and re-times the lines so they don’t run ahead', ot('checkLyrics'))}
       ${opt('Song & artist info', 'Genre, release year and album from iTunes; artist photo and bio from Wikipedia', ot('info'))}
       ${opt('Find missing covers', 'From iTunes and the Cover Art Archive, only for songs without art', ot('covers'))}
       ${opt('Free music', 'Ad-free Creative Commons music from Openverse and the Internet Archive', ot('freemusic'))}
