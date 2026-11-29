@@ -16,7 +16,7 @@ self.onmessage = async (e) => {
   try {
     const bmp = await createImageBitmap(new Blob([bytes], { type: mime || 'image/jpeg' }));
     const mk = (sz, q) => { const r = Math.min(1, sz / Math.max(bmp.width, bmp.height)); const w = Math.max(1, Math.round(bmp.width * r)), h = Math.max(1, Math.round(bmp.height * r)); const c = new OffscreenCanvas(w, h); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(bmp, 0, 0, w, h); return c.convertToBlob({ type: 'image/jpeg', quality: q }); };
-    const [big, small] = await Promise.all([mk(640, 0.86), mk(176, 0.8)]);
+    const [big, small] = await Promise.all([mk(1400, 0.9), mk(384, 0.85)]); // keep in sync with COVER_BIG/COVER_SMALL in util.js
     const c = new OffscreenCanvas(24, 24); const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bmp, 0, 0, 24, 24);
     const color = pickColor(x.getImageData(0, 0, 24, 24).data); bmp.close();
     self.postMessage({ id, big, small, color });

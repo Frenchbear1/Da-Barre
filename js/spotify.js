@@ -63,13 +63,35 @@ export async function unzip(bytes) {
   }
   return out;
 }
+// What Crate knows about one playlist that a CSV can't hold
+function crateInfo(c, lib) {
+  let fp = (c.folderPath || []).slice(); if (fp[0] === 'Playlists') fp = fp.slice(1); // "Playlists" is Crate's top folder on disk
+  return { type: c.type, folders: fp, root: lib.root || '', cover: c.cover || null, coverUrl: c.coverUrl || null,
+    songCovers: (c.tracks || []).map((t) => ({ file: t.cover || null, url: t.coverUrl || null })) };
+}
+// Read a Crate image: the saved full-size file on Windows, else Spotify's own image URL
+async function crateImage(root, rel, url) {
+  if (rel && root && app.P.readFileBytes) { try { return { data: await app.P.readFileBytes(root.replace(/\\/g, '/') + '/' + rel), mime: 'image/jpeg' }; } catch {} }
+  if (url) { try { const r = await fetch(url); if (r.ok) return { data: new Uint8Array(await r.arrayBuffer()), mime: r.headers.get('Content-Type') || 'image/jpeg' }; } catch {} }
+  return null;
+}
 // Turn picked/downloaded files into [{name, items}]
 export async function loadExports(files) {
   const lists = [];
-  const addCSV = (name, text) => { const items = exportifyToItems(text); if (items && items.length) lists.push({ id: uid(), file: name.replace(/^.*[\\/]/, ''), name: nameFromFile(name), items }); };
+  const addCSV = (name, text, crate) => { const items = exportifyToItems(text); if (items && items.length) lists.push({ id: uid(), file: name.replace(/^.*[\\/]/, ''), name: nameFromFile(name), items, crate }); };
   for (const f of files) {
     const bytes = f instanceof Blob ? new Uint8Array(await f.arrayBuffer()) : f.bytes; const nm = f.name;
-    if (/\.zip$/i.test(nm) || (bytes[0] === 0x50 && bytes[1] === 0x4b)) { for (const e of await unzip(bytes)) if (/\.csv$/i.test(e.name)) addCSV(e.name, new TextDecoder().decode(e.data)); }
+    if (/\.zip$/i.test(nm) || (bytes[0] === 0x50 && bytes[1] === 0x4b)) {
+      const entries = await unzip(bytes);
+      // Crate exports carry crate-library.json: Spotify folders, playlist covers, song covers, exact order
+      let lib = null; const cj = entries.find((e) => /(^|\/)crate-library\.json$/i.test(e.name));
+      if (cj) try { lib = JSON.parse(new TextDecoder().decode(cj.data)); } catch {}
+      for (const e of entries) if (/\.csv$/i.test(e.name)) {
+        const c = lib?.collections?.find((x) => x.csv === e.name);
+        addCSV(e.name, new TextDecoder().decode(e.data), c ? crateInfo(c, lib) : undefined);
+        if (c && lists.length) { const l = lists[lists.length - 1]; if (c.name && c.type !== 'liked') l.name = c.name; }
+      }
+    }
     else addCSV(nm, new TextDecoder().decode(bytes));
   }
   return lists;
@@ -204,7 +226,7 @@ function enrich(id, it) {
   return n ? 1 : 0;
 }
 export function createFromLists(lists, opt) {
-  let parent = opt.parent; let enriched = 0;
+  let parent = opt.parent; let enriched = 0; const crateCovers = [];
   if (parent === '__new') parent = lib.createNode('folder', opt.folderName || 'Spotify').id;
   const made = [];
   // "group like my folders": recreate the parent folders of each playlist's music folder inside Da Barre
@@ -213,7 +235,17 @@ export function createFromLists(lists, opt) {
   const keyed = lists.filter((l) => l.include && l.folderKey).map(parentSegs);
   let common = keyed.length ? keyed[0].length : 0; // folders every playlist shares (e.g. the folder you imported) aren't real groups
   for (const a of keyed) { let i = 0; while (i < common && i < a.length && a[i] === keyed[0][i]) i++; common = i; }
+  const crateFolder = (l) => { // recreate the Spotify folder the playlist lives in
+    let at = parent || null, path = '';
+    for (const sname of l.crate.folders) {
+      path += '/' + sname; if (groupCache.has('c' + path)) { at = groupCache.get('c' + path); continue; }
+      const ex = Object.values(lib.db.nodes).find((x) => x.type === 'folder' && x.name === sname && (x.parent || null) === at);
+      at = (ex || lib.createNode('folder', sname, at)).id; groupCache.set('c' + path, at);
+    }
+    return at;
+  };
   const groupFor = (l) => {
+    if (opt.crateFolders && l.crate) return crateFolder(l);
     if (!opt.mirror || !l.folderKey) return parent || null;
     const segs = parentSegs(l).slice(common);
     let at = parent || null, path = '';
@@ -241,10 +273,30 @@ export function createFromLists(lists, opt) {
     if (opt.wholeFolders && l.folderKey) { const f = lib.folderNode(l.folderKey); if (f) { const have = new Set(n.tracks); for (const id of lib.folderAllTracks(f).sort((a, b) => sortKeyOf(a).localeCompare(sortKeyOf(b)))) if (!have.has(id)) { n.tracks.push(id); have.add(id); } } }
     if (!n.addedAt) n.addedAt = addedAt;
     n.updated = Date.now(); made.push(n);
+    if (opt.crateCovers && l.crate) crateCovers.push([n, l, map]);
   }
   if (enriched) lib.reindex(true);
   lib.save(); lib.emit('nodes');
+  if (crateCovers.length) applyCrateCovers(crateCovers); // runs in the background
   return { parent, made, enriched };
+}
+// Playlist covers from Crate, plus covers for matched songs whose files have none
+async function applyCrateCovers(jobs) {
+  let songs = 0;
+  for (const [n, l, map] of jobs) {
+    if (!n.cover && (l.crate.cover || l.crate.coverUrl)) {
+      const pic = await crateImage(l.crate.root, l.crate.cover, l.crate.coverUrl);
+      if (pic) await lib.setNodeCover(n.id, pic).catch(() => {});
+    }
+    for (let i = 0; i < map.length; i++) {
+      const t = map[i] && lib.track(map[i]); const sc = l.crate.songCovers[i];
+      if (!t || t.cover || !sc || (!sc.file && !sc.url)) continue;
+      const key = 'cr' + (sc.url || sc.file).replace(/[^a-z0-9]/gi, '').slice(-32);
+      const k = await lib.ensureCover(key, () => crateImage(l.crate.root, sc.file, sc.url));
+      if (k) { t.cover = k; songs++; }
+    }
+  }
+  if (songs) { lib.save(); lib.emit('index'); }
 }
 export function spotifyStats(n) {
   const sp = n.spotify; if (!sp) return null;
@@ -339,6 +391,7 @@ function reviewEl(l, onChange, tabInit = null) {
 export function openSpotifyImport() {
   if (!Object.keys(lib.db.tracks).length) { toast(app.isDesktop ? 'Add your music folder first so Da Barre can match songs' : 'Import your songs first so Da Barre can match them'); }
   const W = { step: 1, lists: [], sel: 0, poll: null, found: [], seen: new Set() };
+  if (app.isDesktop && app.P.crateLink) app.P.crateLink().then((c) => { if (c?.zip) { W.crate = c; if (W.step === 1) render(); } });
   const m = modal('<div class="sp-wiz"></div>');
   m.classList.add('wide');
   const root = m.querySelector('.sp-wiz');
@@ -353,7 +406,7 @@ export function openSpotifyImport() {
     wire(); hydrate(root);
   };
   const body = () => {
-    if (W.step === 1) return `
+    if (W.step === 1) return `${W.crate ? `<div class="sp-crate"><div class="sp-crate-i">${ico('import')}</div><div><b>Crate is connected</b><small>Latest export ${agoShort(W.crate.mtime || Date.parse(W.crate.updated) || Date.now())} — includes your Spotify folders${W.crate.includes?.playlistCovers ? ', playlist covers' : ''}${W.crate.includes?.songCovers ? ', song covers' : ''} and the exact song order. No Exportify needed.</small></div><button class="pill solid" data-crate>Use Crate’s export</button></div>` : `<div class="sp-crate off"><div class="sp-crate-i">${ico('import')}</div><div><b>Have Crate?</b><small>The Crate browser extension sends your Spotify playlists here with their folders and covers. Turn on <i>Send to Da Barre</i> in Crate and its exports show up here automatically.</small></div></div>`}
       <div class="sp-what"><b>What this does</b><p>Your music is already on your PC — this doesn't download anything. It takes your Spotify playlists and rebuilds them in Da Barre from the songs you have:</p>
         <ul><li><b>Same playlists, same song order</b> — matched to your files, and to the folder named after each playlist when there is one</li><li><b>Your Liked Songs</b>, with the dates you liked them</li><li><b>“Date added”</b> for every song, so you can sort playlists like Spotify</li><li><b>Missing info filled in</b> — album, year, genre and label for files that don’t have them</li><li>A <b>“not in your library”</b> list for anything you don’t have yet — it fills itself in once those files show up</li></ul></div>
       <div class="sp-guide">
@@ -383,7 +436,9 @@ export function openSpotifyImport() {
       const hasLiked = W.lists.some((x) => x.include && x.isLiked);
       return `<div class="sp-opts">
         <div class="opt"><div class="l"><b>Put the playlists in</b><small>Everything stays nested in your library — move them anytime</small></div><div class="r"><select class="inp" id="spParent" style="width:240px"><option value="__new">New folder “Spotify”</option><option value="">Top level of Your Library</option>${folders.map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join('')}</select></div></div>
-        ${W.lists.some((x) => x.include && x.folderKey) ? `<div class="opt"><div class="l"><b>Group playlists like my music folders</b><small>Spotify doesn’t export its playlist folders, so Da Barre copies the folder layout your music is stored in (e.g. Worship › UP! Radio)</small></div><div class="r"><div class="tog on" id="spMirror"></div></div></div>` : ''}
+        ${W.lists.some((x) => x.include && x.crate) ? `<div class="opt"><div class="l"><b>Keep my Spotify folders</b><small>From Crate: playlists go into the same folders you have in Spotify</small></div><div class="r"><div class="tog on" id="spCrateFolders"></div></div></div>
+        <div class="opt"><div class="l"><b>Use Crate’s covers</b><small>Spotify’s playlist covers, plus full-size art for any matched song whose file has none</small></div><div class="r"><div class="tog on" id="spCrateCovers"></div></div></div>` : ''}
+        ${W.lists.some((x) => x.include && x.folderKey) && !W.lists.some((x) => x.include && x.crate) ? `<div class="opt"><div class="l"><b>Group playlists like my music folders</b><small>Spotify doesn’t export its playlist folders, so Da Barre copies the folder layout your music is stored in (e.g. Worship › UP! Radio)</small></div><div class="r"><div class="tog on" id="spMirror"></div></div></div>` : ''}
         <div class="opt"><div class="l"><b>If a playlist with the same name exists</b></div><div class="r"><div class="seg" id="spDup"><button data-v="merge" class="on">Merge</button><button data-v="replace">Replace</button><button data-v="new">Keep both</button></div></div></div>
         <div class="opt"><div class="l"><b>Fill in missing song info</b><small>Album, year, genre and label from Spotify — only where your files are blank or just use the folder name</small></div><div class="r"><div class="tog on" id="spEnrich"></div></div></div>
         <div class="opt"><div class="l"><b>Keep in sync with your music folder</b><small>When a missing song shows up later, Da Barre adds it in the right spot automatically</small></div><div class="r"><div class="tog on" id="spSync"></div></div></div>
@@ -422,6 +477,7 @@ export function openSpotifyImport() {
   const wire = () => {
     const q = (s) => root.querySelector(s);
     q('[data-open]')?.addEventListener('click', () => { openLink('https://exportify.net/'); W.started = Date.now(); });
+    q('[data-crate]')?.addEventListener('click', async () => { try { loadFiles([{ name: W.crate.zip.replace(/^.*[\\/]/, ''), bytes: await app.P.readFileBytes(W.crate.zip) }]); } catch (e) { toast('Could not open Crate’s export: ' + e.message); } });
     q('[data-skip]')?.addEventListener('click', () => { W.step = 2; startPoll(); render(); });
     q('[data-back]')?.addEventListener('click', () => { W.step = W.step === 3 ? 2 : W.step - 1; if (W.step === 2) startPoll(); render(); });
     if (W.step === 1) q('[data-next]').onclick = () => { W.step = 2; W.started ||= Date.now() - 5 * 60000; startPoll(); render(); };
@@ -449,9 +505,9 @@ export function openSpotifyImport() {
     if (W.step === 4) {
       let dupes = 'merge';
       q('#spDup').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; dupes = b.dataset.v; $$('#spDup button', root).forEach((x) => x.classList.toggle('on', x === b)); };
-      for (const id of ['#spSync', '#spLiked', '#spEnrich', '#spMirror']) q(id)?.addEventListener('click', (e) => e.currentTarget.classList.toggle('on'));
+      for (const id of ['#spSync', '#spLiked', '#spEnrich', '#spMirror', '#spCrateFolders', '#spCrateCovers']) q(id)?.addEventListener('click', (e) => e.currentTarget.classList.toggle('on'));
       q('[data-import]').onclick = () => {
-        const res = createFromLists(W.lists, { parent: q('#spParent').value, folderName: 'Spotify', dupes, sync: q('#spSync').classList.contains('on'), likedToLiked: !!q('#spLiked')?.classList.contains('on'), enrich: !!q('#spEnrich')?.classList.contains('on'), wholeFolders: !!W.whole, mirror: !!q('#spMirror')?.classList.contains('on') });
+        const res = createFromLists(W.lists, { parent: q('#spParent').value, folderName: 'Spotify', dupes, sync: q('#spSync').classList.contains('on'), likedToLiked: !!q('#spLiked')?.classList.contains('on'), enrich: !!q('#spEnrich')?.classList.contains('on'), wholeFolders: !!W.whole, mirror: !!q('#spMirror')?.classList.contains('on'), crateFolders: !!q('#spCrateFolders')?.classList.contains('on'), crateCovers: !!q('#spCrateCovers')?.classList.contains('on') });
         stop(); closeLayer();
         const songs = res.made.reduce((a, n) => a + n.tracks.length, 0);
         toast(`Imported ${res.made.length} playlist${res.made.length === 1 ? '' : 's'} • ${songs.toLocaleString()} songs${res.enriched ? ` • filled in info for ${res.enriched.toLocaleString()}` : ''}`, 4500);

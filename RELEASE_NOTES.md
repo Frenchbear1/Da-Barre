@@ -1,3 +1,2 @@
-- Lyrics stay in time: the AI now re-times online lyrics to your exact recording (music-video cuts, radio edits) and its own timing no longer creeps early — plus a "Re-time" link under the lyrics
-- Mini player resizes to any size or shape with a new Auto layout and a sharp cover; videos start instantly when Windows can play them, and removed video folders no longer leave blank tiles
-- The activity bell stays steady while things update; on iPhone, CarPlay gets a Lyrics screen with an adjustable delay for your car's stereo
+- **Import from Crate**: your Spotify playlists arrive in their Spotify folders, with Spotify's playlist covers and art for songs missing it — exact song order kept
+- Sharper covers everywhere: full screen and grid art are now saved at up to 1400 px (existing covers upgrade quietly in the background)

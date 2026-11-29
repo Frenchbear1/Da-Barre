@@ -380,6 +380,15 @@ public static class PulseWin {
       return out.sort((a, b) => b.mtime - a.mtime).slice(0, 12);
     },
     async readFileBytes(path) { return new Uint8Array(await N().filesystem.readBinaryFile(path)); },
+    // Crate (the Spotify browser extension) writes %APPDATA%\Crate\dabarre.json after every run
+    async crateLink() {
+      try {
+        const appdata = (await N().os.getEnv('APPDATA')).replace(/\\/g, '/');
+        const link = JSON.parse(await N().filesystem.readFile(appdata + '/Crate/dabarre.json'));
+        try { const st = await N().filesystem.getStats(link.zip); link.zipSize = st.size; link.mtime = st.modifiedAt; } catch { link.zip = null; }
+        return link;
+      } catch { return null; }
+    },
     openURL(u) { return N().os.open(u); },
     async storageInfo() { return null; },
     async writeClipboard(t) { try { await N().clipboard.writeText(t); return true; } catch { return false; } },

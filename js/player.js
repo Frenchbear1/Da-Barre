@@ -445,7 +445,7 @@ export const player = {
     const art = t.cover ? await this.P.coverURL(t.cover, false) : null;
     if (tok !== this._msTok) return; // a newer song took over while the cover loaded
     try {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist || 'Unknown Artist', album: t.album || '', artwork: art ? [{ src: art, sizes: '640x640', type: 'image/jpeg' }] : [] });
+      navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist || 'Unknown Artist', album: t.album || '', artwork: art ? [{ src: art, sizes: '1400x1400', type: 'image/jpeg' }] : [] });
     } catch {}
   },
   updatePosition() {

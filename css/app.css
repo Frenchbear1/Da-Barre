@@ -1221,3 +1221,10 @@ body.side-narrow.side-drawer { --side-w: 250px; }
 .notes-menu .np-bar i { width: 100% !important; transform-origin: left; transition: transform .4s ease; will-change: transform; }
 .notes-menu .np-it { contain: layout; }
 @container (max-width: 240px) { .l-strip .mini-art, .l-strip .mini-meta small { display: none; } }
+
+/* Crate link in the Spotify import */
+.sp-crate { display: flex; gap: 14px; align-items: center; padding: 14px 16px; margin-bottom: 14px; border-radius: var(--r); background: color-mix(in srgb, var(--accent) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+.sp-crate.off { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.08); }
+.sp-crate > div:nth-child(2) { flex: 1; min-width: 0; } .sp-crate small { display: block; opacity: .75; margin-top: 2px; }
+.sp-crate-i { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: rgba(255,255,255,.08); flex: none; }
+.sp-crate-i svg { width: 20px; height: 20px; }

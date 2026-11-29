@@ -80,6 +80,8 @@ export function dominantColor(img) {
   } catch { return null; }
 }
 
+// Cover sizes: big = Now Playing / full screen on high-DPI screens, small = list rows & grid tiles.
+export const COVER_BIG = 1400, COVER_SMALL = 384, COVER_V = 2;
 // Resize image bytes to jpeg blobs (big + small) and get a color.
 // Tries <img>, then createImageBitmap, then falls back to the original bytes.
 let _cw = null, _cwOk = true, _cwSeq = 0; const _cwWait = new Map();
@@ -117,7 +119,7 @@ async function processCoverMain(bytes, mime) {
   try {
     if (!w || !hgt) throw new Error('empty image');
     const mk = (sz, q) => { const c = document.createElement('canvas'); const s = Math.min(sz, Math.max(w, hgt)); const r = Math.min(s / w, s / hgt); c.width = Math.max(1, Math.round(w * r)); c.height = Math.max(1, Math.round(hgt * r)); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); return new Promise((res) => c.toBlob((bl) => res(bl || blob), 'image/jpeg', q)); };
-    const [big, small] = await Promise.all([mk(640, 0.86), mk(176, 0.8)]);
+    const [big, small] = await Promise.all([mk(COVER_BIG, 0.9), mk(COVER_SMALL, 0.85)]);
     return { big, small, color: dominantColor(src) };
   } finally { if (url) URL.revokeObjectURL(url); src?.close?.(); }
 }

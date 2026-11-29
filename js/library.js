@@ -1,6 +1,6 @@
 // Library: database, indexes, scanning/importing, playlists & tiered folders.
 import { readTags } from './tags.js';
-import { hashStr, hashBytes, pool, processCover, debounce, norm, sortKey, uid, cmpText } from './util.js';
+import { hashStr, hashBytes, pool, processCover, debounce, norm, sortKey, uid, cmpText, COVER_V } from './util.js';
 
 // One rule for splitting "A feat. B, C & D" everywhere (index, links, Go to artist), so every artist link has a page.
 // A bare slash stays (AC/DC); " / " with spaces splits; " x " splits collabs ("A x B") as it always did.
@@ -124,7 +124,7 @@ export const lib = {
         const { big, small, color } = await processCover(pic.data, pic.mime);
         if (!big || !small) return null;
         await this.P.saveCover(key, big, small);
-        this.db.covers[key] = { color: color || '#666666' };
+        this.db.covers[key] = { color: color || '#666666', v: COVER_V };
         return key;
       } catch (e) { console.warn('cover', e); this.coverErrors.unshift(String(e?.message || e)); this.coverErrors.length = Math.min(this.coverErrors.length, 5); return null; }
     })();
@@ -145,6 +145,29 @@ export const lib = {
     if (tags.picture) t.cover = await this.ensureCover(hashBytes(tags.picture.data), async () => tags.picture);
     else if (stub.folderArt) t.cover = await this.ensureCover(hashStr((stub.root || '') + '|' + (stub.dirs || []).join('/') + '|' + stub.folderArt), () => this.P.readFolderArt(stub));
     return t;
+  },
+  // One-time background pass: covers saved before v1.9 were capped at 640px (blurry full screen).
+  // Re-read the embedded art and save it again at the new size, slowly, without touching what's shown.
+  async upgradeCovers() {
+    if (this._upgrading) return; this._upgrading = true;
+    const seen = new Set(); let n = 0;
+    const ids = Object.keys(this.db.tracks);
+    for (const id of ids) {
+      const t = this.db.tracks[id]; const key = t?.cover;
+      if (!key || seen.has(key) || (this.db.covers[key]?.v || 1) >= COVER_V) continue;
+      seen.add(key);
+      try {
+        const r = await this.P.reader(t); const tags = await readTags(r, t.name);
+        const pic = tags.picture || (t.folderArt ? await this.P.readFolderArt(t) : null);
+        if (!pic) { this.db.covers[key].v = COVER_V; continue; }
+        const { big, small, color } = await processCover(pic.data, pic.mime);
+        if (big && small) { await this.P.saveCover(key, big, small); this.db.covers[key] = { color: color || this.db.covers[key]?.color || '#666666', v: COVER_V }; n++; }
+      } catch { /* file moved or unreadable: try again next start */ }
+      if (n && n % 25 === 0) this.save();
+      await new Promise((ok) => setTimeout(ok, this.P.kind === 'web' ? 120 : 25));
+    }
+    if (n) { this.save(); this.emit('covers'); }
+    this._upgrading = false;
   },
   async gcCovers() {
     const used = new Set(Object.values(this.db.tracks).map((t) => t.cover).filter(Boolean));

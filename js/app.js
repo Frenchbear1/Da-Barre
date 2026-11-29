@@ -45,7 +45,7 @@ async function boot() {
 
   // desktop: background rescan + folder watching
   if (isDesktop) {
-    setTimeout(async () => { if (app.S.rescanOnStart) await lib.rescanAll().catch((e) => console.warn(e)); if (app.S.watch) lib.db.roots.forEach((r) => P.watchRoot(r)); lib.wantCovers(Object.keys(lib.db.tracks), false); setTimeout(checkLikedFolders, 1500); }, 900);
+    setTimeout(async () => { if (app.S.rescanOnStart) await lib.rescanAll().catch((e) => console.warn(e)); if (app.S.watch) lib.db.roots.forEach((r) => P.watchRoot(r)); lib.wantCovers(Object.keys(lib.db.tracks), false); setTimeout(checkLikedFolders, 1500); setTimeout(() => lib.upgradeCovers(), 20000); }, 900);
     P.on((type, d) => {
       if (type === 'fschange' && app.S.watch) lib.rescanAll();
       if (type === 'close') { if (app.S.closeToTray) P.win.hide(); else quit(); }
