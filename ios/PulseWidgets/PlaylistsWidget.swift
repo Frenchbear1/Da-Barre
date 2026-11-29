@@ -65,7 +65,7 @@ struct PlaylistsWidgetView: View {
             if entry.items.isEmpty && entry.likedCount == 0 {
                 VStack(spacing: 6) {
                     Image(systemName: "music.note.list").font(.title)
-                    Text("Make a playlist in Pulse").font(.caption).multilineTextAlignment(.center)
+                    Text("Make a playlist in Da Barre").font(.caption).multilineTextAlignment(.center)
                 }
                 .foregroundStyle(.white.opacity(0.75))
             } else {

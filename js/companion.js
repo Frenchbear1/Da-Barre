@@ -40,7 +40,7 @@ export async function openCompanion() {
   await writeJSON('cmd.json', { hb: 0, q: [] });
   await writeJSON('state.json', snapshot());
   const M = app.S.mini; const [w, h] = NP.miniSize(M, M.layout);
-  const opts = { width: w, height: h, borderless: true, transparent: true, alwaysOnTop: !!M.onTop, resizable: false, title: 'Pulse mini player', skipTaskbar: true, enableInspector: false, exitProcessOnClose: true, processArgs: '--port=0' };
+  const opts = { width: w, height: h, borderless: true, transparent: true, alwaysOnTop: !!M.onTop, resizable: false, title: 'Da Barre mini player', skipTaskbar: true, enableInspector: false, exitProcessOnClose: true, processArgs: '--port=0' };
   if (M.cx != null) { opts.x = M.cx; opts.y = M.cy; } else { opts.center = true; }
   try { await N().window.create('/index.html?mini=1', opts); }
   catch (e) { toast('Couldn’t open the mini player window'); console.warn(e); return; }

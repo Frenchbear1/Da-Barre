@@ -15,7 +15,7 @@ public enum AppGroup {
         let fm = FileManager.default
         let base = fm.containerURL(forSecurityApplicationGroupIdentifier: identifier)
             ?? fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let url = base.appendingPathComponent("Pulse", isDirectory: true)
+        let url = base.appendingPathComponent("Pulse", isDirectory: true) // storage folder keeps its old name so nothing moves
         try? fm.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }()

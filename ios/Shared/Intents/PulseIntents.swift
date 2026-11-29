@@ -78,7 +78,7 @@ struct PlaylistQuery: EntityStringQuery {
 
 struct PlayPlaylistIntent: AudioPlaybackIntent {
     static var title: LocalizedStringResource = "Play Playlist"
-    static var description = IntentDescription("Plays one of your Pulse playlists, or your Liked Songs.")
+    static var description = IntentDescription("Plays one of your Da Barre playlists, or your Liked Songs.")
 
     @Parameter(title: "Playlist") var playlist: PlaylistEntity
     @Parameter(title: "Shuffle", default: false) var shuffle: Bool
@@ -143,7 +143,7 @@ struct PreviousTrackIntent: AudioPlaybackIntent {
 
 struct LikeSongIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "Like Current Song"
-    static var description = IntentDescription("Adds the song playing in Pulse to Liked Songs, or removes it.")
+    static var description = IntentDescription("Adds the song playing in Da Barre to Liked Songs, or removes it.")
 
     init() {}
 

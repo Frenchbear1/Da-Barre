@@ -11,7 +11,7 @@ const NOTE_COVER = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="
 
 export function playSound(id) {
   const ids = SOUNDS.map((s) => lib.addVirtual(soundTrack(s)));
-  player.playList(ids, SOUNDS.findIndex((s) => s.id === id), { type: 'sounds', label: 'Pulse Sounds' }, { shuffle: false });
+  player.playList(ids, SOUNDS.findIndex((s) => s.id === id), { type: 'sounds', label: 'Da Barre Sounds' }, { shuffle: false });
 }
 const freeTrack = (x, src) => ({ id: 'v:free:' + x.id, title: x.title, artist: x.artist, album: x.album || src, duration: x.duration, url: x.url, cover: x.cover && /^https:/.test(x.cover) ? x.cover : NOTE_COVER, ext: true, license: x.license, link: x.link });
 export function playFree(list, i, label) {

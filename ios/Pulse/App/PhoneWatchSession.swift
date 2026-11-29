@@ -19,7 +19,7 @@ final class PhoneWatchSession: NSObject {
     var statusText: String {
         guard WCSession.isSupported() else { return "Not supported" }
         if !isPaired { return "No Apple Watch paired" }
-        if !isWatchAppInstalled { return "Install Pulse on your watch" }
+        if !isWatchAppInstalled { return "Install Da Barre on your watch" }
         if pendingTransfers > 0 { return "Sending \(pendingTransfers) song\(pendingTransfers == 1 ? "" : "s")…" }
         return isReachable ? "Connected" : "Ready"
     }
@@ -60,7 +60,7 @@ final class PhoneWatchSession: NSObject {
     func syncPlaylist(_ playlistID: String) {
         guard let s = session, s.isPaired, s.isWatchAppInstalled, let services,
               let playlist = services.library.db.playlists[playlistID] else {
-            services?.ui.toast = "Pair an Apple Watch with Pulse installed to sync"
+            services?.ui.toast = "Pair an Apple Watch with Da Barre installed to sync"
             return
         }
         let library = services.library

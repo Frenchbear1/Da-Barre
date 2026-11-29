@@ -1,5 +1,5 @@
 // Endless generated sound — nothing is downloaded, nothing repeats exactly. Each "sound" builds a small Web Audio
-// graph in its own AudioContext and hands Pulse a MediaStream, so it plays through the normal player (bar, mini
+// graph in its own AudioContext and hands Da Barre a MediaStream, so it plays through the normal player (bar, mini
 // player, media keys, volume, output device) like any song, and runs forever.
 
 const SR = 44100;
@@ -172,7 +172,7 @@ const svgCover = (s) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xm
 export function soundTrack(s) {
   let ctx = null, inst = null, dest = null;
   return {
-    id: 'v:snd:' + s.id, title: s.name, artist: s.desc, album: 'Pulse Sounds', live: true, gen: true, cover: svgCover(s),
+    id: 'v:snd:' + s.id, title: s.name, artist: s.desc, album: 'Da Barre Sounds', live: true, gen: true, cover: svgCover(s),
     async stream() {
       if (!ctx) {
         ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: SR, latencyHint: 'playback' });

@@ -1,5 +1,5 @@
 /* ========================================================================
-   Pulse — Videos: library page + full-screen glass player.
+   Da Barre — Videos: library page + full-screen glass player.
    Uses the design tokens from app.css (accent, glass, radius, blur, ease).
    ======================================================================== */
 
@@ -168,3 +168,9 @@
   .vplayer:not(.paused):not(.idle) .vp-mid { opacity: 1; pointer-events: auto; }
 }
 body.anim-off .vplayer, body.anim-off .vplayer * { transition: none !important; animation: none !important; }
+
+/* big libraries: skip layout/paint for cards that are off screen */
+.v-body .vgrid:not(.row) > .vcard { content-visibility: auto; contain-intrinsic-size: auto 150px auto 200px; }
+.vp-msg .vp-act { margin: 14px auto 0; }
+.vplayer.preparing .vp-spin { opacity: 1; }
+.vplayer.preparing .vp-spin::after { content: "Preparing video…"; position: absolute; left: 50%; top: calc(100% + 12px); transform: translateX(-50%); white-space: nowrap; font: 600 13px var(--font); color: rgba(255,255,255,.75); text-shadow: 0 1px 8px rgba(0,0,0,.5); }

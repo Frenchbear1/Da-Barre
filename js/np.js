@@ -64,9 +64,9 @@ export async function lyricsEl(t) {
   if (!t) return h('<div class="empty"><p>Play something to see lyrics.</p></div>');
   const busy = autoOn() && autoLyr.get(t.id)?.state === 'busy';
   const live = (e) => { const st = e.querySelector('.ai-st'); if (!st) return e; const on = (ev) => { if (!e.isConnected) { document.removeEventListener('pulse-lyr', on); return; } if (ev.detail.id === t.id && !ev.detail.done) st.textContent = ev.detail.msg + (ev.detail.pct ? ` ${Math.round(ev.detail.pct)}%` : ''); }; document.addEventListener('pulse-lyr', on); const cur = autoLyr.get(t.id); if (cur?.msg) st.textContent = cur.msg + (cur.pct ? ` ${Math.round(cur.pct)}%` : ''); return e; };
-  if (!L && busy) return live(h(`<div class="empty" style="padding:36px 10px"><svg><use href="#i-lyrics"/></svg><h3>Finding the lyrics…</h3><p>Pulse is listening to the song on your device to write them out, synced.</p><small class="ai-st"></small></div>`));
+  if (!L && busy) return live(h(`<div class="empty" style="padding:36px 10px"><svg><use href="#i-lyrics"/></svg><h3>Finding the lyrics…</h3><p>Da Barre is listening to the song on your device to write them out, synced.</p><small class="ai-st"></small></div>`));
   if (!L) {
-    const e = h(`<div class="empty" style="padding:36px 10px"><svg><use href="#i-lyrics"/></svg><h3>No lyrics found</h3><p>${t.live ? 'This one doesn’t have words.' : 'Nothing online or in the file. Pulse can listen to the song and write them out with on-device AI (beta) — rough on busy mixes, but synced.'}</p>${t.live ? '' : `<button class="pill solid" data-ai>${ico('spark')}Transcribe lyrics</button><small class="ai-st"></small>`}</div>`);
+    const e = h(`<div class="empty" style="padding:36px 10px"><svg><use href="#i-lyrics"/></svg><h3>No lyrics found</h3><p>${t.live ? 'This one doesn’t have words.' : 'Nothing online or in the file. Da Barre can listen to the song and write them out with on-device AI (beta) — rough on busy mixes, but synced.'}</p>${t.live ? '' : `<button class="pill solid" data-ai>${ico('spark')}Transcribe lyrics</button><small class="ai-st"></small>`}</div>`);
     e.querySelector('[data-ai]')?.addEventListener('click', async (ev) => {
       const b = ev.currentTarget, st = e.querySelector('.ai-st'); b.disabled = true;
       try {
@@ -237,7 +237,7 @@ export async function devicesEl() {
       <div class="dev-h">Select a device</div>
       <div class="dev-row ${!cur ? 'on' : ''}" data-dev="default"><div class="dev-ic">${ico('laptop')}</div><div class="dev-t"><b>${T}</b><small>Same as Windows: ${esc(defName)}</small></div>${!cur ? ico('check') : ''}</div>
       ${others.map((d, i) => { const name = cleanLabel(d.label) || `Audio output ${i + 1}`; const on = d.deviceId === sink; const bt = /bluetooth|airpods|buds|hands-free|stereo\)|wh-|wf-/i.test(d.label); return `<div class="dev-row ${on ? 'on' : ''}" data-dev="${esc(d.deviceId)}" data-name="${esc(name)}"><div class="dev-ic">${ico(devIcon(d.label))}</div><div class="dev-t"><b>${esc(name)}</b>${bt ? `<small>${ico('bluetooth')}Bluetooth</small>` : ''}</div>${on ? ico('check') : ''}</div>`; }).join('')}
-      ${unnamed ? `<button class="pill dev-unlock" data-unlock>${ico('refresh')}Show device names</button><p class="dev-note">Windows only shares device names after you allow audio access once. Pulse never records anything — it lets go right away.</p>` : ''}
+      ${unnamed ? `<button class="pill dev-unlock" data-unlock>${ico('refresh')}Show device names</button><p class="dev-note">Windows only shares device names after you allow audio access once. Da Barre never records anything — it lets go right away.</p>` : ''}
       <div class="dev-foot">
         <a data-bt>${ico('bluetooth')}<span>Pair a Bluetooth device</span>${ico('ext')}</a>
         <a data-help>${ico('info')}<span>What can I connect to?</span></a>
@@ -248,7 +248,7 @@ export async function devicesEl() {
     if (r) { if (r.classList.contains('on')) return; r.classList.add('busy'); try { await player.setOutput(r.dataset.dev, r.dataset.name); app.saveS(); toast(r.dataset.dev === 'default' ? 'Playing on this computer' : `Playing on ${r.dataset.name}`); } catch { toast('Couldn’t switch to that device'); } draw(); return; }
     if (e.target.closest('[data-unlock]')) { draw(true); return; }
     if (e.target.closest('[data-bt]')) { app.P.openURL('ms-settings:bluetooth'); return; }
-    if (e.target.closest('[data-help]')) modal(`<h2>What can I connect to?</h2><p style="line-height:1.55;color:var(--tx2)">Anything Windows can play sound through: <b>Bluetooth</b> headphones and speakers (including an Echo or Google speaker paired over Bluetooth), your <b>TV or monitor over HDMI</b>, <b>USB</b> headsets and DACs, and your computer’s own speakers.<br><br>Switching here only moves Pulse — the rest of your PC keeps using the Windows default. Pulse remembers your choice and goes back to it when the device reconnects.<br><br><b>Google Cast and Wi-Fi Echo streaming</b> aren’t available: the window Pulse runs in has no casting built in. Pair the speaker over Bluetooth instead and it shows up here.</p><div class="row"><button class="pill solid" id="ok">Got it</button></div>`).querySelector('#ok').onclick = () => closeLayer();
+    if (e.target.closest('[data-help]')) modal(`<h2>What can I connect to?</h2><p style="line-height:1.55;color:var(--tx2)">Anything Windows can play sound through: <b>Bluetooth</b> headphones and speakers (including an Echo or Google speaker paired over Bluetooth), your <b>TV or monitor over HDMI</b>, <b>USB</b> headsets and DACs, and your computer’s own speakers.<br><br>Switching here only moves Da Barre — the rest of your PC keeps using the Windows default. Da Barre remembers your choice and goes back to it when the device reconnects.<br><br><b>Google Cast and Wi-Fi Echo streaming</b> aren’t available: the window Da Barre runs in has no casting built in. Pair the speaker over Bluetooth instead and it shows up here.</p><div class="row"><button class="pill solid" id="ok">Got it</button></div>`).querySelector('#ok').onclick = () => closeLayer();
   });
   el.redraw = draw;
   draw(false);
@@ -483,7 +483,7 @@ async function afterDrag() {
 }
 export async function enterMini() {
   if (!app.isDesktop || document.body.classList.contains('mini')) return;
-  if (app.S.mini.separate) { (await import('./companion.js')).openCompanion(); return; }
+  app.S.mini.separate = false;
   const W = app.P.win; closeNP(); closeLayer();
   try { saved = { size: await W.getSize(), pos: await W.getPos(), max: await W.isMax() }; if (saved.max) await W.unmax(); } catch {}
   document.body.classList.add('mini'); applyMini(); updateMini(true);
@@ -575,41 +575,46 @@ function miniMenu(at) {
 }
 async function exitMiniForCustom() { await exitMini(); miniCustomize(); }
 export function miniCustomize() {
-  const M = app.S.mini;
-  const seg = (k, opts) => `<div class="seg" data-mseg="${k}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(M[k]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const M = app.S.mini; M.separate = false; // back to the in-dialog 1:1 preview; the mini replaces the main window
+  const seg = (k, opts) => `<div class="seg" data-mseg="${k}">${opts.map(([v, l]) => `<button data-v="${v}" class="${M[k] === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   const tg = (k) => `<div class="tog ${M[k] ? 'on' : ''}" data-mtog="${k}"></div>`;
-  const rg = (k, min, max, step, fmt) => `<input type="range" min="${min}" max="${max}" step="${step}" value="${k === 'transp' ? 1 - M.opacity : M[k]}" data-mr="${k}"><span class="val">${fmt(k === 'transp' ? 1 - M.opacity : M[k])}</span>`;
-  const pct = (v) => Math.round(v * 100) + '%', px = (v) => v + 'px';
   const m = modal(`<h2>Mini player <button class="ib sm" data-close>${ico('x')}</button></h2>
-    <p class="mc-live">${ico('mini')}<span>Your real mini player is open next to Pulse — changes show on it as you make them.</span></p>
-    <div class="opt"><div class="l"><b>Opens as</b><small>A separate window keeps the main app open alongside it</small></div><div class="r">${seg('separate', [['false', 'Replaces the main window'], ['true', 'Separate window']])}</div></div>
+    <div class="mini-stage" id="miniStage"><small></small></div>
     <div class="opt"><div class="l"><b>Layout</b></div><div class="r">${seg('layout', [['bar', 'Bar'], ['card', 'Card'], ['square', 'Square'], ['strip', 'Strip'], ['art', 'Cover']])}</div></div>
-    <div class="opt"><div class="l"><b>Transparency</b><small>How much of your desktop shows through</small></div><div class="r">${rg('transp', 0, 1, 0.01, pct)}</div></div>
-    <div class="opt"><div class="l"><b>Blur the desktop behind it</b><small>Real Windows 11 blur under the see-through parts (Windows rounds the corners itself when this is on)</small></div><div class="r">${tg('desktopBlur')}</div></div>
+    <div class="opt"><div class="l"><b>Background opacity</b><small>Lower = see-through to your desktop</small></div><div class="r"><input type="range" min="0" max="1" step="0.01" value="${M.opacity}" data-mr="opacity"><span class="val">${Math.round(M.opacity * 100)}%</span></div></div>
     <div class="opt"><div class="l"><b>Album-art glow</b><small>Blurred cover behind the controls</small></div><div class="r">${tg('art')}</div></div>
-    <div class="opt"><div class="l"><b>Glow blur</b></div><div class="r">${rg('blur', 0, 90, 1, px)}</div></div>
-    <div class="opt"><div class="l"><b>Corner roundness</b></div><div class="r">${rg('radius', 0, 32, 1, px)}</div></div>
+    <div class="opt"><div class="l"><b>Blur strength</b></div><div class="r"><input type="range" min="0" max="90" step="1" value="${M.blur}" data-mr="blur"><span class="val">${M.blur}px</span></div></div>
+    <div class="opt"><div class="l"><b>Corner roundness</b></div><div class="r"><input type="range" min="0" max="32" step="1" value="${M.radius}" data-mr="radius"><span class="val">${M.radius}px</span></div></div>
     <div class="opt"><div class="l"><b>Progress bar</b></div><div class="r">${tg('progress')}</div></div>
     <div class="opt"><div class="l"><b>Show times</b></div><div class="r">${tg('times')}</div></div>
     <div class="opt"><div class="l"><b>Always on top</b></div><div class="r">${tg('onTop')}</div></div>
-    <p style="opacity:.6;font-size:12.5px;margin:12px 0 0">Drag it anywhere, resize from the edges, scroll on it to change volume, right-click for layouts, double-click to close it.</p>
-    <div class="row"><button class="pill solid" data-close>Done</button></div>`);
+    <p style="opacity:.6;font-size:12.5px;margin:12px 0 0">Tips: drag anywhere to move it, resize from the edges, scroll to change volume, right-click for layouts, double-click to go back.</p>
+    <div class="row"><button class="pill" data-close>Done</button><button class="pill solid" data-open>${ico('mini')}Open mini player</button></div>`);
   m.classList.add('wide'); m.style.width = 'min(640px, calc(100vw - 28px))';
-  // show the real thing while customizing; close it afterwards unless it's meant to stay as its own window
-  const wasOpen = host.alive; if (app.isDesktop) openCompanion();
-  const gone = new MutationObserver(() => { if (!m.isConnected) { gone.disconnect(); if (!wasOpen && !app.S.mini.separate) closeCompanion(); } });
-  gone.observe($('#layer'), { childList: true, subtree: true });
-  const changed = () => { app.saveS(); pushState(true); };
+  const stage = m.querySelector('#miniStage');
+  const drawPreview = async () => {
+    applyMini(); await updateMini(true);
+    stage.querySelector('.miniplayer')?.remove();
+    const [w, hh] = miniSize(M, M.layout);
+    const c = $('#mini').cloneNode(true); c.id = 'miniPreview'; c.classList.add('preview');
+    c.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
+    c.style.width = w + 'px'; c.style.height = hh + 'px';
+    const sc = Math.min(1, (stage.clientWidth - 30) / w, (stage.clientHeight - 30) / hh);
+    stage.style.height = Math.max(150, Math.min(340, hh * sc + 60)) + 'px';
+    const sc2 = Math.min(1, (stage.clientWidth - 30) / w, (Math.min(340, hh + 60) - 30) / hh);
+    c.style.transform = sc2 < 1 ? `scale(${sc2})` : ''; c.style.transformOrigin = 'center';
+    stage.appendChild(c);
+    stage.querySelector(':scope > small').textContent = `${w} × ${hh}${sc2 < 1 ? ` • shown at ${Math.round(sc2 * 100)}%` : ' • actual size'}`;
+  };
+  requestAnimationFrame(drawPreview);
   m.addEventListener('click', (e) => {
-    const s = e.target.closest('[data-mseg] button'); if (s) { const k = s.parentElement.dataset.mseg; M[k] = k === 'separate' ? s.dataset.v === 'true' : s.dataset.v; $$('button', s.parentElement).forEach((b) => b.classList.toggle('on', b === s)); changed(); }
-    const t = e.target.closest('[data-mtog]'); if (t) { const k = t.dataset.mtog; M[k] = !M[k]; t.classList.toggle('on', M[k]); changed(); }
+    const s = e.target.closest('[data-mseg] button'); if (s) { M[s.parentElement.dataset.mseg] = s.dataset.v; $$('button', s.parentElement).forEach((b) => b.classList.toggle('on', b === s)); app.saveS(); drawPreview(); }
+    const t = e.target.closest('[data-mtog]'); if (t) { const k = t.dataset.mtog; M[k] = !M[k]; t.classList.toggle('on', M[k]); app.saveS(); drawPreview(); }
+    if (e.target.closest('[data-open]')) { closeLayer(); enterMini(); }
   });
-  m.addEventListener('input', (e) => {
-    const r = e.target.closest('[data-mr]'); if (!r) return; const k = r.dataset.mr; const v = +r.value;
-    if (k === 'transp') { M.opacity = +(1 - v).toFixed(2); r.nextElementSibling.textContent = pct(v); } else { M[k] = v; r.nextElementSibling.textContent = px(v); }
-    changed();
-  });
+  m.addEventListener('input', (e) => { const r = e.target.closest('[data-mr]'); if (!r) return; const k = r.dataset.mr; M[k] = +r.value; r.nextElementSibling.textContent = k === 'opacity' ? Math.round(M[k] * 100) + '%' : M[k] + 'px'; app.saveS(); applyMini(); const pv = stage.querySelector('.miniplayer'); if (pv) { for (const v of ['--mini-a', '--mini-blur', '--mini-r', '--mini-art']) pv.style.setProperty(v, $('#mini').style.getPropertyValue(v)); } });
 }
+
 
 function wireMiniHandle() {
   const mini = $('#mini');

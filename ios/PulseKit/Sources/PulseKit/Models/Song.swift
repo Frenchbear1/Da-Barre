@@ -82,7 +82,7 @@ public struct LibraryRoot: Codable, Hashable, Identifiable, Sendable {
         /// A folder picked in Files (iCloud Drive, On My iPhone, a USB drive, a file provider...).
         /// Access needs the security-scoped bookmark below.
         case bookmarkedFolder
-        /// Pulse's own Documents folder ("On My iPhone > Pulse" in Files, thanks to
+        /// Pulse's own Documents folder ("On My iPhone > Da Barre" in Files, thanks to
         /// UIFileSharingEnabled). Single files imported or opened in Pulse are copied into
         /// Documents/Imported, so they show up here too - the native "On this device".
         case appDocuments

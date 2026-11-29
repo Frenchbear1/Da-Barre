@@ -1,4 +1,4 @@
-# Pulse for iPhone, Apple Watch and CarPlay
+# Da Barre for iPhone, Apple Watch and CarPlay
 
 Native SwiftUI groundwork for Pulse. It mirrors the web app: your own song files, playlists in
 folders nested as deep as you like, likes, play counts, a queue, and the glass design with the
@@ -32,10 +32,10 @@ open Pulse.xcodeproj
 ## Getting music in
 
 * **Settings > Add Music Folder…** picks a folder in Files (On My iPhone, iCloud Drive, or a USB
-  drive). Pulse keeps a bookmark and scans it again on launch.
+  drive). Da Barre keeps a bookmark and scans it again on launch.
 * **Files app > On My iPhone > Pulse**: anything you drop here is picked up automatically.
 * **Share sheet / Open in Pulse** on an audio file copies it into the library.
-* **Settings > Import Pulse Backup…** reads the `pulse-backup.json` from the web or Windows app
+* **Settings > Import Da Barre Backup…** reads the `pulse-backup.json` from the web or Windows app
   and rebuilds playlists, folders, likes and play counts by matching song titles and file names.
 
 ## Layout

@@ -61,7 +61,7 @@ struct SettingsView: View {
                     }
                 }
             } header: { Text("Library") } footer: {
-                Text("Pulse reads your own files. Removing a folder only removes it from Pulse - your files stay where they are.")
+                Text("Da Barre reads your own files. Removing a folder only removes it from Da Barre - your files stay where they are.")
             }
 
             Section("Appearance") {
@@ -107,7 +107,7 @@ struct SettingsView: View {
             } header: { Text("Apple Watch") }
 
             Section("Data") {
-                Button { present(.backup) } label: { Label("Import Pulse Backup…", systemImage: "arrow.down.doc") }
+                Button { present(.backup) } label: { Label("Import Da Barre Backup…", systemImage: "arrow.down.doc") }
                 LabeledContent("Songs", value: "\(library.db.songs.count)")
                 LabeledContent("Playlists", value: "\(library.db.playlists.count)")
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-")

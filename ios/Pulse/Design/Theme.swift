@@ -48,7 +48,7 @@ struct AppearanceSettings: Codable, Equatable {
         let id: String, name: String, mode: Mode, accentMode: AccentMode, accent: String, partner: String?, background: Background
     }
     static let presets: [Preset] = [
-        .init(id: "pulse", name: "Pulse", mode: .dark, accentMode: .dynamic, accent: "#7c5cff", partner: nil, background: .aurora),
+        .init(id: "pulse", name: "Da Barre", mode: .dark, accentMode: .dynamic, accent: "#7c5cff", partner: nil, background: .aurora),
         .init(id: "midnight", name: "Midnight", mode: .midnight, accentMode: .fixed, accent: "#6d5dfc", partner: "#22d3ee", background: .aurora),
         .init(id: "vinyl", name: "Vinyl", mode: .dark, accentMode: .dynamic, accent: "#ff8a3d", partner: nil, background: .art),
         .init(id: "ember", name: "Ember", mode: .black, accentMode: .fixed, accent: "#ff7a1a", partner: "#ff3d6e", background: .aurora),

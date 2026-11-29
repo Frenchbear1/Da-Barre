@@ -1,4 +1,4 @@
-// Pulse — fast, dependency-free audio tag reader.
+// Da Barre — fast, dependency-free audio tag reader.
 // Reads only the bytes it needs (header / atoms / tail) so huge libraries scan quickly.
 // Supports: MP3 (ID3v2.2/2.3/2.4 + ID3v1 + Xing/VBRI/CBR duration), FLAC, M4A/MP4/ALAC/AAC,
 // OGG Vorbis / Opus, WAV (RIFF INFO + id3 chunk).

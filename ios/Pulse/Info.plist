@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Pulse</string>
+	<string>Da Barre</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -43,14 +43,14 @@
 		<string>audio</string>
 	</array>
 
-	<!-- Shows "Pulse" in the Files app (On My iPhone > Pulse) so people can drop music
-	     straight into the app's Documents folder; Pulse scans it on launch. -->
+	<!-- Shows "Da Barre" in the Files app (On My iPhone > Da Barre) so people can drop music
+	     straight into the app's Documents folder; Da Barre scans it on launch. -->
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 
-	<!-- "Open in Pulse" / share sheet for audio files and Pulse backups. -->
+	<!-- "Open in Da Barre" / share sheet for audio files and Da Barre backups. -->
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -72,7 +72,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Pulse Backup</string>
+			<string>Da Barre Backup</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -110,7 +110,7 @@
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 
-	<!-- Pulse only reads files the user picks; no microphone, no Apple Music library access needed. -->
+	<!-- Da Barre only reads files the user picks; no microphone, no Apple Music library access needed. -->
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

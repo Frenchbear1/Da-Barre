@@ -1,4 +1,4 @@
-# Builds Pulse.exe + Pulse-Setup.exe and publishes them as a GitHub Release
+# Builds DaBarre.exe + DaBarre-Setup.exe and publishes them as a GitHub Release
 # whenever a version tag (v1.2.0, ...) is pushed. Can also be run by hand from the Actions tab.
 name: Release
 on:
@@ -36,9 +36,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.v.outputs.version }}
-          name: Pulse ${{ steps.v.outputs.version }}
+          name: Da Barre ${{ steps.v.outputs.version }}
           body_path: RELEASE_NOTES.md
           make_latest: true
           files: |
-            desktop/dist/Pulse-Setup.exe
-            desktop/dist/Pulse.exe
+            desktop/dist/DaBarre-Setup.exe
+            desktop/dist/DaBarre.exe

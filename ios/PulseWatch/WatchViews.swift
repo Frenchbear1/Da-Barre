@@ -154,7 +154,7 @@ struct SyncFromPhoneView: View {
     var body: some View {
         List {
             if !session.isReachable {
-                Text("Open Pulse on your iPhone to add playlists.").font(.footnote).foregroundStyle(.secondary)
+                Text("Open Da Barre on your iPhone to add playlists.").font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(session.phonePlaylists) { p in
                 let onWatch = storage.manifests.contains { $0.id == p.id }

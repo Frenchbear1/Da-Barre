@@ -32,8 +32,8 @@ public enum PulseIntentError: Error, CustomLocalizedStringResourceConvertible {
     case appNotRunning, notFound, nothingPlaying
     public var localizedStringResource: LocalizedStringResource {
         switch self {
-        case .appNotRunning: return "Open Pulse once, then try again."
-        case .notFound: return "That playlist isn't in your Pulse library."
+        case .appNotRunning: return "Open Da Barre once, then try again."
+        case .notFound: return "That playlist isn't in your Da Barre library."
         case .nothingPlaying: return "Nothing is playing in Pulse."
         }
     }

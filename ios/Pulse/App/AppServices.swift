@@ -119,7 +119,7 @@ final class AppServices {
         }
         Task {
             let n = await library.importFiles([url])
-            ui.toast = n > 0 ? "Added to On This iPhone" : "Pulse can't play that file"
+            ui.toast = n > 0 ? "Added to On This iPhone" : "Da Barre can't play that file"
         }
     }
 }

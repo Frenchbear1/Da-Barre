@@ -1,4 +1,4 @@
-// Pulse — boot + shell wiring
+// Da Barre — boot + shell wiring
 import { modal } from './core.js';
 import { app, lib, player, toast, loadSettings, applyTheme, applyAccent, currentColor, setBgArt, coverImg, hydrate, flip, haptic, go, back, fwd, refresh, refreshSoon, markNav, menu, closeLayer, setImg, setLikeBtn, burst, marquee, slider, ico } from './core.js';
 import { $, $$, fmtTime, debounce, throttle, clamp, norm, overlayScroll, h } from './util.js';
@@ -23,7 +23,9 @@ async function boot() {
   const mod = isDesktop ? await import('./platform-desktop.js') : await import('./platform-web.js');
   const P = app.P = isDesktop ? mod.createDesktopPlatform() : mod.createWebPlatform();
   await P.init();
-  // single instance on Windows: if Pulse is already open, hand it the shortcut (or just bring it forward) and quit
+  if (P.restoredSettings) { app.S = loadSettings(); applyTheme(); }
+  if (P.mirrorLocal && !isCompanion) { const save0 = app.saveS; app.saveS = (...a) => { save0(...a); P.mirrorLocal(); }; P.mirrorLocal(); }
+  // single instance on Windows: if Da Barre is already open, hand it the shortcut (or just bring it forward) and quit
   if (isDesktop && await forwardToRunning()) return;
   await lib.load(P);
   if (isDesktop) await Promise.all(lib.db.roots.filter((r) => r.path).map((r) => P.mountRoot(r).catch(() => {})));
@@ -39,7 +41,7 @@ async function boot() {
   if (app.S.panelOpen !== false && !app.isMobile) NP.openPanel(app.S.panel || 'info');
   requestAnimationFrame(() => document.body.classList.remove('booting'));
   import('./shortcuts.js').then((m) => m.handleLaunchShortcut());
-  if (lib.readOnly) setTimeout(() => toast("Couldn't read your library, so nothing will be saved this session (your data is untouched). Restart Pulse to try again.", 9000), 600);
+  if (lib.readOnly) setTimeout(() => toast("Couldn't read your library, so nothing will be saved this session (your data is untouched). Restart Da Barre to try again.", 9000), 600);
 
   // desktop: background rescan + folder watching
   if (isDesktop) {
@@ -88,7 +90,7 @@ async function bootCompanion() {
   requestAnimationFrame(() => document.body.classList.remove('booting'));
 }
 async function quit() { saveSession(); await lib.saveNow(); await (await import('./companion.js')).closeCompanion(); app.P.win.exit(); }
-function setTray() { if (!isDesktop) return; app.P.win.setTray([{ id: 'show', text: 'Show Pulse' }, { id: 'mini', text: 'Mini player' }, { id: 'sep1', text: '-' }, { id: 'play', text: player.playing ? 'Pause' : 'Play' }, { id: 'next', text: 'Next' }, { id: 'prev', text: 'Previous' }, { id: 'sep2', text: '-' }, { id: 'quit', text: 'Quit' }]); }
+function setTray() { if (!isDesktop) return; app.P.win.setTray([{ id: 'show', text: 'Show Da Barre' }, { id: 'mini', text: 'Mini player' }, { id: 'sep1', text: '-' }, { id: 'play', text: player.playing ? 'Pause' : 'Play' }, { id: 'next', text: 'Next' }, { id: 'prev', text: 'Previous' }, { id: 'sep2', text: '-' }, { id: 'quit', text: 'Quit' }]); }
 const setTraySoon = debounce(setTray, 400);
 
 function wireGrips() {
@@ -134,7 +136,7 @@ async function updateBar() {
   marquee($('#bar .marq'));
   await Promise.all([setImg($('#barArt img'), t?.cover, true), setImg($('.mb-art img'), t?.cover, true)]);
   applyAccent(currentColor()); setBgArt(t?.cover);
-  document.title = t ? `${t.title} • ${t.artist || 'Pulse'}` : 'Pulse';
+  document.title = t ? `${t.title} • ${t.artist || 'Da Barre'}` : 'Da Barre';
   updateTime();
 }
 function updateState() {
@@ -256,7 +258,7 @@ function wireShell() {
     else if (e === 'settings') app.saveS();
     else if (e === 'played') { const src = player.source; if (src?.type === 'node') { for (const n of lib.nodePath(src.id)) { n.lastPlayed = Date.now(); n.plays = (n.plays || 0) + 1; } lib.save(); } }
     else if (e === 'error') toast("Couldn't play that file — skipping");
-    else if (e === 'errorstop') toast("Several songs in a row couldn't be played, so Pulse stopped. Their files may have moved — try Settings → Rescan.", 6000);
+    else if (e === 'errorstop') toast("Several songs in a row couldn't be played, so Da Barre stopped. Their files may have moved — try Settings → Rescan.", 6000);
     else if (e === 'loop') { const L = player.loop; const sk = $('#seek'); sk.classList.toggle('has-loop', !!L); if (L && player.duration) { sk.style.setProperty('--la', L.a / player.duration); sk.style.setProperty('--lb', L.b / player.duration); } }
     else if (e === 'sleepDone') toast('Sleep timer: paused playback');
   });
@@ -451,7 +453,7 @@ async function checkLikedFolders() {
     likedAsking = true;
     const choice = await new Promise((res) => {
       const m = modal(`<h2>Make these your Liked Songs?</h2>
-        <p style="margin:0 0 14px;opacity:.78;line-height:1.5">Pulse found a folder named <b>“${f.name.replace(/</g, '&lt;')}”</b> with <b>${ids.length.toLocaleString()} song${ids.length === 1 ? '' : 's'}</b>. Want to heart all of them so they show up in your Liked Songs?</p>
+        <p style="margin:0 0 14px;opacity:.78;line-height:1.5">Da Barre found a folder named <b>“${f.name.replace(/</g, '&lt;')}”</b> with <b>${ids.length.toLocaleString()} song${ids.length === 1 ? '' : 's'}</b>. Want to heart all of them so they show up in your Liked Songs?</p>
         <div class="opt"><div class="l"><b>Keep in sync</b><small>Songs added to this folder later get liked automatically</small></div><div class="r"><div class="tog on" id="lkSync"></div></div></div>
         <div class="row"><button class="pill" id="lkNo">Not now</button><button class="pill solid" id="lkYes">${ico('heart-f')}Like ${ids.length.toLocaleString()} songs</button></div>`);
       const tg = m.querySelector('#lkSync'); tg.onclick = () => tg.classList.toggle('on');
@@ -468,4 +470,4 @@ async function checkLikedFolders() {
 const emptyBefore = () => !document.querySelector('#view .trow, #view .card, #view .tile');
 window.__pulseRepair = autoRepairCovers;
 
-boot().catch((e) => { console.error(e); document.body.classList.remove('booting'); document.getElementById('view').innerHTML = `<div class="page"><div class="empty"><h3>Pulse failed to start</h3><p>${String(e.message || e)}</p></div></div>`; });
+boot().catch((e) => { console.error(e); document.body.classList.remove('booting'); document.getElementById('view').innerHTML = `<div class="page"><div class="empty"><h3>Da Barre failed to start</h3><p>${String(e.message || e)}</p></div></div>`; });

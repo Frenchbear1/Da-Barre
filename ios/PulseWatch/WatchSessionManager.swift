@@ -25,7 +25,7 @@ final class WatchSessionManager: NSObject {
 
     func send(_ command: WatchCommand, value: Any? = nil) {
         guard WCSession.default.activationState == .activated, WCSession.default.isReachable else {
-            lastError = "Open Pulse on your iPhone"
+            lastError = "Open Da Barre on your iPhone"
             return
         }
         var msg: [String: Any] = [WatchKeys.command: command.rawValue]

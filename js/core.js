@@ -14,7 +14,7 @@ export const DEFAULTS = {
   npView: 'panel',
   gest: { right: 'queue', left: 'like', miniSwipe: true, miniUp: true, npDown: true, artSwipe: true, artDouble: true, haptics: true }
 };
-export const VERSION = '1.7.2';
+export const VERSION = '1.8.0';
 export const REPO = 'Frenchbear1/Pulse';
 export const app = {
   S: null, P: null, isDesktop: false, isMobile: false,
@@ -30,7 +30,7 @@ export function loadSettings() {
 
 // ---------- theming ----------
 export const PRESETS = {
-  pulse:    { name: 'Pulse',    theme: 'dark',     accentMode: 'dynamic', accent: '#7c5cff', accent2: 'auto',    bgMode: 'aurora', blur: 28, glass: 0.35, radius: 20, font: 'system',  glow: 1,   pv: ['#0b0b12', '#7c5cff', '#22d3ee'] },
+  pulse:    { name: 'Da Barre',    theme: 'dark',     accentMode: 'dynamic', accent: '#7c5cff', accent2: 'auto',    bgMode: 'aurora', blur: 28, glass: 0.35, radius: 20, font: 'system',  glow: 1,   pv: ['#0b0b12', '#7c5cff', '#22d3ee'] },
   midnight: { name: 'Midnight', theme: 'midnight', accentMode: 'fixed',   accent: '#6d5dfc', accent2: '#22d3ee', bgMode: 'aurora', blur: 30, glass: 0.25, radius: 20, font: 'system',  glow: 1.1, pv: ['#070a18', '#6d5dfc', '#22d3ee'] },
   vinyl:    { name: 'Vinyl',    theme: 'dark',     accentMode: 'dynamic', accent: '#ff8a3d', accent2: 'auto',    bgMode: 'art',    blur: 40, glass: 0.22, radius: 24, font: 'system',  glow: 1,   pv: ['#120c0a', '#ff8a3d', '#c2410c'] },
   ember:    { name: 'Ember',    theme: 'black',    accentMode: 'fixed',   accent: '#ff7a1a', accent2: '#ff3d6e', bgMode: 'aurora', blur: 26, glass: 0.2,  radius: 18, font: 'system',  glow: 0.9, pv: ['#000000', '#ff7a1a', '#ff3d6e'] },
@@ -412,7 +412,7 @@ export async function checkForUpdate(manual) {
 export async function autoUpdateCheck() {
   if (!app.isDesktop || Date.now() - (app.S.lastUpdateCheck || 0) < 20 * 3600 * 1000) return;
   const u = await checkForUpdate(); if (!u?.newer) return;
-  const t = toast(`Pulse ${u.version} is available — open Settings to download`, 6000);
+  const t = toast(`Da Barre ${u.version} is available — open Settings to download`, 6000);
 }
 
 export const haptic = (ms = 8) => { if (app.S?.gest?.haptics !== false) navigator.vibrate?.(ms); };

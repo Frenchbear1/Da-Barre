@@ -1,6 +1,6 @@
 {
-  "name": "Pulse",
-  "short_name": "Pulse",
+  "name": "Da Barre",
+  "short_name": "Da Barre",
   "description": "Lightning-fast music player for your own songs",
   "start_url": "./",
   "scope": "./",

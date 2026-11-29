@@ -49,7 +49,7 @@ struct NowPlayingWidget: Widget {
                 .widgetURL(URL(string: "pulse://nowplaying"))
         }
         .configurationDisplayName("Now Playing")
-        .description("What's playing in Pulse, with play/pause and skip.")
+        .description("What's playing in Da Barre, with play/pause and skip.")
         .supportedFamilies([.systemSmall, .systemMedium])
         .contentMarginsDisabled()
     }
@@ -154,7 +154,7 @@ struct NowPlayingAccessoryWidget: Widget {
                 .containerBackground(for: .widget) { AccessoryWidgetBackground() }
                 .widgetURL(URL(string: "pulse://nowplaying"))
         }
-        .configurationDisplayName("Pulse")
+        .configurationDisplayName("Da Barre")
         .description("Now playing on your Lock Screen.")
         .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
@@ -188,7 +188,7 @@ struct NowPlayingAccessoryView: View {
             }
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 1) {
-                Label(snap.hasSong ? (snap.isPlaying ? "Playing" : "Paused") : "Pulse", systemImage: "waveform")
+                Label(snap.hasSong ? (snap.isPlaying ? "Playing" : "Paused") : "Da Barre", systemImage: "waveform")
                     .font(.caption2.weight(.semibold)).widgetAccentable()
                 Text(snap.title).font(.headline).lineLimit(1)
                 if !snap.artist.isEmpty { Text(snap.artist).font(.caption).lineLimit(1).foregroundStyle(.secondary) }
@@ -196,7 +196,7 @@ struct NowPlayingAccessoryView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         default:
             // Inline sits above the clock: one line of text plus an optional symbol.
-            Label(snap.hasSong ? "\(snap.title) · \(snap.artist)" : "Pulse", systemImage: snap.isPlaying ? "waveform" : "music.note")
+            Label(snap.hasSong ? "\(snap.title) · \(snap.artist)" : "Da Barre", systemImage: snap.isPlaying ? "waveform" : "music.note")
         }
     }
 }

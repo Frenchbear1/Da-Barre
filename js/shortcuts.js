@@ -1,5 +1,5 @@
 // Shortcut links: start playing anything from a link — iPhone Shortcuts ("Open URLs"), a bookmark, Siri, or on Windows
-// a desktop shortcut / Win+R:  Pulse.exe --play="playlist:Worship"
+// a desktop shortcut / Win+R:  Da Barre.exe --play="playlist:Worship"
 //   ?play=playlist:<name>  folder:<name>  album:<name>  artist:<name>  sound:<id>  genre:<name>  free:<genre>  liked  all  recent
 //   &shuffle=1 to shuffle
 import { app, lib, player, toast, copyText } from './core.js';

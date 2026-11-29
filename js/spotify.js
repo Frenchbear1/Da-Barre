@@ -1,4 +1,4 @@
-// Spotify import: Exportify CSV/ZIP -> matched against your local files -> Pulse playlists.
+// Spotify import: Exportify CSV/ZIP -> matched against your local files -> Da Barre playlists.
 // Keeps a link to the original Spotify track list so missing songs are filled in automatically
 // as soon as they appear in your music folders.
 import { app, lib, player, toast, go, modal, closeLayer, coverImg, hydrate, ico, copyText, refresh } from './core.js';
@@ -207,7 +207,7 @@ export function createFromLists(lists, opt) {
   let parent = opt.parent; let enriched = 0;
   if (parent === '__new') parent = lib.createNode('folder', opt.folderName || 'Spotify').id;
   const made = [];
-  // "group like my folders": recreate the parent folders of each playlist's music folder inside Pulse
+  // "group like my folders": recreate the parent folders of each playlist's music folder inside Da Barre
   const groupCache = new Map();
   const parentSegs = (l) => l.folderKey.split('/').filter(Boolean).slice(1, -1); // drop the music root and the playlist folder itself
   const keyed = lists.filter((l) => l.include && l.folderKey).map(parentSegs);
@@ -305,7 +305,7 @@ function reviewEl(l, onChange, tabInit = null) {
     const c = counts();
     const rows = l.res.map((x, i) => [x, i]).filter(([x]) => x.st === tab);
     el.innerHTML = `<div class="seg sp-tabs">${[['matched', 'Matched', c.matched], ['review', 'Check these', c.review], ['missing', 'Not in library', c.missing]].map(([k, lab, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${lab} <span class="cnt">${n}</span></button>`).join('')}</div>
-      ${tab === 'missing' && rows.length ? `<div class="sp-tools"><button class="pill" data-copy>${ico('copy')}Copy list</button><button class="pill" data-csv>${ico('export')}Save as CSV</button><span style="opacity:.6;font-size:12.5px">Pulse fills these in automatically once the files are in your music folder.</span></div>` : ''}
+      ${tab === 'missing' && rows.length ? `<div class="sp-tools"><button class="pill" data-copy>${ico('copy')}Copy list</button><button class="pill" data-csv>${ico('export')}Save as CSV</button><span style="opacity:.6;font-size:12.5px">Da Barre fills these in automatically once the files are in your music folder.</span></div>` : ''}
       ${tab === 'review' && rows.length ? `<div class="sp-tools"><button class="pill" data-acceptall>${ico('check')}Accept all</button><button class="pill" data-rejectall>${ico('x')}Reject all</button></div>` : ''}
       <div class="sp-rows">${rows.slice(0, 600).map(([x, i]) => {
         const it = l.items[i];
@@ -337,7 +337,7 @@ function reviewEl(l, onChange, tabInit = null) {
 // The wizard
 // =====================================================================
 export function openSpotifyImport() {
-  if (!Object.keys(lib.db.tracks).length) { toast(app.isDesktop ? 'Add your music folder first so Pulse can match songs' : 'Import your songs first so Pulse can match them'); }
+  if (!Object.keys(lib.db.tracks).length) { toast(app.isDesktop ? 'Add your music folder first so Da Barre can match songs' : 'Import your songs first so Da Barre can match them'); }
   const W = { step: 1, lists: [], sel: 0, poll: null, found: [], seen: new Set() };
   const m = modal('<div class="sp-wiz"></div>');
   m.classList.add('wide');
@@ -354,13 +354,13 @@ export function openSpotifyImport() {
   };
   const body = () => {
     if (W.step === 1) return `
-      <div class="sp-what"><b>What this does</b><p>Your music is already on your PC — this doesn't download anything. It takes your Spotify playlists and rebuilds them in Pulse from the songs you have:</p>
+      <div class="sp-what"><b>What this does</b><p>Your music is already on your PC — this doesn't download anything. It takes your Spotify playlists and rebuilds them in Da Barre from the songs you have:</p>
         <ul><li><b>Same playlists, same song order</b> — matched to your files, and to the folder named after each playlist when there is one</li><li><b>Your Liked Songs</b>, with the dates you liked them</li><li><b>“Date added”</b> for every song, so you can sort playlists like Spotify</li><li><b>Missing info filled in</b> — album, year, genre and label for files that don’t have them</li><li>A <b>“not in your library”</b> list for anything you don’t have yet — it fills itself in once those files show up</li></ul></div>
       <div class="sp-guide">
         <div class="sp-g"><span>1</span><div><b>Open Exportify</b><p>Exportify is a free, open-source site that saves your Spotify playlists as spreadsheet (CSV) files. Nothing is downloaded but the track lists.</p><button class="pill solid" data-open>${ico('export')}Open exportify.net</button></div></div>
         <div class="sp-g"><span>2</span><div><b>Log in with Spotify</b><p>Click <i>Get Started</i> and approve read-only access to your playlists.</p></div></div>
         <div class="sp-g"><span>3</span><div><b>Click “Export All”</b><p>Or the <i>Export</i> button next to just the playlists you want. Your browser saves a .zip or .csv file to Downloads.</p></div></div>
-        <div class="sp-g"><span>4</span><div><b>Come back here</b><p>${app.isDesktop ? 'Pulse watches your Downloads folder and picks the file up automatically.' : 'Then choose the downloaded file on the next step.'}</p></div></div>
+        <div class="sp-g"><span>4</span><div><b>Come back here</b><p>${app.isDesktop ? 'Da Barre watches your Downloads folder and picks the file up automatically.' : 'Then choose the downloaded file on the next step.'}</p></div></div>
       </div>
       <div class="row"><button class="pill" data-skip>I already have the files</button><button class="pill solid" data-next>Next ${ico('fwd')}</button></div>`;
     if (W.step === 2) return `
@@ -383,11 +383,11 @@ export function openSpotifyImport() {
       const hasLiked = W.lists.some((x) => x.include && x.isLiked);
       return `<div class="sp-opts">
         <div class="opt"><div class="l"><b>Put the playlists in</b><small>Everything stays nested in your library — move them anytime</small></div><div class="r"><select class="inp" id="spParent" style="width:240px"><option value="__new">New folder “Spotify”</option><option value="">Top level of Your Library</option>${folders.map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join('')}</select></div></div>
-        ${W.lists.some((x) => x.include && x.folderKey) ? `<div class="opt"><div class="l"><b>Group playlists like my music folders</b><small>Spotify doesn’t export its playlist folders, so Pulse copies the folder layout your music is stored in (e.g. Worship › UP! Radio)</small></div><div class="r"><div class="tog on" id="spMirror"></div></div></div>` : ''}
+        ${W.lists.some((x) => x.include && x.folderKey) ? `<div class="opt"><div class="l"><b>Group playlists like my music folders</b><small>Spotify doesn’t export its playlist folders, so Da Barre copies the folder layout your music is stored in (e.g. Worship › UP! Radio)</small></div><div class="r"><div class="tog on" id="spMirror"></div></div></div>` : ''}
         <div class="opt"><div class="l"><b>If a playlist with the same name exists</b></div><div class="r"><div class="seg" id="spDup"><button data-v="merge" class="on">Merge</button><button data-v="replace">Replace</button><button data-v="new">Keep both</button></div></div></div>
         <div class="opt"><div class="l"><b>Fill in missing song info</b><small>Album, year, genre and label from Spotify — only where your files are blank or just use the folder name</small></div><div class="r"><div class="tog on" id="spEnrich"></div></div></div>
-        <div class="opt"><div class="l"><b>Keep in sync with your music folder</b><small>When a missing song shows up later, Pulse adds it in the right spot automatically</small></div><div class="r"><div class="tog on" id="spSync"></div></div></div>
-        ${hasLiked ? `<div class="opt"><div class="l"><b>Liked Songs → Pulse Liked Songs</b><small>Heart the matched songs instead of making a separate playlist</small></div><div class="r"><div class="tog on" id="spLiked"></div></div></div>` : ''}
+        <div class="opt"><div class="l"><b>Keep in sync with your music folder</b><small>When a missing song shows up later, Da Barre adds it in the right spot automatically</small></div><div class="r"><div class="tog on" id="spSync"></div></div></div>
+        ${hasLiked ? `<div class="opt"><div class="l"><b>Liked Songs → Da Barre Liked Songs</b><small>Heart the matched songs instead of making a separate playlist</small></div><div class="r"><div class="tog on" id="spLiked"></div></div></div>` : ''}
       </div>
       <div class="sp-summary">${W.lists.filter((x) => x.include).map((x) => { const c = cnt(x); return `<div><b>${esc(x.name)}</b><span>${W.whole && x.folderKey ? `whole folder (${lib.folderAllTracks(lib.folderNode(x.folderKey) || { tracks: [], children: new Map() }).length} songs)` : `${c.use} of ${x.items.length}`}</span></div>`; }).join('')}</div>
       <div class="row"><button class="pill" data-back>${ico('back')}Back</button><button class="pill solid" data-import>${ico('check')}Import playlists</button></div>`;

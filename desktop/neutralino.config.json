@@ -1,10 +1,10 @@
 {
   "$schema": "https://raw.githubusercontent.com/neutralinojs/neutralinojs/main/schemas/neutralino.config.schema.json",
   "applicationId": "app.pulse.player",
-  "applicationName": "Pulse",
+  "applicationName": "Da Barre",
   "author": "David LaBarre",
-  "description": "Pulse",
-  "version": "1.7.2",
+  "description": "Da Barre",
+  "version": "1.8.0",
   "defaultMode": "window",
   "port": 41730,
   "documentRoot": "/resources/",
@@ -32,7 +32,7 @@
   ],
   "modes": {
     "window": {
-      "title": "Pulse",
+      "title": "Da Barre",
       "width": 1280,
       "height": 800,
       "minWidth": 720,
@@ -51,7 +51,7 @@
     }
   },
   "cli": {
-    "binaryName": "Pulse",
+    "binaryName": "DaBarre",
     "resourcesPath": "/resources/",
     "extensionsPath": "/extensions/",
     "clientLibrary": "/resources/js/neutralino.js",

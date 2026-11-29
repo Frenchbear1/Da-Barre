@@ -33,7 +33,7 @@ struct PulseComplication: Widget {
             ComplicationView(snap: entry.snapshot)
                 .containerBackground(for: .widget) { Color.clear }
         }
-        .configurationDisplayName("Pulse")
+        .configurationDisplayName("Da Barre")
         .description("What's playing.")
         .supportedFamilies([.accessoryCircular, .accessoryCorner, .accessoryRectangular, .accessoryInline])
     }
@@ -61,17 +61,17 @@ struct ComplicationView: View {
         case .accessoryCorner:
             Image(systemName: snap.isPlaying ? "waveform" : "music.note")
                 .font(.title3)
-                .widgetLabel { Text(snap.hasSong ? snap.title : "Pulse") }
+                .widgetLabel { Text(snap.hasSong ? snap.title : "Da Barre") }
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 1) {
-                Label(snap.hasSong ? (snap.isPlaying ? "Playing" : "Paused") : "Pulse", systemImage: "waveform")
+                Label(snap.hasSong ? (snap.isPlaying ? "Playing" : "Paused") : "Da Barre", systemImage: "waveform")
                     .font(.caption2).widgetAccentable()
                 Text(snap.title).font(.headline).lineLimit(1)
                 if !snap.artist.isEmpty { Text(snap.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         default:
-            Text(snap.hasSong ? "\(snap.title) · \(snap.artist)" : "Pulse")
+            Text(snap.hasSong ? "\(snap.title) · \(snap.artist)" : "Da Barre")
         }
     }
 }

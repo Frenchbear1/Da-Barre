@@ -1,6 +1,6 @@
-# Pulse native iOS plan
+# Da Barre native iOS plan
 
-This explains, in plain language, what the native iPhone / Apple Watch / CarPlay version of Pulse
+This explains, in plain language, what the native iPhone / Apple Watch / CarPlay version of Da Barre
 is, what is already written, what you'll need to finish it, and what it can't do.
 
 The short version: **the code for a real iPhone app is now in `ios/`, but it has never been built.**
@@ -19,7 +19,7 @@ Everything below exists as Swift source code. None of it has been compiled or ru
 | **PulseKit** (shared code) | The data model (songs, playlists, folders nested to any depth, likes, play counts, history), the library (folders picked in Files, read again on launch; tags and cover art; lyrics from `.lrc` files), and the playback engine. The engine does the queue, smart shuffle, repeat, gapless playback, crossfade, speed 0.5–2× with pitch lock, the 10-band EQ with the web app's 15 presets, volume leveler, A–B loop, sleep timer, and Lock Screen / headphone / Control Center controls. It also handles phone calls and unplugged headphones. |
 | **iPhone app screens** | Home, Library (list or grid, sorting, folders, move/rename), Playlist, Albums / Artists / Genres / disk folders, Search, Now Playing (blurred cover background, glass controls, lyrics, sleep timer, AirPlay), Queue, Sound (EQ, speed, crossfade), Settings (folders, Theme Studio presets, Apple Watch status, backup import). |
 | **Import from the web app** | Reads the web/Windows app's `pulse-backup.json` and rebuilds playlists, folders, likes and play counts by matching songs on title and artist, then by file name. |
-| **Siri & Shortcuts** | "Play ⟨playlist⟩ in Pulse", play/pause, next, previous, like. The same actions power the widget and Live Activity buttons. |
+| **Siri & Shortcuts** | "Play ⟨playlist⟩ in Da Barre", play/pause, next, previous, like. The same actions power the widget and Live Activity buttons. |
 | **Widgets** | Now Playing (small/medium, with working play/pause, next and like buttons), Jump Back In (recent playlists with play buttons), Lock Screen widgets (circle, rectangle, inline). |
 | **Live Activity** | Now Playing on the Lock Screen and in the Dynamic Island, with a progress bar and buttons. |
 | **CarPlay** | Tabs: Recents, Playlists (folders open inside each other), Library (Liked, On Repeat, Albums, Artists, Shuffle All). Uses the system Now Playing screen with shuffle, repeat, like, speed and Up Next. Audio only. |
@@ -58,7 +58,7 @@ CarPlay apps need an extra permission ("entitlement") that Apple grants by hand:
 
 1. Join the Apple Developer Program (above).
 2. Go to **developer.apple.com/contact/carplay** and request the **CarPlay Audio** entitlement.
-   Say that Pulse is an audio app that plays music files the user owns, and describe the CarPlay
+   Say that Da Barre is an audio app that plays music files the user owns, and describe the CarPlay
    screens (Recents, Playlists, Library, Now Playing).
 3. Wait. It's usually days to a few weeks, and Apple may ask questions. Approval isn't guaranteed.
 4. Once granted, it shows on your App ID in Certificates, Identifiers & Profiles. Xcode's
@@ -73,20 +73,20 @@ Until then:
 
 ---
 
-## 4. App Store review: things that matter for Pulse
+## 4. App Store review: things that matter for Da Barre
 
-* **Your own files are fine.** Players for files the user owns are an established category. Pulse
+* **Your own files are fine.** Players for files the user owns are an established category. Da Barre
   doesn't download, stream or sell music, and nothing copyrighted ships inside the app.
 * **Screenshots and the preview video** must not show real album covers or song names you don't
   have rights to. Use made-up titles and your own artwork.
 * **Give the reviewer something to play.** The reviewer's phone has no music. In the review notes,
-  explain how to add songs (Files app > On My iPhone > Pulse, or Settings > Add Music Folder).
+  explain how to add songs (Files app > On My iPhone > Da Barre, or Settings > Add Music Folder).
   Attach or link a couple of royalty-free tracks they can use.
-* **Name.** "Pulse" may already be taken on the App Store. You might need something like
-  "Pulse Player". Don't use other apps' names, logos or look-alike icons anywhere.
-* **Privacy.** Pulse collects nothing and has no account, ads or analytics. The App Store privacy
+* **Name.** "Da Barre" may already be taken on the App Store. You might need something like
+  "Da Barre Player". Don't use other apps' names, logos or look-alike icons anywhere.
+* **Privacy.** Da Barre collects nothing and has no account, ads or analytics. The App Store privacy
   label is "Data Not Collected". The privacy manifests (`PrivacyInfo.xcprivacy`) are included.
-* **Background audio** is allowed because Pulse really plays audio in the background. Apple
+* **Background audio** is allowed because Da Barre really plays audio in the background. Apple
   rejects apps that claim it without using it.
 * **Encryption question:** answer "No". `ITSAppUsesNonExemptEncryption` is already set to false.
 * **Apple Watch:** the watch app is installed together with the iPhone app. It's not a separate purchase.
@@ -96,16 +96,16 @@ Until then:
 ## 5. Honest limits
 
 **Video in CarPlay: treat it as not possible.** Apple only lets music and audio apps use its fixed
-CarPlay templates: lists, grids and the Now Playing screen. There is no way for an app like Pulse
+CarPlay templates: lists, grids and the Now Playing screen. There is no way for an app like Da Barre
 to put video on the car's screen. Any video features in cars are controlled by Apple and the
-carmaker, are limited to when the car is parked, and aren't open to apps like this. Pulse in
+carmaker, are limited to when the car is parked, and aren't open to apps like this. Da Barre in
 CarPlay is audio only. That's also what keeps CarPlay approval realistic.
 
 **Videos and movies on the iPhone itself** are possible later, as in the web app: your own video
-files, subtitles, picture-in-picture, AirPlay to a TV. Pulse should only ever play files you own,
+files, subtitles, picture-in-picture, AirPlay to a TV. Da Barre should only ever play files you own,
 or stream from a server you run yourself (for example a home media server). Streaming or
 downloading movies from sources that don't hold the rights would get the app rejected, and isn't
-something Pulse should do.
+something Da Barre should do.
 
 **File formats.** iPhone's built-in audio support covers MP3, AAC/M4A, ALAC, FLAC, WAV and AIFF.
 **OGG Vorbis and Opus files are not supported yet.** They'd need an extra decoder library, so
@@ -118,18 +118,18 @@ the phone until that's added.
 * Watch storage is small, so lossless files are converted to AAC before sending.
 * Listening on the watch without the phone generally needs Bluetooth headphones.
 * No EQ or crossfade on the watch, and plays on the watch aren't counted on the phone yet.
-* Adding a playlist to the watch needs the iPhone nearby with Pulse installed.
+* Adding a playlist to the watch needs the iPhone nearby with Da Barre installed.
 
 **Other limits to expect:**
 * **The code has never been compiled.** It was written carefully, but the first build on a Mac
   will almost certainly need a round of small fixes. Nothing here has been tested on a device.
 * iOS limits how often widgets refresh. Progress bars animate on their own, but a widget may lag a
   moment behind a song change.
-* A Live Activity can last at most about 8 hours. Pulse ends it after 10 minutes paused.
+* A Live Activity can last at most about 8 hours. Da Barre ends it after 10 minutes paused.
 * Folders on USB drives or other apps' storage can lose access if the drive is renamed or the
-  provider app is removed. Pulse will ask you to add the folder again.
+  provider app is removed. Da Barre will ask you to add the folder again.
 * iCloud Drive files that aren't downloaded yet are requested and appear on the next scan.
-* Pulse can't read your Apple Music library or songs bought in iTunes. Those are protected and
+* Da Barre can't read your Apple Music library or songs bought in iTunes. Those are protected and
   would need Apple's MusicKit, a separate project.
 * If iOS restarts its audio system (rare), playback stops and you press play again.
   Recovery isn't automatic yet.
@@ -156,13 +156,13 @@ the phone until that's added.
 
 ## 7. The web app in the meantime
 
-Nothing changes for the PWA. It stays the main way to use Pulse on iPhone (Safari > Share > Add to
+Nothing changes for the PWA. It stays the main way to use Da Barre on iPhone (Safari > Share > Add to
 Home Screen) and on Windows. The two apps share ideas and data, not code:
 
 * The same concepts and names: songs, playlists, nested folders, likes, play counts, queue, Theme
   Studio presets, EQ presets.
 * **Backups move you over.** Export a backup from the web app (Settings > Data > Backup library > Export) and import it in
-  the native app (Settings > Import Pulse Backup…).
+  the native app (Settings > Import Da Barre Backup…).
 * The version number in `ios/project.yml` (`MARKETING_VERSION`) follows the repo's `VERSION` file.
 
 Keep improving the web app as usual. When a feature lands there, add it to milestone 3 above so the

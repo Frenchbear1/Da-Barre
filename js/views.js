@@ -206,11 +206,11 @@ function freeMenu(list, at) {
   menu(items.filter((x) => x), at, { head });
 }
 const autoLib = () => app.S.online?.autoDownload !== false;
-// Windows: a desktop shortcut that starts Pulse playing something (or tells the open Pulse to)
+// Windows: a desktop shortcut that starts Da Barre playing something (or tells the open Da Barre to)
 async function desktopShortcut(spec, name) {
   try {
     const exe = (window.NL_ARGS?.[0] || '').replace(/\//g, '\\'); if (!exe) throw new Error('exe path unknown');
-    const ps = `$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\${name.replace(/[^\w\s-]/g, '').trim() || 'Pulse'} (Pulse).lnk'); $s.TargetPath='${exe.replace(/'/g, "''")}'; $s.Arguments='--play="${spec.replace(/'/g, "''").replace(/"/g, '')}"'; $s.IconLocation='${exe.replace(/'/g, "''")},0'; $s.Save()`;
+    const ps = `$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\${name.replace(/[^\w\s-]/g, '').trim() || 'Da Barre'} (Da Barre).lnk'); $s.TargetPath='${exe.replace(/'/g, "''")}'; $s.Arguments='--play="${spec.replace(/'/g, "''").replace(/"/g, '')}"'; $s.IconLocation='${exe.replace(/'/g, "''")},0'; $s.Save()`;
     const enc = btoa(String.fromCharCode(...new Uint8Array(new Uint16Array([...ps].map((c) => c.charCodeAt(0))).buffer)));
     const r = await window.Neutralino.os.execCommand(`powershell -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand ${enc}`);
     toast(r.exitCode === 0 ? `Shortcut “${name}” is on your desktop — pin it to Start or the taskbar too` : 'Couldn’t create the shortcut');
@@ -238,7 +238,7 @@ export function trackMenu(ids, at, ctx = {}) {
     ctx.playlist && { label: 'Remove from this playlist', icon: 'x', action: () => { lib.removeFromPlaylist(ctx.playlist, ctx.indices); refresh(); } },
     '-',
     { label: app.isDesktop ? 'Move to Recycle Bin' : 'Delete from this device', icon: 'trash', danger: true, action: async () => {
-      if (await confirmBox(app.isDesktop ? 'Move to Recycle Bin?' : 'Delete from Pulse?', `${one ? `"${t.title}"` : ids.length + ' songs'} will be ${app.isDesktop ? 'moved to the Recycle Bin' : 'removed from this device'}, along with saved covers.`)) { await lib.deleteTracks(ids, true); toast('Deleted'); refresh(); }
+      if (await confirmBox(app.isDesktop ? 'Move to Recycle Bin?' : 'Delete from Da Barre?', `${one ? `"${t.title}"` : ids.length + ' songs'} will be ${app.isDesktop ? 'moved to the Recycle Bin' : 'removed from this device'}, along with saved covers.`)) { await lib.deleteTracks(ids, true); toast('Deleted'); refresh(); }
     } }
   ];
   const head = `<div class="sheet-head"><div class="sw">${t.cover ? coverImg(t.cover, true) : ico('note')}</div><div><b>${esc(one ? t.title : ids.length + ' songs')}</b><small>${esc(one ? t.artist : '')}</small></div></div>`;
@@ -300,7 +300,7 @@ const likedIds = () => Object.entries(lib.db.liked).filter(([id]) => T(id)).sort
 
 function emptyLibrary() {
   const desk = app.isDesktop;
-  const el = h(`<div class="empty" style="padding-top:12vh"><div class="boot-logo" style="justify-content:center;margin-bottom:18px"><span></span><span></span><span></span><span></span></div><h3>Your music, instantly.</h3><p>${desk ? 'Point Pulse at the folders where your songs live. Sub-folders, covers, tags and lyrics are all picked up automatically.' : 'Import songs or whole folders from the Files app. They\'re stored inside Pulse so they play offline, with covers and lyrics.'}</p>
+  const el = h(`<div class="empty" style="padding-top:12vh"><div class="boot-logo" style="justify-content:center;margin-bottom:18px"><span></span><span></span><span></span><span></span></div><h3>Your music, instantly.</h3><p>${desk ? 'Point Da Barre at the folders where your songs live. Sub-folders, covers, tags and lyrics are all picked up automatically.' : 'Import songs or whole folders from the Files app. They\'re stored inside Da Barre so they play offline, with covers and lyrics.'}</p>
     <div class="btns">${desk ? `<button class="pill solid" data-add>${ico('folder')}Add music folder</button>` : `<button class="pill solid" data-imp="1">${ico('folder')}Import a folder</button><button class="pill" data-imp="0">${ico('note')}Import songs</button>`}</div></div>`);
   el.addEventListener('click', (e) => { if (e.target.closest('[data-add]')) addFolder(); const b = e.target.closest('[data-imp]'); if (b) importMusic(b.dataset.imp === '1'); });
   return el;
@@ -519,7 +519,7 @@ R.library = ({ tab = 'all' }) => {
   const chips = h(`<div class="chips lib-tabs">${tabs.map(([k, l]) => `<a class="chip ${k === tab ? 'on' : ''}" data-t="${k}">${l}</a>`).join('')}</div>`);
   chips.addEventListener('click', (e) => { const c = e.target.closest('[data-t]'); if (!c) return; const t = c.dataset.t; if (t === 'all') return; go(t); });
   el.appendChild(chips);
-  const tools = h('<div id="libPageTools" class="lib-tools"></div>'); tools.appendChild(libToolsEl()); el.appendChild(tools);
+  const tools = h('<div id="libPageTools" class="lib-tools"></div>'); tools.appendChild(libToolsEl('page')); el.appendChild(tools);
   const box = h('<div id="libPageTree"></div>'); box.appendChild(treeEl(null, true)); el.appendChild(box);
   if (!lib.db.rootNodes.length) el.appendChild(h(`<div class="empty" style="padding:30px 10px"><p>Make playlists and nest them in folders — as many levels deep as you like. Drag to reorganize.</p></div>`));
   return el;
@@ -548,11 +548,18 @@ const saveOpen = () => localStorage.setItem('pulse.open', JSON.stringify([...ope
 // Library ordering: pinned first, then the chosen sort (custom = your drag order)
 export const LIB_SORTS = [['recent', 'Recents'], ['added', 'Recently added'], ['alpha', 'Alphabetical'], ['plays', 'Most played'], ['custom', 'Custom order']];
 export const LIB_LAYOUTS = [['compact', 'Compact list', 'v-compact'], ['list', 'List', 'v-list'], ['grid', 'Grid', 'v-grid'], ['big', 'Large grid', 'v-big']];
-const layout = () => (document.body.classList.contains('side-mini') ? 'list' : app.S.libLayout || 'list');
-let libQuery = '';
+// The sidebar and the Library page each keep their own sort, filter, layout and search
+let scope = 'side';
+const libQ = { side: '', page: '' };
+export function libConf(sc = scope) {
+  const S = app.S, k = sc === 'page' ? 'libPage' : 'libSide';
+  if (!S[k] || typeof S[k] !== 'object') S[k] = { sort: S.libSort || 'recent', layout: S.libLayout || (sc === 'page' ? 'grid' : 'list'), view: S.libView || 'all' };
+  return S[k];
+}
+const layout = () => (scope === 'side' && document.body.classList.contains('side-mini') ? 'list' : libConf().layout || 'list');
 export const LIB_VIEWS = [['all', 'Everything'], ['playlists', 'Playlists only'], ['folders', 'Folders only'], ['pinned', 'Pinned']];
 function sortNodes(ids) {
-  const k = app.S.libSort || 'recent'; const N = (id) => lib.node(id);
+  const k = libConf().sort || 'recent'; const N = (id) => lib.node(id);
   const by = { recent: (a, b) => (N(b).lastPlayed || N(b).updated || N(b).created || 0) - (N(a).lastPlayed || N(a).updated || N(a).created || 0), added: (a, b) => (N(b).created || 0) - (N(a).created || 0), alpha: (a, b) => cmpText(N(a).name, N(b).name), plays: (a, b) => (N(b).plays || 0) - (N(a).plays || 0) }[k];
   const list = ids.filter((id) => N(id));
   const pinned = list.filter((id) => N(id).pinned).sort((a, b) => (N(a).pinned || 0) - (N(b).pinned || 0));
@@ -581,9 +588,10 @@ function cardFor(n) {
   return h(`<a class="tnode lcard ${n.type} ${playingHere ? 'playing' : ''}" data-id="${n.id}" draggable="true">${art}<b>${n.pinned ? `<svg class="pinned"><use href="#i-pin"/></svg>` : ''}${esc(n.name)}</b><small>${n.type === 'folder' ? `Folder • ${plural(n.children.length, 'item')}` : `Playlist • ${plural(n.tracks.length, 'song')}`}</small></a>`);
 }
 export function treeEl(parent = null, big = false) {
+  if (parent === null) scope = big ? 'page' : 'side';
   const L = layout(); const grid = L === 'grid' || L === 'big';
   const wrap = h(`<div class="tree-level ${parent === null ? `lay-${L}` : ''}"></div>`);
-  const view = app.S.libView || 'all'; const q = parent === null ? libQuery.trim().toLowerCase() : '';
+  const view = libConf().view || 'all'; const q = parent === null ? libQ[scope].trim().toLowerCase() : '';
   const add = (n, depth) => wrap.appendChild(grid ? cardFor(n) : nodeRow(n, depth));
   if (parent === null && !q && view === 'all') wrap.insertAdjacentHTML('beforeend', specialRows());
   if (parent === null && (q || grid || view === 'playlists' || view === 'pinned')) {
@@ -609,22 +617,24 @@ export function treeEl(parent = null, big = false) {
   return wrap;
 }
 // Search + "Recents ≡" bar above the library (sidebar and Library page)
-export function libToolsEl() {
-  const cur = LIB_SORTS.find((x) => x[0] === (app.S.libSort || 'recent')) || LIB_SORTS[0];
-  const lay = LIB_LAYOUTS.find((x) => x[0] === (app.S.libLayout || 'list')) || LIB_LAYOUTS[1];
-  const el = h(`<div class="lt ${libQuery ? 'searching' : ''}"><button class="ib sm lt-s" title="Search in Your Library">${ico('search')}</button><input class="lt-q" placeholder="Search in Your Library" value="${esc(libQuery)}"><button class="lt-sort" title="Sort and view">${esc(cur[1])}${ico(lay[2])}</button></div>`);
+export function libToolsEl(sc = 'side') {
+  const C = libConf(sc);
+  const cur = LIB_SORTS.find((x) => x[0] === (C.sort || 'recent')) || LIB_SORTS[0];
+  const lay = LIB_LAYOUTS.find((x) => x[0] === (C.layout || 'list')) || LIB_LAYOUTS[1];
+  const el = h(`<div class="lt ${libQ[sc] ? 'searching' : ''}"><button class="ib sm lt-s" title="Search in Your Library">${ico('search')}</button><input class="lt-q" placeholder="Search in Your Library" value="${esc(libQ[sc])}"><button class="lt-sort" title="Sort and view">${esc(cur[1])}${ico(lay[2])}</button></div>`);
   const inp = el.querySelector('.lt-q');
   el.querySelector('.lt-s').onclick = () => { el.classList.add('searching'); inp.focus(); };
-  inp.addEventListener('input', debounce(() => { libQuery = inp.value; rerenderTrees(true); }, 120));
+  inp.addEventListener('input', debounce(() => { libQ[sc] = inp.value; rerenderTrees(true); }, 120));
   inp.addEventListener('blur', () => { if (!inp.value) el.classList.remove('searching'); });
-  inp.addEventListener('keydown', (e) => { if (e.key === 'Escape') { inp.value = ''; libQuery = ''; inp.blur(); rerenderTrees(true); } });
-  el.querySelector('.lt-sort').onclick = (e) => libSortMenu({ el: e.currentTarget, right: true });
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Escape') { inp.value = ''; libQ[sc] = ''; inp.blur(); rerenderTrees(true); } });
+  el.querySelector('.lt-sort').onclick = (e) => libSortMenu({ el: e.currentTarget, right: true }, sc);
   return el;
 }
-export function libSortMenu(at) {
-  const viewRow = () => { const r = h(`<div class="m-views">${LIB_LAYOUTS.map(([k, l, i]) => `<button class="${(app.S.libLayout || 'list') === k ? 'on' : ''}" data-l="${k}" title="${l}">${ico(i)}</button>`).join('')}</div>`); r.onclick = (e) => { const b = e.target.closest('[data-l]'); if (!b) return; app.S.libLayout = b.dataset.l; app.saveS(); $$('button', r).forEach((x) => x.classList.toggle('on', x === b)); rerenderTrees(); }; return r; };
-  menu([{ header: 'Sort by' }, ...LIB_SORTS.map(([k, l]) => ({ label: l, checked: (app.S.libSort || 'recent') === k, action: () => { app.S.libSort = k; app.saveS(); rerenderTrees(); } })),
-    '-', { header: 'Show' }, ...LIB_VIEWS.map(([k, l]) => ({ label: l, checked: (app.S.libView || 'all') === k, action: () => { app.S.libView = k; app.saveS(); rerenderTrees(); } })),
+export function libSortMenu(at, sc = 'side') {
+  const C = libConf(sc); const set = (k, v) => { C[k] = v; app.saveS(); rerenderTrees(); };
+  const viewRow = () => { const r = h(`<div class="m-views">${LIB_LAYOUTS.map(([k, l, i]) => `<button class="${(C.layout || 'list') === k ? 'on' : ''}" data-l="${k}" title="${l}">${ico(i)}</button>`).join('')}</div>`); r.onclick = (e) => { const b = e.target.closest('[data-l]'); if (!b) return; $$('button', r).forEach((x) => x.classList.toggle('on', x === b)); set('layout', b.dataset.l); }; return r; };
+  menu([{ header: sc === 'page' ? 'Library page — sort by' : 'Sidebar — sort by' }, ...LIB_SORTS.map(([k, l]) => ({ label: l, checked: (C.sort || 'recent') === k, action: () => set('sort', k) })),
+    '-', { header: 'Show' }, ...LIB_VIEWS.map(([k, l]) => ({ label: l, checked: (C.view || 'all') === k, action: () => set('view', k) })),
     '-', { header: 'View as' }, { el: viewRow }], at);
 }
 function wireTree(root) {
@@ -665,7 +675,7 @@ function wireTree(root) {
 export function rerenderTrees(typing) {
   const t = $('#tree'); if (t) { const st = t.parentElement.scrollTop; t.innerHTML = ''; t.appendChild(treeEl(null)); t.parentElement.scrollTop = st; }
   const st = $('#sideTools'); if (st && !typing) { st.innerHTML = ''; st.appendChild(libToolsEl()); }
-  const lt = $('#libPageTree'); if (lt) { lt.innerHTML = ''; lt.appendChild(treeEl(null, true)); const bar = $('#libPageTools'); if (bar && !typing) { bar.innerHTML = ''; bar.appendChild(libToolsEl()); } }
+  const lt = $('#libPageTree'); if (lt) { lt.innerHTML = ''; lt.appendChild(treeEl(null, true)); const bar = $('#libPageTools'); if (bar && !typing) { bar.innerHTML = ''; bar.appendChild(libToolsEl('page')); } }
   $$('.likedCount').forEach((lc) => (lc.textContent = `Playlist • ${plural(likedIds().length, 'song')}`));
   import('./core.js').then((c) => c.markNav());
 }
@@ -850,7 +860,7 @@ R.settings = () => {
   const preview = `<div class="tprev-wrap"><div class="tprev" data-tprev>
       <div class="tp-desk"></div>
       <div class="tp-bg"><div class="tp-o a"></div><div class="tp-o b"></div><div class="tp-art"${artURL ? ` style="background-image:url(${artURL})"` : ''} data-tpart></div><div class="tp-wall"${S.wallpaper ? ` style="background-image:url(${S.wallpaper})"` : ''}></div></div>
-      <div class="tp-shapes"><i class="s1"></i><i class="s2"></i><i class="s3"></i><b>Pulse</b></div>
+      <div class="tp-shapes"><i class="s1"></i><i class="s2"></i><i class="s3"></i><b>Da Barre</b></div>
       <div class="tp-side tp-glass"><span class="r on"></span><span class="r"></span><span class="r"></span><span class="r short"></span></div>
       <div class="tp-main tp-glass"><div class="tp-card"><div class="tp-cv"></div><span class="l"></span><span class="l s"></span></div><div class="tp-card"><div class="tp-cv b"></div><span class="l"></span><span class="l s"></span></div><div class="tp-menu tp-glass"><span></span><span></span><span></span></div></div>
       <div class="tp-bar tp-glass"><div class="tp-cv sm"></div><span class="l"></span><div class="tp-play"></div><div class="tp-prog"><i></i></div></div>
@@ -894,13 +904,13 @@ R.settings = () => {
       ${opt('Song & artist info', 'Genre, release year and album from iTunes; artist photo and bio from Wikipedia', ot('info'))}
       ${opt('Find missing covers', 'From iTunes and the Cover Art Archive, only for songs without art', ot('covers'))}
       ${opt('Free music', 'Ad-free Creative Commons music from Openverse and the Internet Archive', ot('freemusic'))}
-      ${opt('Download free music when added', 'Adding a free song to your library (or a playlist) saves the file' + (app.isDesktop ? ' to Music › Pulse Downloads' : ' on this device') + '. Off: it streams instead', ot('autoDownload'))}
+      ${opt('Download free music when added', 'Adding a free song to your library (or a playlist) saves the file' + (app.isDesktop ? ' to Music › Da Barre Downloads' : ' on this device') + '. Off: it streams instead', ot('autoDownload'))}
       <p class="set-note">No accounts or keys. Only the song title and artist are sent, and results are saved on this device. Endless sounds work offline.</p>
     </div></div>`)); }
   // share & transfer
   el.appendChild(h(`<div><h3>Share & transfer</h3><div class="set-group">
     ${opt('Share playlists', 'Pick playlists or folders and make one file with the songs, folders, likes and lyrics' + (app.isDesktop ? ' — or send it straight to your phone on the same Wi-Fi' : ''), `<button class="pill" data-share>${ico('download')}Share…</button>`)}
-    ${opt('Import a Pulse file', 'Adds the playlists from a shared file; songs you already have are matched, not copied', `<button class="pill" data-import-share>${ico('plus')}Import…</button>`)}
+    ${opt('Import a Da Barre file', 'Adds the playlists from a shared file; songs you already have are matched, not copied', `<button class="pill" data-import-share>${ico('plus')}Import…</button>`)}
   </div></div>`));
   // shortcuts
   { const links = [['liked', 'Liked Songs'], ['all', 'Shuffle all my music'], ['recent', 'Recently Played'], ...[...lib.idx.genres.values()].sort((a, b) => b.tracks.length - a.tracks.length).slice(0, 4).map((g) => ['genre:' + g.name, g.name + ' mix']), ['sound:rain', 'Rain'], ['sound:ocean', 'Ocean'], ['sound:brown', 'Brown noise'], ['sound:sleep', 'Binaural · Sleep'], ['free:piano', 'Free piano music']];
@@ -929,7 +939,7 @@ R.settings = () => {
     const keys = [['Space', 'Play / pause'], ['Shift + → / ←', 'Next / previous'], ['→ / ←', 'Seek 5s'], ['↑ / ↓', 'Volume'], ['M', 'Mute'], ['S', 'Shuffle'], ['R', 'Repeat'], ['L', 'Like current song'], ['Q', 'Queue'], ['Y', 'Lyrics'], ['F', 'Now Playing'], ['Ctrl + K or /', 'Search'], ['Ctrl + M', 'Mini player'], ['Ctrl + B', 'Sidebar'], ['Ctrl + ,', 'Settings'], ['Alt + ← / →', 'Back / forward'], ['Esc', 'Close overlays'], ['Ctrl + A', 'Select all songs']];
     el.appendChild(h(`<div><h3>Keyboard shortcuts</h3><div class="set-group"><div class="keys">${keys.map(([k, d]) => `<div><span>${d}</span><kbd>${k}</kbd></div>`).join('')}</div></div></div>`));
   }
-  el.appendChild(h(`<div><h3>Data</h3><div class="set-group">${opt('Backup library', 'Playlists, folders, likes and play counts as a JSON file', `<button class="pill" data-backup>${ico('export')}Export</button><button class="pill" data-restore>${ico('import')}Import</button>`)}${opt('Reset settings', 'Library is kept', `<button class="pill" data-resetS>Reset</button>`)}${opt('Version', `Pulse ${VERSION}<span id="updInfo"></span>${app.isDesktop && app.P.frameFix ? `<br><span style="opacity:.55">Window fix: ${esc(app.P.frameFix)}</span>` : ''}`, `<button class="pill" data-checkupd>${ico('refresh')}Check for updates</button>`)}</div></div>`));
+  el.appendChild(h(`<div><h3>Data</h3><div class="set-group">${opt('Backup library', 'Playlists, folders, likes and play counts as a JSON file', `<button class="pill" data-backup>${ico('export')}Export</button><button class="pill" data-restore>${ico('import')}Import</button>`)}${opt('Reset settings', 'Library is kept', `<button class="pill" data-resetS>Reset</button>`)}${opt('Version', `Da Barre ${VERSION}<span id="updInfo"></span>${app.isDesktop && app.P.frameFix ? `<br><span style="opacity:.55">Window fix: ${esc(app.P.frameFix)}</span>` : ''}`, `<button class="pill" data-checkupd>${ico('refresh')}Check for updates</button>`)}</div></div>`));
 
   // wiring
   el.addEventListener('click', async (e) => {
@@ -944,7 +954,7 @@ R.settings = () => {
     const a2 = t.closest('[data-acc2]'); if (a2) { S.accent2 = a2.dataset.acc2; S.preset = 'custom'; app.saveS(); applyTheme(); refresh(); return; }
     if (t.closest('[data-wall]')) { const pic = await pickImage(); if (!pic) return; S.wallpaper = await shrinkImage(pic); S.bgMode = 'wallpaper'; S.preset = 'custom'; app.saveS(); applyTheme(); refresh(); return; }
     if (t.closest('[data-wallrm]')) { S.wallpaper = null; S.bgMode = 'aurora'; app.saveS(); applyTheme(); refresh(); return; }
-    const sg = t.closest('.seg[data-seg] button'); if (sg) { const k = sg.parentElement.dataset.seg; S[k] = sg.dataset.v; if (THEME_KEYS.includes(k)) S.preset = 'custom'; if (k === 'bgMode') { app.saveS(); applyTheme(); refresh(); return; } $$('button', sg.parentElement).forEach((b) => b.classList.toggle('on', b === sg)); app.saveS(); applyTheme(); if (k === 'engine' && S.engine === 'on') player.enableEngine(); if (k === 'engine' && S.engine === 'off' && player.engineOn) toast('Restart Pulse to fully turn the engine off'); return; }
+    const sg = t.closest('.seg[data-seg] button'); if (sg) { const k = sg.parentElement.dataset.seg; S[k] = sg.dataset.v; if (THEME_KEYS.includes(k)) S.preset = 'custom'; if (k === 'bgMode') { app.saveS(); applyTheme(); refresh(); return; } $$('button', sg.parentElement).forEach((b) => b.classList.toggle('on', b === sg)); app.saveS(); applyTheme(); if (k === 'engine' && S.engine === 'on') player.enableEngine(); if (k === 'engine' && S.engine === 'off' && player.engineOn) toast('Restart Da Barre to fully turn the engine off'); return; }
     const ac = t.closest('[data-acc]'); if (ac) { S.accent = ac.dataset.acc; S.accentMode = 'fixed'; S.preset = 'custom'; app.saveS(); applyTheme(); refresh(); return; }
     if (t.closest('[data-addroot]')) { addFolder(); return; }
     if (t.closest('[data-checkupd]')) { const info = el.querySelector('#updInfo'); info.textContent = ' • checking…'; const u = await checkForUpdate(true); info.innerHTML = u === null ? ' • couldn\'t reach GitHub' : u.newer ? ` • <b style="color:rgb(var(--acc-rgb))">${esc(u.version)} is available</b> — <a data-openrel style="text-decoration:underline;cursor:pointer">download</a>` : ' • you\'re on the latest version'; return; }
@@ -953,13 +963,13 @@ R.settings = () => {
     if (t.closest('[data-spimp]')) { import('./spotify.js').then((m) => m.openSpotifyImport()); return; }
     if (t.closest('[data-rescanall]')) { toast('Rescanning…'); await lib.rescanAll(); toast('Library up to date'); refresh(); return; }
     const rs = t.closest('[data-rescan]'); if (rs) { const r = roots.find((x) => x.id === rs.dataset.rescan); toast('Rescanning ' + r.name); await lib.rescan(r); refresh(); return; }
-    const rm = t.closest('[data-rmroot]'); if (rm) { const r = roots.find((x) => x.id === rm.dataset.rmroot); if (await confirmBox('Remove folder?', `"${r.name}" will be removed from Pulse. Files on disk stay untouched.`, 'Remove')) { app.P.unwatchRoot?.(r); await lib.removeRoot(r.id); refresh(); } return; }
+    const rm = t.closest('[data-rmroot]'); if (rm) { const r = roots.find((x) => x.id === rm.dataset.rmroot); if (await confirmBox('Remove folder?', `"${r.name}" will be removed from Da Barre. Files on disk stay untouched.`, 'Remove')) { app.P.unwatchRoot?.(r); await lib.removeRoot(r.id); refresh(); } return; }
     const imp = t.closest('[data-imp]'); if (imp) { importMusic(imp.dataset.imp === '1'); return; }
     if (t.closest('[data-sound]')) { import('./np.js').then((m) => m.soundPanel()); return; }
     if (t.closest('[data-minicustom]')) { import('./np.js').then((m) => m.miniCustomize()); return; }
     if (t.closest('[data-gomini]')) { import('./np.js').then((m) => m.enterMini()); return; }
     if (t.closest('[data-backup]')) { const d = { ...lib.db, tracks: undefined, lyrics: undefined, covers: undefined, trackMeta: Object.fromEntries(Object.values(lib.db.tracks).map((x) => [x.id, { rel: x.rel, root: x.root, title: x.title, artist: x.artist }])) }; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d)], { type: 'application/json' })); a.download = 'pulse-backup.json'; a.click(); return; }
-    if (t.closest('[data-restore]')) { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json'; i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); for (const k of ['nodes', 'rootNodes', 'liked', 'plays', 'last', 'history']) if (d[k]) lib.db[k] = d[k]; await lib.saveNow(); rerenderTrees(); toast('Backup restored'); refresh(); } catch { toast('That file is not a Pulse backup'); } }; i.click(); return; }
+    if (t.closest('[data-restore]')) { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json'; i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); for (const k of ['nodes', 'rootNodes', 'liked', 'plays', 'last', 'history']) if (d[k]) lib.db[k] = d[k]; await lib.saveNow(); rerenderTrees(); toast('Backup restored'); refresh(); } catch { toast('That file is not a Da Barre backup'); } }; i.click(); return; }
     if (t.closest('[data-resetS]')) { if (await confirmBox('Reset settings?', 'Theme, sound and layout settings go back to default.', 'Reset')) { Object.assign(S, structuredClone(DEFAULTS)); app.saveS(); applyTheme(); player.applyEQ(); player.applyVolume(); refresh(); } }
   });
   el.addEventListener('input', (e) => {
@@ -968,6 +978,6 @@ R.settings = () => {
     if (e.target.matches('[data-acccustom]')) { S.accent = e.target.value; S.accentMode = 'fixed'; S.preset = 'custom'; app.saveS(); applyTheme(); }
     if (e.target.matches('[data-acc2custom]')) { S.accent2 = e.target.value; S.preset = 'custom'; app.saveS(); applyTheme(); }
   });
-  if (!app.isDesktop) app.P.storageInfo().then((i) => { const s = el.querySelector('#storageInfo'); if (s) s.textContent = i ? `Using ${fmtBytes(i.usage)} of ${fmtBytes(i.quota)} available` : 'Stored privately inside Pulse'; });
+  if (!app.isDesktop) app.P.storageInfo().then((i) => { const s = el.querySelector('#storageInfo'); if (s) s.textContent = i ? `Using ${fmtBytes(i.usage)} of ${fmtBytes(i.quota)} available` : 'Stored privately inside Da Barre'; });
   return el;
 };

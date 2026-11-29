@@ -5,9 +5,11 @@ import { app, lib, player, toast, menu, modal, closeLayer, prompt, confirmBox, c
 import { $, esc, h, fmtTime, fmtBytes, hashStr, clamp, norm } from './util.js';
 
 const VIDEO_RE = /\.(mp4|m4v|mov|webm|mkv)$/i, SUB_RE = /\.(vtt|srt)$/i;
+// formats the web view plays by itself; everything else (and anything it can't decode) goes through the video engine on Windows
+const NATIVE_EXT = /\.(mp4|m4v|mov|webm|mkv)$/i;
 const EXT_OF = { 'video/mp4': '.mp4', 'video/x-m4v': '.m4v', 'video/quicktime': '.mov', 'video/webm': '.webm', 'video/x-matroska': '.mkv', 'video/matroska': '.mkv' };
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
-// Streaming services: Pulse never saves from these — only files you own or have the rights to.
+// Streaming services: Da Barre never saves from these — only files you own or have the rights to.
 const STREAMING = ['youtube.com', 'youtu.be', 'youtube-nocookie.com', 'netflix.com', 'hulu.com', 'disneyplus.com', 'max.com', 'hbomax.com', 'primevideo.com', 'tiktok.com', 'instagram.com', 'vimeo.com', 'spotify.com', 'music.apple.com', 'tv.apple.com', 'twitch.tv', 'dailymotion.com', 'facebook.com', 'peacocktv.com', 'paramountplus.com', 'crunchyroll.com'];
 
 // ---------- icons this module needs (added once to the page's sprite set) ----------
@@ -62,7 +64,7 @@ export function toVTT(text) {
 const mounted = new Set();
 async function ensureMounted(rootId) {
   if (!isDesk() || mounted.has(rootId)) return;
-  const r = vroots().find((x) => x.id === rootId); if (!r) throw new Error('This video folder is no longer in Pulse');
+  const r = vroots().find((x) => x.id === rootId); if (!r) throw new Error('This video folder is no longer in Da Barre');
   await P().mountRoot(r); mounted.add(rootId);
 }
 async function scanRoot(r) {
@@ -87,12 +89,12 @@ async function addVideoFolder() {
   const r = await P().pickRoot(); if (!r) return;
   if (!vroots().some((x) => x.id === r.id)) vroots().push(r);
   busy(`Scanning ${r.name}…`);
-  try { const n = await scanRoot(r); toast(n ? `Found ${n} video${n === 1 ? '' : 's'} in “${r.name}”` : `No videos found in “${r.name}” (MP4, M4V, MOV, WebM, MKV)`); }
+  try { const n = await scanRoot(r); toast(n ? `Found ${n} video${n === 1 ? '' : 's'} in “${r.name}”` : `No videos found in “${r.name}”`); }
   catch (e) { console.warn(e); toast(`Couldn't read “${r.name}”`); }
   busy(null); save(); redraw();
 }
 async function removeVideoFolder(r) {
-  if (!(await confirmBox(`Remove “${r.name}”?`, 'Pulse stops showing videos from this folder. Nothing is deleted from your computer.', 'Remove'))) return;
+  if (!(await confirmBox(`Remove “${r.name}”?`, 'Da Barre stops showing videos from this folder. Nothing is deleted from your computer.', 'Remove'))) return;
   for (const v of Object.values(V())) if (v.root === r.id && !v.stored) dropVideo(v);
   for (const [id, root] of Object.entries(hiddenV())) if (root === r.id) delete hiddenV()[id];
   lib.db.videoRoots = vroots().filter((x) => x.id !== r.id); mounted.delete(r.id);
@@ -145,7 +147,7 @@ export async function importVideoFiles(files) {
     n++; redrawSoon();
   }
   busy(null); save(); redraw();
-  if (n) toast(`Imported ${n} video${n === 1 ? '' : 's'}`); else toast('Those videos are already in Pulse');
+  if (n) toast(`Imported ${n} video${n === 1 ? '' : 's'}`); else toast('Those videos are already in Da Barre');
   return n;
 }
 async function importFlow(at) {
@@ -159,10 +161,10 @@ export function checkLink(raw) {
   let u; try { u = new URL(String(raw || '').trim()); } catch { return { err: 'That doesn’t look like a web address. Paste a direct link to a video file.' }; }
   if (!/^https?:$/.test(u.protocol)) return { err: 'Only http:// or https:// links to a video file work here.' };
   const host = u.hostname.toLowerCase().replace(/^www\./, '');
-  if (STREAMING.some((d) => host === d || host.endsWith('.' + d))) return { err: 'Pulse only saves video files you own or have the rights to — it can’t save from streaming sites like this one.' };
+  if (STREAMING.some((d) => host === d || host.endsWith('.' + d))) return { err: 'Da Barre only saves video files you own or have the rights to — it can’t save from streaming sites like this one.' };
   if (/\.(m3u8|mpd)$/i.test(u.pathname)) return { err: 'That’s a streaming playlist, not a single file. Use a direct link to one video file.' };
   if (/\.(html?|php|aspx?|jsp)$/i.test(u.pathname)) return { err: 'That link opens a web page, not a video file. Use a direct download link (it usually ends in .mp4).' };
-  if (location.protocol === 'https:' && u.protocol === 'http:') return { err: 'Pulse runs on a secure page, so it can only download https:// links.' };
+  if (location.protocol === 'https:' && u.protocol === 'http:') return { err: 'Da Barre runs on a secure page, so it can only download https:// links.' };
   return { u };
 }
 function fileNameFor(u, r, ct) {
@@ -179,7 +181,7 @@ async function addFromLink() {
   const raw = await prompt('Add a video from a link', '', 'https://example.com/my-video.mp4');
   if (!raw) return;
   const { u, err } = checkLink(raw); if (err) { toast(err, 5200); return; }
-  // desktop: save into one of your video folders (falls back to Pulse's own storage when there isn't one)
+  // desktop: save into one of your video folders (falls back to Da Barre's own storage when there isn't one)
   let root = null;
   if (isDesk() && vroots().length) {
     root = vroots().length === 1 ? vroots()[0] : await new Promise((res) => { const m = menu([{ header: 'Save into' }, ...vroots().map((r) => ({ label: r.name, icon: 'folder', action: () => res(r) }))], { x: innerWidth / 2 - 120, y: innerHeight / 3 }); const obs = new MutationObserver(() => { if (!m.isConnected) { obs.disconnect(); setTimeout(() => res(null), 0); } }); obs.observe($('#layer'), { childList: true }); });
@@ -201,7 +203,7 @@ async function addFromLink() {
   const okType = !ct || ct.startsWith('video/') || ct === 'application/octet-stream' || ct === 'binary/octet-stream' || ct === 'application/mp4';
   if (!okType) { ac.abort(); return fail(ct.startsWith('text/') || ct.includes('json') ? 'That link opens a web page, not a video file. Use a direct download link to the file itself.' : `That link isn’t a video file (${ct}).`); }
   const name = fileNameFor(new URL(r.url || u.href), r, ct);
-  if (!VIDEO_RE.test(name)) { ac.abort(); return fail('Pulse can play MP4, M4V, MOV, WebM and MKV files.'); }
+  if (!VIDEO_RE.test(name)) { ac.abort(); return fail('Da Barre can play MP4, M4V, MOV, WebM and MKV files.'); }
   dlg.querySelector('.vdl-name').textContent = name;
   const total = +(r.headers.get('content-length') || 0);
   const reader = r.body.getReader();
@@ -241,11 +243,46 @@ async function addFromLink() {
 
 // ---------- posters (a frame ~10% in, made on this device) ----------
 const posterQ = [], posterTried = new Set(); let posterBusy = false;
-function wantPosters(list) { for (const v of list) if (!v.poster && !v.noPoster && !posterTried.has(v.id)) { posterTried.add(v.id); posterQ.push(v.id); } runPosters(); }
-async function runPosters() {
-  if (posterBusy) return; posterBusy = true;
-  try { while (posterQ.length) { const v = V()[posterQ.shift()]; if (!v || v.poster) continue; try { await makePoster(v); } catch (e) { console.debug('poster', v.name, e?.message || e); } } }
-  finally { posterBusy = false; }
+let engP = null;
+const E = () => (engP ||= import('./vengine.js').then(async (m) => { await m.init(P().dataDir); return m; }));
+const pathOf = (v) => { const r = rootOf(v); return r ? r.path.replace(/[\\/]+$/, '') + '/' + v.rel : null; };
+// Thumbnails: what's on screen first (newest request first), then the rest of the library in the background.
+// Desktop asks Windows for them (no decoding in the app), three at a time; phones/browsers decode one frame, one at a time.
+const posterVis = [], posterBg = []; let posterRun = 0, oldPoster = Promise.resolve();
+const saveSoon = (() => { let t = 0; return () => { clearTimeout(t); t = setTimeout(save, 2500); }; })();
+const cardQ = new Set(); let cardRAF = 0;
+const updateCardSoon = (v) => { cardQ.add(v.id); if (!cardRAF) cardRAF = requestAnimationFrame(() => { cardRAF = 0; for (const id of cardQ) { const x = V()[id]; if (x) updateCard(x); } cardQ.clear(); }); };
+const needsPoster = (v) => v && !v.poster && !v.noPoster && !posterTried.has(v.id);
+function wantPosters(list) { for (const v of list) if (needsPoster(v)) posterBg.push(v.id); runPosters(); }
+function seePoster(id) { if (needsPoster(V()[id])) { posterVis.push(id); runPosters(); } }
+function runPosters() {
+  const max = isDesk() ? 3 : 1;
+  while (posterRun < max) {
+    const id = posterVis.pop() ?? posterBg.shift(); if (id == null) return;
+    const v = V()[id]; if (!needsPoster(v)) continue;
+    posterTried.add(id); posterRun++;
+    (isDesk() && !v.stored ? makePosterDesk(v) : (oldPoster = oldPoster.then(() => makePoster(v))))
+      .catch((e) => console.debug('poster', v.name, e?.message || e))
+      .finally(() => { posterRun--; runPosters(); });
+  }
+}
+async function makePosterDesk(v) {
+  const path = pathOf(v); if (!path) return;
+  const key = 'v_' + v.id + (v.pgen ? '_' + v.pgen : ''), base = P().coverDir + '/' + key;
+  let eng = null; try { eng = await E(); } catch {}
+  const regen = v.regen; delete v.regen;
+  const live = eng && eng.helperOK(), ff = live && (await eng.hasFF());
+  const r = live && !(regen && ff) ? await eng.shellThumb(v.id, path, base) : null;
+  if (r) { if (r.size) v.size = r.size; if (r.dur > 0 && !v.duration) v.duration = r.dur; if (r.w) { v.w = r.w; v.h = r.h; } }
+  let done = !!r?.ok; if (done) v.poster = key;
+  if (!done && ff && eng.helperOK()) {
+    try { const t = await eng.ffThumb(path, base); if (t.dur && !v.duration) v.duration = t.dur; if (t.w) { v.w = t.w; v.h = t.h; } if (t.ok) v.poster = key; else v.noPoster = true; done = true; } catch {}
+  }
+  if (!done) {
+    if (NATIVE_EXT.test(v.name)) { await (oldPoster = oldPoster.then(() => makePoster(v))); return; } // decode one frame here, one at a time
+    v.noPoster = true; v.needsEngine = true;
+  }
+  saveSoon(); updateCardSoon(v);
 }
 async function srcFor(v) {
   if (v.stored) {
@@ -256,8 +293,8 @@ async function srcFor(v) {
 }
 async function makePoster(v) {
   if (isDesk() && !v.stored && !v.size) { const r = rootOf(v); const st = r && (await P().videoStat(v, r)); if (st) v.size = st.size; }
-  const src = await srcFor(v); if (!src) { v.missing = true; save(); updateCard(v); return; }
-  const vid = document.createElement('video'); vid.muted = true; vid.playsInline = true; vid.setAttribute('playsinline', ''); vid.preload = 'auto';
+  const src = await srcFor(v); if (!src) { v.missing = true; saveSoon(); updateCardSoon(v); return; }
+  const vid = document.createElement('video'); vid.muted = true; vid.playsInline = true; vid.setAttribute('playsinline', ''); vid.preload = 'metadata';
   vid.style.cssText = 'position:fixed;left:-10px;top:-10px;width:2px;height:2px;opacity:0;pointer-events:none'; // in the page so phones decode a frame
   document.body.appendChild(vid);
   try {
@@ -274,7 +311,7 @@ async function makePoster(v) {
     const [big, small] = await Promise.all([mk(640, 0.82), mk(360, 0.76)]);
     if (!big || !small) throw new Error('could not encode poster');
     const key = 'v_' + v.id; await P().saveCover(key, big, small); v.poster = key;
-  } finally { vid.removeAttribute('src'); try { vid.load(); } catch {} vid.remove(); src.revoke(); save(); updateCard(v); }
+  } finally { vid.removeAttribute('src'); try { vid.load(); } catch {} vid.remove(); src.revoke(); saveSoon(); updateCardSoon(v); }
 }
 
 // ---------- page ----------
@@ -316,7 +353,8 @@ export function renderVideos(params = {}) {
     <div class="v-body"></div>
   </div>`);
   pageEl = el;
-  const prevCleanup = app.cleanup; app.cleanup = () => { prevCleanup?.(); if (pageEl === el) pageEl = null; };
+  const seen = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { seen.unobserve(e.target); seePoster(e.target.dataset.vid); } }, { rootMargin: '700px 0px' });
+  const prevCleanup = app.cleanup; app.cleanup = () => { prevCleanup?.(); seen.disconnect(); if (pageEl === el) pageEl = null; };
   const body = el.querySelector('.v-body'), qIn = el.querySelector('.v-q input'), sortB = el.querySelector('.v-sort');
   let q = params.q || ''; qIn.value = q;
   const sorts = [['name', 'Name'], ['added', 'Recently added'], ['length', 'Length']];
@@ -326,7 +364,7 @@ export function renderVideos(params = {}) {
     sortB.querySelector('span').textContent = sorts.find((s) => s[0] === (app.S.videoSort || 'name'))[1];
     el.querySelector('.v-bar').classList.toggle('hidden', !all.length);
     if (!all.length) {
-      body.innerHTML = `<div class="empty">${ico('vfilm')}<h3>Your videos</h3><p>${desk ? 'Add a folder of your own videos — movies, lessons, home videos. Pulse plays them right from your drive, with resume, subtitles and picture-in-picture.' : 'Import videos from Files or Photos. They’re kept privately in Pulse on this device and play offline, with resume and subtitles.'}</p><div class="btns">${desk ? `<button class="pill solid" data-a="addfolder">${ico('folder')}Add video folder</button>` : `<button class="pill solid" data-a="import">${ico('import')}Import videos</button>`}<button class="pill" data-a="link">${ico('vlink')}Add from link</button></div></div>`;
+      body.innerHTML = `<div class="empty">${ico('vfilm')}<h3>Your videos</h3><p>${desk ? 'Add a folder of your own videos — movies, lessons, home videos. Da Barre plays them right from your drive, with resume, subtitles and picture-in-picture.' : 'Import videos from Files or Photos. They’re kept privately in Da Barre on this device and play offline, with resume and subtitles.'}</p><div class="btns">${desk ? `<button class="pill solid" data-a="addfolder">${ico('folder')}Add video folder</button>` : `<button class="pill solid" data-a="import">${ico('import')}Import videos</button>`}<button class="pill" data-a="link">${ico('vlink')}Add from link</button></div></div>`;
       return;
     }
     const nq = norm(q).trim(); const list = nq ? all.filter((v) => norm(titleOf(v) + ' ' + groupLabel(v)).includes(nq)) : all;
@@ -339,6 +377,7 @@ export function renderVideos(params = {}) {
     for (const g of gs) { g.items.sort(fn); const segs = g.label.split(' › '); html += `<div class="sec v-sec"><h2>${segs.map((s, i) => i < segs.length - 1 ? `<span class="v-crumb">${esc(s)}</span>` : esc(s)).join(`<span class="v-crumb">${ico('fwd')}</span>`)}</h2><small class="sec-note">${g.items.length} video${g.items.length === 1 ? '' : 's'}</small></div><div class="grid vgrid">${g.items.map((v, i) => cardHTML(v, i)).join('')}</div>`; }
     if (!list.length) html += `<div class="tree-empty">No videos match “${esc(q)}”.</div>`;
     body.innerHTML = html; hydrate(body);
+    for (const c of body.querySelectorAll('.vcard')) if (needsPoster(V()[c.dataset.vid])) seen.observe(c);
     wantPosters(list);
   };
   el._draw(); busy(busyText);
@@ -353,7 +392,7 @@ export function renderVideos(params = {}) {
       else if (k === 'import') importFlow({ el: a });
       else if (k === 'link') addFromLink();
       else if (k === 'rescan') { busy('Rescanning…'); rescanAll().then((n) => { busy(null); toast(`${n} video${n === 1 ? '' : 's'} in your folders`); }); }
-      else if (k === 'folders') menu([{ header: 'Video folders' }, ...vroots().map((r) => ({ label: r.name, icon: 'folder', sub: [{ label: 'Rescan', icon: 'refresh', action: () => scanRoot(r).then(() => { save(); redraw(); }) }, { label: 'Remove from Pulse', icon: 'x', danger: true, action: () => removeVideoFolder(r) }] })), vroots().length ? '-' : null, { label: 'Add video folder', icon: 'plus', action: addVideoFolder }], { el: a, right: true });
+      else if (k === 'folders') foldersMenu(a);
       return;
     }
     const c = e.target.closest('[data-vid]'); if (!c) return;
@@ -364,6 +403,26 @@ export function renderVideos(params = {}) {
   longPress(el, (c, at) => videoMenu(c.dataset.vid, at));
   if (desk && vroots().length && !scannedThisSession) { scannedThisSession = true; setTimeout(() => rescanAll(true), 400); }
   return el;
+}
+
+async function foldersMenu(a) {
+  let eng = null, ff = false; try { eng = await E(); ff = await eng.hasFF(); } catch {}
+  const bytes = eng ? eng.cacheBytes() : 0;
+  menu([{ header: 'Video folders' }, ...vroots().map((r) => ({ label: r.name, icon: 'folder', sub: [{ label: 'Rescan', icon: 'refresh', action: () => scanRoot(r).then(() => { save(); redraw(); }) }, { label: 'Remove from Da Barre', icon: 'x', danger: true, action: () => removeVideoFolder(r) }] })), vroots().length ? '-' : null, { label: 'Add video folder', icon: 'plus', action: addVideoFolder },
+    eng && '-', eng && { header: 'Video engine' },
+    eng && (ff ? { label: 'Plays every format ✓', icon: 'vfilm', sub: [{ header: `Converted videos kept: ${fmtBytes(bytes)}` }, ...[5, 10, 25, 50].map((g) => ({ label: `Keep up to ${g} GB`, checked: (app.S.videoCacheGB || 10) === g, action: () => { app.S.videoCacheGB = g; app.saveS(); } })), '-', { label: 'Clear converted videos', icon: 'trash', action: async () => { await eng.clearCache(); toast('Cleared'); } }] }
+      : { label: `Get the video engine (${eng.FF_MB} MB)`, icon: 'download', action: () => getEngine() })].filter(Boolean), { el: a, right: true });
+}
+async function getEngine(onProg) {
+  const eng = await E(); const nt = window.__pulseNotes;
+  if (!eng.installingFF()) toast(`Getting the video engine (${eng.FF_MB} MB) — progress is in the bell`);
+  nt?.task('vengine', 'Video engine', 0, 100);
+  try {
+    await eng.installFF((x) => { nt?.task('vengine', 'Video engine', Math.round(x * 100), 100); onProg?.(x); });
+    nt?.finish('vengine', 'Video engine ready — every format plays');
+    for (const v of Object.values(V())) if (v.noPoster || v.needsEngine) { v.noPoster = false; v.needsEngine = false; posterTried.delete(v.id); }
+    redraw(); return true;
+  } catch (e) { nt?.finish('vengine', 'Video engine: ' + (e.message || 'download failed')); toast(e.message || 'Couldn’t get the video engine', 6000); return false; }
 }
 
 // ---------- per-video menu ----------
@@ -377,11 +436,11 @@ function videoMenu(id, at) {
     { label: v.watched ? 'Mark as unwatched' : 'Mark as watched', icon: 'check', action: () => { v.watched = !v.watched; v.pos = 0; save(); updateCard(v); redrawSoon(); } },
     { label: 'Rename', icon: 'edit', action: () => renameVideo(v) },
     { label: v.sub ? 'Replace subtitles…' : 'Add subtitles…', icon: 'vcc', action: () => loadSubsFor(v) },
-    { label: 'Make new thumbnail', icon: 'image', action: () => { if (v.poster) P().deleteCover(v.poster).catch(() => {}); v.poster = null; v.noPoster = false; posterTried.delete(v.id); updateCard(v); wantPosters([v]); } },
+    { label: 'Make new thumbnail', icon: 'image', action: () => { if (v.poster) P().deleteCover(v.poster).catch(() => {}); v.poster = null; v.noPoster = false; v.pgen = (v.pgen || 0) + 1; v.regen = true; posterTried.delete(v.id); updateCard(v); seePoster(v.id); } },
     { label: 'Show info', icon: 'info', action: () => showInfo(v) },
     isDesk() && !v.stored && { label: 'Show in File Explorer', icon: 'folder', action: () => { const r = rootOf(v); if (r) P().revealTrack(v, r); } },
     '-',
-    { label: 'Remove from Pulse', icon: 'trash', danger: true, action: () => removeVideo(v) }
+    { label: 'Remove from Da Barre', icon: 'trash', danger: true, action: () => removeVideo(v) }
   ], at, { head: `<div class="mh">${esc(titleOf(v))}</div>` });
 }
 async function renameVideo(v) {
@@ -390,11 +449,11 @@ async function renameVideo(v) {
   if (S?.v === v) S.el.querySelector('.vp-title b').textContent = titleOf(v);
 }
 async function removeVideo(v) {
-  const ok = await confirmBox(`Remove “${titleOf(v)}”?`, v.stored ? 'This deletes the copy stored in Pulse on this device.' : 'Pulse stops showing it. The file stays on your computer.', 'Remove');
+  const ok = await confirmBox(`Remove “${titleOf(v)}”?`, v.stored ? 'This deletes the copy stored in Da Barre on this device.' : 'Da Barre stops showing it. The file stays on your computer.', 'Remove');
   if (!ok) return;
   if (S?.v === v) closeVideo();
   if (v.stored) { try { await P().deleteVideoFile(v.id); } catch (e) { console.warn(e); } } else hiddenV()[v.id] = v.root;
-  dropVideo(v); save(); redraw(); toast('Removed from Pulse');
+  dropVideo(v); save(); redraw(); toast('Removed from Da Barre');
 }
 async function loadSubsFor(v) {
   const f = await pickSubFile(); if (!f) return;
@@ -403,7 +462,7 @@ async function loadSubsFor(v) {
 }
 function showInfo(v) {
   const r = rootOf(v);
-  const rows = [['Name', v.name], ['Folder', groupLabel(v)], v.duration && ['Length', fmtTime(v.duration)], v.w && ['Resolution', `${v.w} × ${v.h}`], v.size && ['Size', fmtBytes(v.size)], ['Type', (v.name.split('.').pop() || '').toUpperCase()], ['Subtitles', v.sub ? (v.sub === 'stored' || v.subStored ? 'Added in Pulse' : v.sub.split('/').pop()) : 'None'], v.pos > 5 && !v.watched && ['Resume at', fmtTime(v.pos)], v.watched && ['Status', 'Watched'], ['Added', new Date(v.added || Date.now()).toLocaleString()], v.from && ['Saved from', v.from], isDesk() && !v.stored && r && ['Location', r.path + '/' + v.rel], v.stored && ['Stored', 'Inside Pulse on this device']].filter(Boolean);
+  const rows = [['Name', v.name], ['Folder', groupLabel(v)], v.duration && ['Length', fmtTime(v.duration)], v.w && ['Resolution', `${v.w} × ${v.h}`], v.size && ['Size', fmtBytes(v.size)], ['Type', (v.name.split('.').pop() || '').toUpperCase()], ['Subtitles', v.sub ? (v.sub === 'stored' || v.subStored ? 'Added in Da Barre' : v.sub.split('/').pop()) : 'None'], v.pos > 5 && !v.watched && ['Resume at', fmtTime(v.pos)], v.watched && ['Status', 'Watched'], ['Added', new Date(v.added || Date.now()).toLocaleString()], v.from && ['Saved from', v.from], isDesk() && !v.stored && r && ['Location', r.path + '/' + v.rel], v.stored && ['Stored', 'Inside Da Barre on this device']].filter(Boolean);
   modal(`<h2>${esc(titleOf(v))}<button class="ib sm" data-close>${ico('x')}</button></h2><div class="v-info">${rows.map(([k, x]) => `<span>${esc(k)}</span><b>${esc(x)}</b>`).join('')}</div>`);
 }
 
@@ -480,7 +539,7 @@ function buildPlayer() {
   on(video, 'ended', onEnded);
   on(video, 'ratechange', () => { el.querySelector('[data-a=speed]').textContent = fmtSpeed(video.playbackRate); msPos(); });
   on(video, 'volumechange', updateVol);
-  on(video, 'error', () => { if (!video.getAttribute('src')) return; el.classList.remove('buffering'); showMsg('Can’t play this video here', isDesk() ? 'This file’s format or codec isn’t supported. MP4 (H.264/AAC) and WebM play best.' : 'This device can’t play this file’s format. MP4 (H.264/AAC) and MOV from iPhone play best.'); });
+  on(video, 'error', () => { if (!video.getAttribute('src')) return; el.classList.remove('buffering'); if (engineFallback(s)) return; showMsg('Can’t play this video here', isDesk() ? 'This file’s format or codec isn’t supported. MP4 (H.264/AAC) and WebM play best.' : 'This device can’t play this file’s format. MP4 (H.264/AAC) and MOV from iPhone play best.'); });
   on(video, 'enterpictureinpicture', () => el.classList.add('pip-away'));
   on(video, 'leavepictureinpicture', () => el.classList.remove('pip-away'));
   on(video, 'webkitpresentationmodechanged', () => el.classList.toggle('pip-away', video.webkitPresentationMode === 'picture-in-picture'));
@@ -533,6 +592,7 @@ function onMeta() {
   const s = S, v = s.v, d = s.video.duration;
   if (isFinite(d) && d > 0 && Math.abs((v.duration || 0) - d) > 0.5) { v.duration = d; save(); }
   if (s.video.videoWidth) { v.w = s.video.videoWidth; v.h = s.video.videoHeight; }
+  else if (s.src?.native && engineFallback(s)) return; // plays the sound but not the picture (e.g. HEVC this PC can't decode)
   s.el.querySelector('.vp-dur').textContent = fmtTime(d);
   const from = s.resumeFrom || 0; s.ready = true;
   if (from > 5 && (!d || d - from > endZone(d))) {
@@ -574,7 +634,12 @@ function step(dir) {
 }
 function flash(txt) { const f = S.el.querySelector('.vp-flash'); f.textContent = txt; f.classList.remove('show'); void f.offsetWidth; f.classList.add('show'); }
 function ripple(side) { const r = h(`<div class="vp-ripple ${side}">${ico(side === 'l' ? 'vback10' : 'vfwd10')}</div>`); S.el.appendChild(r); setTimeout(() => r.remove(), 650); }
-function showMsg(t, sub) { const m = S.el.querySelector('.vp-msg'); m.querySelector('b').textContent = t; m.querySelector('span').textContent = sub || ''; m.classList.remove('hidden'); S.el.classList.add('msg'); poke(true); }
+function showMsg(t, sub, act) {
+  const m = S.el.querySelector('.vp-msg'); m.querySelector('b').textContent = t; m.querySelector('span').textContent = sub || '';
+  m.querySelector('.vp-act')?.remove();
+  if (act) { const b = h(`<button class="pill solid vp-act">${ico(act.icon || 'download')}<span>${esc(act.label)}</span></button>`); b.onclick = (e) => { e.stopPropagation(); act.run(b); }; m.appendChild(b); }
+  m.classList.remove('hidden'); S.el.classList.add('msg'); poke(true);
+}
 function hideMsg() { if (!S) return; S.el.querySelector('.vp-msg').classList.add('hidden'); S.el.classList.remove('msg'); }
 
 // auto-hide controls
@@ -699,7 +764,7 @@ async function setMediaSession(v) {
   H('seekto', (d) => { if (S) { S.video.currentTime = d.seekTime; msPos(); } });
   H('previoustrack', i > 0 ? () => S && step(-1) : null); H('nexttrack', i < list.length - 1 ? () => S && step(1) : null);
   let art = null; try { art = v.poster ? await P().coverURL(v.poster, false) : null; } catch {}
-  try { if (S?.v === v) ms.metadata = new MediaMetadata({ title: titleOf(v), artist: groupLabel(v), album: 'Pulse Videos', artwork: art ? [{ src: art, sizes: '640x360', type: 'image/jpeg' }] : [] }); } catch {}
+  try { if (S?.v === v) ms.metadata = new MediaMetadata({ title: titleOf(v), artist: groupLabel(v), album: 'Da Barre Videos', artwork: art ? [{ src: art, sizes: '640x360', type: 'image/jpeg' }] : [] }); } catch {}
 }
 function msState() { try { if ('mediaSession' in navigator && S) navigator.mediaSession.playbackState = S.video.paused ? 'paused' : 'playing'; } catch {} }
 function msPos() { try { const v = S?.video; if (v && isFinite(v.duration) && v.duration > 0 && 'setPositionState' in navigator.mediaSession) navigator.mediaSession.setPositionState({ duration: v.duration, position: clamp(v.currentTime, 0, v.duration), playbackRate: v.playbackRate || 1 }); } catch {} }
@@ -710,12 +775,54 @@ function restoreMusicSession() {
   try { navigator.mediaSession.playbackState = player.playing ? 'playing' : 'paused'; player.updatePosition?.(); } catch {}
 }
 
+// Desktop: a converted copy if there is one, the file itself if the web view can play it, else the video engine
+async function deskRoute(v, o = {}) {
+  const path = pathOf(v); if (!path) return null;
+  let eng = null; try { eng = await E(); } catch {}
+  if (eng && !o.forceEngine) { const c = eng.cachedURL(v); if (c) return { url: c, revoke() {}, cached: true }; }
+  const ff = eng && (await eng.hasFF());
+  if (ff) {
+    const info = await eng.probe(path).catch(() => null);
+    if (info && !info.vcodec && !info.dur) return null; // not a readable video (moved or broken)
+    if (info) { if (info.dur && !v.duration) v.duration = info.dur; if (info.w) { v.w = info.w; v.h = info.h; } }
+    if (info && (o.forceEngine || !eng.playsNatively(info, (v.name.split('.').pop() || '').toLowerCase()))) return { engine: { eng, path, info: o.forceEncode ? { ...info, forceEncode: true } : info } };
+  } else if (!NATIVE_EXT.test(v.name) || o.forceEngine) return { needEngine: true };
+  await ensureMounted(v.root);
+  return { url: P().videoURL(v), revoke() {}, native: true };
+}
+function engineFallback(s) {
+  if (!isDesk() || !s?.v || s.v.stored) return false;
+  if (s.src?.native && !s.opts.forceEngine) { s.el.classList.add('buffering'); hideMsg(); loadVideo(s.v, { ...s.opts, forceEngine: true, keepPos: s.video.currentTime }); return true; }
+  if (s.src?.stream && s.src.stream.copy && !s.opts.forceEncode) { hideMsg(); loadVideo(s.v, { ...s.opts, forceEngine: true, forceEncode: true, keepPos: s.video.currentTime }); return true; }
+  return false;
+}
+function offerEngine(s, v) {
+  showMsg('This video needs the video engine', `A one-time ${29} MB download lets Da Barre play every format — iPhone HEVC and HDR, MKV, AVI, WMV and more — with fast thumbnails.`,
+    { label: 'Get video engine', run: async (b) => { b.disabled = true; const sp = b.querySelector('span'); const ok = await getEngine((x) => (sp.textContent = `Downloading… ${Math.round(x * 100)}%`)); if (S === s && s.v === v) { if (ok) { hideMsg(); loadVideo(v, s.opts); } else { b.disabled = false; sp.textContent = 'Try again'; } } } });
+}
+async function startStream(s, v, { eng, path, info }) {
+  const st = new eng.Stream(s.video, v, path, info, {
+    cacheGB: app.S.videoCacheGB || 10,
+    onState: (t) => { if (S === s) s.el.classList.toggle('preparing', !!t); },
+    onFail: (m) => { if (S === s && s.v === v) { s.el.classList.remove('buffering'); showMsg('Can’t play this video', m); } }
+  });
+  s.src = { revoke: () => st.close(), stream: st };
+  v.last = Date.now(); v.missing = false;
+  const at = s.opts.keepPos > 1 ? s.opts.keepPos : s.resumeFrom > 5 ? s.resumeFrom : 0;
+  if (s.opts.keepPos > 1) s.resumeFrom = s.opts.keepPos;
+  try { await st.start(at); } catch (e) { console.warn(e); if (S === s) showMsg('Can’t play this video', 'The video engine couldn’t start.'); return; }
+  if (S !== s || s.v !== v) return;
+  s.video.play().catch((e) => { if (e.name === 'NotAllowedError') { setPP(false); poke(true); } else if (e.name !== 'AbortError') console.warn(e); });
+  setMediaSession(v);
+  const vtt = await subsFor(v); if (S === s && s.v === v && vtt) attachSubs(vtt);
+}
+
 async function loadVideo(v, opts) {
   const s = S; cancelNext(); hideResume(); hideMsg();
-  if (s.src) { s.src.revoke(); s.src = null; }
+  if (s.src) { s.src.revoke?.(); s.src = null; }
   attachSubs(null);
   s.v = v; s.opts = opts || {}; s.lastPos = 0; s.ready = false;
-  s.resumeFrom = !s.opts.fromStart && v.pos > 5 && !v.watched ? v.pos : 0;
+  s.resumeFrom = s.opts.keepPos > 1 ? s.opts.keepPos : !s.opts.fromStart && v.pos > 5 && !v.watched ? v.pos : 0;
   s.el.querySelector('.vp-title b').textContent = titleOf(v);
   s.el.querySelector('.vp-title small').textContent = groupLabel(v);
   s.el.querySelector('.vp-dur').textContent = v.duration ? fmtTime(v.duration) : '0:00';
@@ -725,8 +832,10 @@ async function loadVideo(v, opts) {
   s.el.querySelector('[data-a=prev]').disabled = i <= 0; s.el.querySelector('[data-a=next]').disabled = i < 0 || i >= list.length - 1;
   s.el.classList.add('buffering');
   let src = null;
-  try { src = await srcFor(v); } catch (e) { console.warn(e); }
-  if (S !== s || s.v !== v) { src?.revoke(); return; }
+  try { src = isDesk() && !v.stored ? await deskRoute(v, s.opts) : await srcFor(v); } catch (e) { console.warn(e); }
+  if (S !== s || s.v !== v) { src?.revoke?.(); return; }
+  if (src?.needEngine) { s.el.classList.remove('buffering'); offerEngine(s, v); return; }
+  if (src?.engine) { await startStream(s, v, src.engine); return; }
   if (!src) { s.el.classList.remove('buffering'); showMsg('Video not found', v.stored ? 'The stored copy is missing. Remove it and import it again.' : 'The file may have been moved or renamed. Try Rescan on the Videos page.'); return; }
   s.src = src; s.video.src = src.url;
   v.last = Date.now(); v.missing = false;
@@ -736,7 +845,7 @@ async function loadVideo(v, opts) {
 }
 
 export async function openVideo(id, opts = {}) {
-  const v = V()[id]; if (!v) { toast('That video is no longer in Pulse'); return; }
+  const v = V()[id]; if (!v) { toast('That video is no longer in Da Barre'); return; }
   if (player.playing) player.pause();
   closeLayer();
   if (!S) buildPlayer(); else saveProgress(true);
@@ -754,7 +863,7 @@ export function closeVideo() {
   if (s.maxedByUs && isDesk()) P().win.restore().catch?.(() => {});
   s.offs.forEach((f) => f()); s.offs = [];
   s.video.pause(); s.video.removeAttribute('src'); try { s.video.load(); } catch {}
-  s.src?.revoke(); if (s.subURL) URL.revokeObjectURL(s.subURL);
+  s.src?.revoke?.(); if (s.subURL) URL.revokeObjectURL(s.subURL);
   s.el.classList.remove('on'); s.el.classList.add('out');
   setTimeout(() => s.el.remove(), app.S.anim === 'off' ? 0 : 320);
   restoreMusicSession();

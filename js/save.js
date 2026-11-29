@@ -53,16 +53,17 @@ function fillMeta(id, v, extra = {}) {
 // Save bytes or a URL as a file in the library; returns the new track id
 async function saveFile(name, sub, { blob, url }) {
   if (app.isDesktop) {
-    const base = (await N().os.getPath('music')).replace(/\\/g, '/') + '/Pulse Downloads';
+    // an existing downloads folder (from before the rename) keeps being used
+    let root = lib.db.roots.find((r) => r.id === 'pulse-dl');
+    const base = root?.path || (await N().os.getPath('music')).replace(/\\/g, '/') + '/Da Barre Downloads';
     const dir = sub ? base + '/' + sub : base;
     for (const d of [base, dir]) { try { await N().filesystem.createDirectory(d); } catch {} }
-    let root = lib.db.roots.find((r) => r.id === 'pulse-dl');
-    if (!root) { root = { id: 'pulse-dl', path: base, name: 'Pulse Downloads' }; lib.db.roots.push(root); }
+    if (!root) { root = { id: 'pulse-dl', path: base, name: 'Da Barre Downloads' }; lib.db.roots.push(root); }
     const rel = (sub ? sub + '/' : '') + name, path = base + '/' + rel;
     if (blob) await N().filesystem.writeBinaryFile(path, await blob.arrayBuffer());
     else {
       // Windows' built-in curl: follows redirects, no browser CORS limits
-      const r = await N().os.execCommand(`curl -L --fail -s -S -A "Pulse" -o "${path.replace(/\//g, '\\')}" "${url}"`);
+      const r = await N().os.execCommand(`curl -L --fail -s -S -A "Da Barre" -o "${path.replace(/\//g, '\\')}" "${url}"`);
       if (r.exitCode !== 0) throw new Error((r.stdErr || 'download failed').trim().slice(0, 120));
     }
     const id = hashStr('pulse-dl|' + rel);
@@ -119,7 +120,7 @@ export async function saveSound(s, minutes = 10) {
     const blob = await renderSound(s, minutes * 60, (p) => n?.task(key, `Recording “${s.name}” (${minutes} min)`, p, 100));
     const id = await saveFile(`${safe(s.name)}.wav`, 'Sounds', { blob });
     if (!id) throw new Error('not added');
-    const t = lib.db.tracks[id]; t.title = s.name; t.artist = 'Pulse Sounds'; t.album = 'Pulse Sounds'; t.albumGuess = false; t.genre = 'Ambient'; t.loop = true;
+    const t = lib.db.tracks[id]; t.title = s.name; t.artist = 'Da Barre Sounds'; t.album = 'Da Barre Sounds'; t.albumGuess = false; t.genre = 'Ambient'; t.loop = true;
     const k = await coverKey(soundCoverOf(s)); if (k) t.cover = k;
     lib.reindex(); lib.save(); lib.emit('nodes');
     n?.finish(key, `“${s.name}” is in your library`);

@@ -1,1 +1,3 @@
-- Lyrics glide smoothly between lines, and each line fills karaoke-style as it's sung
+- Pulse is now **Da Barre** — your library, playlists and settings come along, and your old shortcuts are pointed at the new app
+- Videos play in every format (iPhone HEVC/HDR, MKV, AVI, WMV…) with instant thumbnails from Windows, and huge folders stay smooth; the one-time 29 MB video engine downloads only when a video needs it
+- The mini player customizer is back to the live 1:1 preview, and the sidebar and Library page now keep their own sort and view

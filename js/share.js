@@ -1,5 +1,5 @@
 // Share playlists between devices: one .zip holding a manifest (playlists, folders, likes, lyrics, song info)
-// plus the song files. Import it on any Pulse (iPhone, iPad, another PC); songs you already have are matched, not
+// plus the song files. Import it on any Da Barre (iPhone, iPad, another PC); songs you already have are matched, not
 // duplicated. On Windows, "Send to phone" serves the file on your Wi-Fi behind a one-time link + QR code.
 import { app, lib, toast, modal, closeLayer, ico } from './core.js';
 import { esc, h, hashStr, norm } from './util.js';
@@ -35,7 +35,7 @@ class ZipWriter {
 }
 async function readZip(file) {
   const tailLen = Math.min(file.size, 70000), tail = new DataView(await file.slice(file.size - tailLen).arrayBuffer());
-  let p = tailLen - 22; while (p >= 0 && tail.getUint32(p, true) !== 0x06054b50) p--; if (p < 0) throw new Error('Not a Pulse share file');
+  let p = tailLen - 22; while (p >= 0 && tail.getUint32(p, true) !== 0x06054b50) p--; if (p < 0) throw new Error('Not a Da Barre share file');
   const count = tail.getUint16(p + 10, true), dsize = tail.getUint32(p + 12, true), doff = tail.getUint32(p + 16, true);
   const d = new DataView(await file.slice(doff, doff + dsize).arrayBuffer()); const out = new Map(); let q = 0; const dec = new TextDecoder();
   for (let i = 0; i < count; i++) {
@@ -84,7 +84,7 @@ async function fileSink(path) {
   const flush = async () => { if (!buf.length) return; const all = new Uint8Array(n); let o = 0; for (const b of buf) { all.set(b, o); o += b.length; } await app.P.writeChunk(path, all.buffer, !first); first = false; buf = []; n = 0; };
   return { write: async (u8) => { buf.push(u8.slice()); n += u8.length; if (n > 8e6) await flush(); }, close: flush };
 }
-const shareName = (pls) => `Pulse - ${pls.length === 1 ? safe(pls[0].name) : pls.length + ' playlists'}.zip`;
+const shareName = (pls) => `Da Barre - ${pls.length === 1 ? safe(pls[0].name) : pls.length + ' playlists'}.zip`;
 
 // ---------- import ----------
 function findExisting(m) {
@@ -93,7 +93,7 @@ function findExisting(m) {
 }
 export async function importShare(file, onProgress) {
   const z = await readZip(file);
-  const man = JSON.parse(await (await z.blob('manifest.json')).text()); if (!man?.pulse) throw new Error('Not a Pulse share file');
+  const man = JSON.parse(await (await z.blob('manifest.json')).text()); if (!man?.pulse) throw new Error('Not a Da Barre share file');
   const map = {}, toImport = [];
   for (const [key, m] of Object.entries(man.tracks)) {
     const have = findExisting(m); if (have) { map[key] = have; continue; }
@@ -103,9 +103,10 @@ export async function importShare(file, onProgress) {
   // copy the new song files in
   let i = 0;
   if (app.isDesktop && toImport.length) {
-    const base = (await N().os.getPath('music')).replace(/\\/g, '/') + '/Pulse Imports';
+    let root = lib.db.roots.find((r) => r.id === 'pulse-in');
+    const base = root?.path || (await N().os.getPath('music')).replace(/\\/g, '/') + '/Da Barre Imports';
     try { await N().filesystem.createDirectory(base); } catch {}
-    let root = lib.db.roots.find((r) => r.id === 'pulse-in'); if (!root) { root = { id: 'pulse-in', path: base, name: 'Pulse Imports' }; lib.db.roots.push(root); }
+    if (!root) { root = { id: 'pulse-in', path: base, name: 'Da Barre Imports' }; lib.db.roots.push(root); }
     for (const [key, m] of toImport) {
       onProgress?.(i++, toImport.length, m.title);
       const rel = `${safe(m.artist)} - ${safe(m.title)}.${m.file.split('.').pop()}`;
@@ -187,7 +188,7 @@ export function shareDialog(preselect = []) {
   const rows = []; const walk = (ids, d) => { for (const id of ids) { const n = lib.node(id); if (!n) continue; rows.push(`<label class="sh-row" style="padding-left:${10 + d * 18}px"><input type="checkbox" data-n="${n.id}" ${sel.has(n.id) ? 'checked' : ''}><span class="sh-ic">${ico(n.type === 'folder' ? 'folder' : 'playlist')}</span><b>${esc(n.name)}</b><small>${n.type === 'folder' ? 'folder' : n.tracks.length + ' songs'}</small></label>`); if (n.type === 'folder') walk(n.children, d + 1); } };
   walk(lib.db.rootNodes, 0);
   const m = modal(`<h2>Share playlists <button class="ib sm" data-close>${ico('x')}</button></h2>
-    <p class="set-note" style="margin-top:0">Makes one file with the playlists, their folders and your choice of extras. Import it in Pulse on your iPhone, iPad or another PC — songs it already has are matched instead of copied.</p>
+    <p class="set-note" style="margin-top:0">Makes one file with the playlists, their folders and your choice of extras. Import it in Da Barre on your iPhone, iPad or another PC — songs it already has are matched instead of copied.</p>
     <div class="sh-list">${rows.join('') || '<div class="tree-empty">Make a playlist first.</div>'}</div>
     <div class="sh-opts">
       <label><input type="checkbox" data-o="audio" checked> Include the song files</label>
@@ -209,16 +210,16 @@ export function shareDialog(preselect = []) {
       if (app.isDesktop) {
         let path;
         if (wifi) { try { await N().filesystem.createDirectory(app.P.dataDir + '/share'); } catch {} path = app.P.dataDir + '/share/' + name; }
-        else { path = await N().os.showSaveDialog('Save Pulse share', { defaultPath: name, filters: [{ name: 'Pulse share', extensions: ['zip'] }] }); if (!path) return; path = path.replace(/\\/g, '/'); if (!/\.zip$/i.test(path)) path += '.zip'; }
+        else { path = await N().os.showSaveDialog('Save Da Barre share', { defaultPath: name, filters: [{ name: 'Da Barre share', extensions: ['zip'] }] }); if (!path) return; path = path.replace(/\\/g, '/'); if (!/\.zip$/i.test(path)) path += '.zip'; }
         const r = await buildShare(ids, opts(), await fileSink(path), prog);
-        if (!wifi) { st.textContent = `Saved ${r.playlists} playlist${r.playlists === 1 ? '' : 's'} (${r.songs} songs). Send the file any way you like, then open it from Pulse on your phone: Settings → Import.`; return; }
+        if (!wifi) { st.textContent = `Saved ${r.playlists} playlist${r.playlists === 1 ? '' : 's'} (${r.songs} songs). Send the file any way you like, then open it from Da Barre on your phone: Settings → Import.`; return; }
         st.innerHTML = '<span class="spin"></span> Starting the share on your Wi-Fi…';
         await serveOnWifi(path, name, async (ev) => {
           if (ev.type === 'ready') {
             const { default: qrcode } = await import('./vendor/qrcode.js'); const q = qrcode(0, 'M'); q.addData(ev.url); q.make();
-            st.innerHTML = `<div class="sh-qr">${q.createSvgTag({ cellSize: 5, margin: 2, scalable: true })}<div><b>Scan with your phone’s camera</b><p>Your phone must be on the same Wi-Fi. It downloads the file — then in Pulse on the phone: Settings → <b>Import a Pulse file</b>.</p><code>${esc(ev.url)}</code><small>The link works for 20 minutes. If Windows asks about PowerShell and private networks, allow it.</small></div></div>`;
+            st.innerHTML = `<div class="sh-qr">${q.createSvgTag({ cellSize: 5, margin: 2, scalable: true })}<div><b>Scan with your phone’s camera</b><p>Your phone must be on the same Wi-Fi. It downloads the file — then in Da Barre on the phone: Settings → <b>Import a Da Barre file</b>.</p><code>${esc(ev.url)}</code><small>The link works for 20 minutes. If Windows asks about PowerShell and private networks, allow it.</small></div></div>`;
           } else if (ev.type === 'sending') st.querySelector('b') && (st.querySelector('b').textContent = 'Sending to your phone…');
-          else if (ev.type === 'sent') { st.querySelector('b') && (st.querySelector('b').textContent = 'Sent ✓ — now import it in Pulse on your phone'); toast('Sent to your phone'); }
+          else if (ev.type === 'sent') { st.querySelector('b') && (st.querySelector('b').textContent = 'Sent ✓ — now import it in Da Barre on your phone'); toast('Sent to your phone'); }
           else if (ev.type === 'error') st.textContent = 'Couldn’t start the Wi-Fi share: ' + ev.msg;
         });
       } else {

@@ -1,13 +1,13 @@
-# Pulse
+# Da Barre
 
 A lightweight, animated music player for your own song files.
 
-- **Windows**: a single ~3 MB `Pulse.exe` (Neutralinojs + the built-in Edge WebView2). Reads your music folders directly, streams with instant seeking, caches covers to disk, watches folders for changes.
+- **Windows**: a single ~3 MB `DaBarre.exe` (Neutralinojs + the built-in Edge WebView2). Reads your music folders directly, streams with instant seeking, caches covers to disk, watches folders for changes.
 - **iPhone / iPad**: the same app as an installable web app (PWA). Songs you import are stored inside the app so they play offline.
 
 Both share one codebase: the web app lives at the repo root (served by GitHub Pages), and `desktop/` wraps it into the exe.
 
-**Download for Windows:** grab the latest from [Releases](https://github.com/Frenchbear1/Pulse/releases/latest) — [`Pulse-Setup.exe`](https://github.com/Frenchbear1/Pulse/releases/latest/download/Pulse-Setup.exe) installs it with Start Menu/Desktop shortcuts and an uninstaller, or [`Pulse.exe`](https://github.com/Frenchbear1/Pulse/releases/latest/download/Pulse.exe) is the portable single file. Your current version is shown in Settings → Data → Version.
+**Download for Windows:** grab the latest from [Releases](https://github.com/Frenchbear1/Pulse/releases/latest) — [`DaBarre-Setup.exe`](https://github.com/Frenchbear1/Pulse/releases/latest/download/DaBarre-Setup.exe) installs it with Start Menu/Desktop shortcuts and an uninstaller, or [`Da Barre.exe`](https://github.com/Frenchbear1/Pulse/releases/latest/download/Pulse.exe) is the portable single file. Your current version is shown in Settings → Data → Version.
 **iPhone / iPad:** open https://frenchbear1.github.io/Pulse/ in Safari → Share → Add to Home Screen.
 
 ## Features
@@ -23,7 +23,7 @@ Both share one codebase: the web app lives at the repo root (served by GitHub Pa
 - Glass design: floating frosted panels over a living background (aurora, blurred album art, your own wallpaper, or solid)
 - Theme Studio: 8 presets plus mode (dark/midnight/black/light/auto), accent from album art or any color, a gradient partner color, glass blur and tint, corner roundness, font style, glow, window transparency
 - Lock-screen / media-key controls (Media Session), tray icon, keyboard shortcuts
-- **Import from Spotify**: guided Exportify walkthrough; Pulse spots the export in your Downloads folder, matches every track against your local files (handles remasters, feat. credits, typos, ISRC), lets you review uncertain matches, rebuilds the playlists, and auto-fills missing songs when they appear in your music folder
+- **Import from Spotify**: guided Exportify walkthrough; Da Barre spots the export in your Downloads folder, matches every track against your local files (handles remasters, feat. credits, typos, ISRC), lets you review uncertain matches, rebuilds the playlists, and auto-fills missing songs when they appear in your music folder
 - Backup/restore of playlists, likes and play counts; M3U import/export
 - **Videos**: your own video files with subtitles, resume, Continue watching, Up next, picture-in-picture
 - **Practice mode**: A–B loop, slow down with pitch lock, speed trainer, pause between repeats, bookmarks
@@ -34,10 +34,10 @@ Both share one codebase: the web app lives at the repo root (served by GitHub Pa
 ```
 npm i -g @neutralinojs/neu
 cd desktop && neu update && cd ..
-./build.sh        # -> desktop/dist/Pulse.exe and Pulse-Setup.exe (installer needs NSIS)
+./build.sh        # -> desktop/dist/DaBarre.exe and DaBarre-Setup.exe (installer needs NSIS)
 ```
 ### Publishing a release
-Bump `VERSION`, update `RELEASE_NOTES.md`, commit, then push a matching tag (`git tag v1.2.0 && git push origin v1.2.0`). GitHub Actions builds `Pulse.exe` + `Pulse-Setup.exe` and publishes the Release automatically.
+Bump `VERSION`, update `RELEASE_NOTES.md`, commit, then push a matching tag (`git tag v1.2.0 && git push origin v1.2.0`). GitHub Actions builds `DaBarre.exe` + `DaBarre-Setup.exe` and publishes the Release automatically.
 
 ## Web app hosting
 GitHub Pages serves the repo root (Settings → Pages → Deploy from a branch → `main` / `(root)`).

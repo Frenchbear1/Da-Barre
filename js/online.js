@@ -1,4 +1,4 @@
-// Pulse online: free, no-account sources, everything cached locally and switchable in Settings → Online.
+// Da Barre online: free, no-account sources, everything cached locally and switchable in Settings → Online.
 //   Lyrics ........ LRCLIB (lrclib.net) — free, open, synced (time-stamped) lyrics
 //   Song info ..... iTunes Search API (genre, release date, album) + Wikipedia (artist photo & bio)
 //   Cover art ..... iTunes artwork, then MusicBrainz + Cover Art Archive
@@ -6,7 +6,7 @@
 import { app, lib } from './core.js';
 import { hashStr, norm, debounce } from './util.js';
 
-const UA = 'Pulse/1.5 (+https://github.com/Frenchbear1/Pulse)';
+const UA = 'Da Barre/1.5 (+https://github.com/Frenchbear1/Pulse)';
 const N = () => window.Neutralino;
 export const onlineOn = (k) => app.S.online?.[k] !== false;
 
@@ -52,7 +52,7 @@ export async function fetchLyrics(t) {
     }
   } catch { return null; } // offline / blocked — try again next time
   let text = r?.syncedLyrics || r?.plainLyrics || null;
-  // second source for the words: lyrics.ovh (free, plain text) — Pulse can sync plain words to the song itself
+  // second source for the words: lyrics.ovh (free, plain text) — Da Barre can sync plain words to the song itself
   if (!text && artist) { try { const o = await getJSON(`https://api.lyrics.ovh/v1/${enc(artist)}/${enc(title)}`, { timeout: 7000 }); const w = (o?.lyrics || '').replace(/^Paroles de la chanson.*\n/i, '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim(); if (w.length > 40) text = w; } catch {} }
   if (t.virtual) return text; // streamed songs: show it, don't store it in your library
   (lib.db.noLyrics ||= {});

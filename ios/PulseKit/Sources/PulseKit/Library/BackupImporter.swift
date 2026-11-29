@@ -16,7 +16,7 @@ public enum BackupImporter {
 
     public enum ImportError: LocalizedError {
         case notABackup
-        public var errorDescription: String? { "That file is not a Pulse backup." }
+        public var errorDescription: String? { "That file is not a Da Barre backup." }
     }
 
     // Shapes of the web backup (only what we use; everything optional to be forgiving).
@@ -69,7 +69,7 @@ public enum BackupImporter {
 
         // 2) Rebuild the tree under a top-level folder so nothing already here is disturbed.
         let nodes = backup.nodes ?? [:]
-        let container = db.createFolder(named: "Imported from Pulse backup")
+        let container = db.createFolder(named: "Imported from Da Barre backup")
         func build(_ webID: String, into folderID: String) {
             guard let n = nodes[webID] else { return }
             if n.type == "folder" {

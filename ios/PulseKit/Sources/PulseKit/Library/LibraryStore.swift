@@ -215,7 +215,7 @@ public final class LibraryStore {
             guard let data = root.bookmark else { return nil }
             var stale = false
             guard let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) else {
-                lastError = "Pulse lost access to “\(root.name)”. Add the folder again in Settings > Library."
+                lastError = "Da Barre lost access to “\(root.name)”. Add the folder again in Settings > Library."
                 return nil
             }
             // Access stays open for the app's lifetime; playback reads files at any moment.
@@ -236,7 +236,7 @@ public final class LibraryStore {
         return base.appendingPathComponent(song.relativePath)
     }
 
-    // MARK: - Importing single files ("Open in Pulse", share sheet, file picker)
+    // MARK: - Importing single files ("Open in Da Barre", share sheet, file picker)
 
     /// Copies files into Documents/Imported and scans them. Returns how many were added.
     @discardableResult

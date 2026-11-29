@@ -1,4 +1,4 @@
-// Pulse cover worker: decodes, resizes and colour-samples album art off the main thread,
+// Da Barre cover worker: decodes, resizes and colour-samples album art off the main thread,
 // so importing thousands of songs never makes the app stutter.
 function pickColor(d) {
   let best = null, bestScore = -1, ar = 0, ag = 0, ab = 0;

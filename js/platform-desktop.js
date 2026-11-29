@@ -17,7 +17,7 @@ const idbAllKeys = () => idbOp('readonly', (s) => s.getAllKeys());
 let _vdb;
 const vdb = () => (_vdb ||= new Promise((res, rej) => { const r = indexedDB.open('pulse-videos', 1); r.onupgradeneeded = () => r.result.createObjectStore('v'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
 const vOp = async (mode, fn) => { const d = await vdb(); return new Promise((res, rej) => { const t = d.transaction('v', mode); const q = fn(t.objectStore('v')); t.oncomplete = () => res(q?.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }); };
-const VIDEO_RE = /\.(mp4|m4v|mov|webm|mkv)$/i, SUB_RE = /\.(vtt|srt)$/i;
+const VIDEO_RE = /\.(mp4|m4v|mov|qt|webm|mkv|avi|wmv|asf|flv|f4v|mpg|mpeg|m2ts|mts|m2t|3gp|3g2|ogv|vob|divx|dv|mxf)$/i, SUB_RE = /\.(vtt|srt)$/i;
 
 export function createDesktopPlatform() {
   let dataDir = '', coverDir = '';
@@ -99,16 +99,50 @@ public static class PulseWin {
     }
   }
 
+  // The app was renamed (Pulse -> Da Barre). If its data ended up under a new folder, bring the old library over.
+  async function adoptOldData() {
+    const fs = N().filesystem;
+    try { await fs.getStats(dataDir + '/library.json'); return; } catch {}
+    const base = String(window.NL_DATAPATH || '').replace(/\\/g, '/').replace(/\/+$/, ''), parent = base.replace(/\/[^/]+$/, '');
+    for (const old of [parent + '/Pulse/PulseData', parent + '/app.pulse.player/PulseData', parent + '/Pulse-win_x64/PulseData']) {
+      if (!parent || old === dataDir) continue;
+      try { await fs.getStats(old + '/library.json'); } catch { continue; }
+      for (const e of await fs.readDirectory(old)) { if (e.entry === 'ipc') continue; try { await fs.copy(old + '/' + e.entry, dataDir + '/' + e.entry, { recursive: true, overwrite: false }); } catch (err) { console.warn('adopt', e.entry, err); } }
+      console.log('[da barre] brought the library over from', old);
+      return;
+    }
+  }
+  // Settings live in the web view's storage, which Windows ties to the program's file name; keep a copy next to the
+  // library so a rename (or a fresh web view) never resets them.
+  const LOCAL_KEYS = ['pulse.settings', 'pulse.open'];
+  async function restoreLocal() {
+    try {
+      if (localStorage.getItem('pulse.settings')) return;
+      const d = JSON.parse(await N().filesystem.readFile(dataDir + '/localstore.json'));
+      for (const k of LOCAL_KEYS) if (d[k] != null) localStorage.setItem(k, d[k]);
+      p.restoredSettings = true;
+    } catch {}
+  }
+  let mirrorT = 0;
+  function mirrorLocal() {
+    clearTimeout(mirrorT);
+    mirrorT = setTimeout(() => { const d = {}; for (const k of LOCAL_KEYS) { const v = localStorage.getItem(k); if (v != null) d[k] = v; } N().filesystem.writeFile(dataDir + '/localstore.json', JSON.stringify(d)).catch(() => {}); }, 1500);
+  }
+
   const p = {
     kind: 'desktop',
+    mirrorLocal,
     canWindow: true,
     get dataDir() { return dataDir; },
+    get coverDir() { return coverDir; },
     async init() {
       N().init();
       await new Promise((res) => { if (window.NL_TOKEN) res(); else N().events.on('ready', res); setTimeout(res, 1500); });
       dataDir = (window.NL_DATAPATH || window.NL_PATH) + '/PulseData';
       coverDir = dataDir + '/covers';
       for (const d of [dataDir, coverDir]) { try { await N().filesystem.createDirectory(d); } catch {} }
+      await adoptOldData();
+      await restoreLocal();
       try { await N().server.mount('/covers', coverDir); } catch (e) { console.warn('mount covers failed', e); }
       try { for (const k of (await idbAllKeys()) || []) if (!String(k).endsWith('_s')) p.idbKeys.add(k); } catch {}
       N().events.on('windowClose', () => p.emit('close'));

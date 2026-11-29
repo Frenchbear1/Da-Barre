@@ -28,7 +28,7 @@ struct PulseShortcuts: AppShortcutsProvider {
     static var shortcutTileColor: ShortcutTileColor = .purple
 }
 
-/// Call after the library changes so Siri's parameter vocabulary ("Play <Workout> in Pulse") is fresh.
+/// Call after the library changes so Siri's parameter vocabulary ("Play <Workout> in Da Barre") is fresh.
 enum ShortcutsVocabulary {
     static func refresh() { PulseShortcuts.updateAppShortcutParameters() }
 }

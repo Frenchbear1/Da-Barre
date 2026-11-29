@@ -32,7 +32,7 @@ struct SoundSheet: View {
                     Toggle("Fade on pause / play", isOn: $player.settings.fadeOnPause)
                 }
                 Section("Volume") {
-                    LabeledSlider(title: "Pulse volume", value: Binding(get: { player.settings.volume }, set: { player.setVolume($0) }),
+                    LabeledSlider(title: "Da Barre volume", value: Binding(get: { player.settings.volume }, set: { player.setVolume($0) }),
                                   range: 0...1, format: { "\(Int($0 * 100))%" })
                     LabeledContent("Output", value: player.outputName)
                 }
