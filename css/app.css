@@ -1228,3 +1228,27 @@ body.side-narrow.side-drawer { --side-w: 250px; }
 .sp-crate > div:nth-child(2) { flex: 1; min-width: 0; } .sp-crate small { display: block; opacity: .75; margin-top: 2px; }
 .sp-crate-i { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: rgba(255,255,255,.08); flex: none; }
 .sp-crate-i svg { width: 20px; height: 20px; }
+
+/* reset + recovery (works before the app has fully started, so it doesn't rely on app components) */
+.dbr-reset { position: fixed; inset: 0; z-index: 100000; display: grid; place-items: center; padding: 20px; background: rgba(0,0,0,.55); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); font-family: var(--font, -apple-system, system-ui, sans-serif); color: #fff; }
+.dbr-card { width: min(440px, 100%); background: rgba(28,28,34,.96); border-radius: 22px; padding: 22px 22px 18px; box-shadow: 0 30px 80px rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,255,255,.08); }
+.dbr-card h2 { margin: 0 0 10px; font-size: 20px; }
+.dbr-card p { margin: 0 0 10px; font-size: 14px; line-height: 1.45; color: rgba(255,255,255,.75); }
+.dbr-card .dbr-ok { color: rgba(160,230,180,.9); font-size: 13px; }
+.dbr-type { display: grid; gap: 6px; margin: 14px 0 4px; font-size: 13px; color: rgba(255,255,255,.7); }
+.dbr-type input { font: 600 16px var(--font, system-ui); letter-spacing: .08em; padding: 11px 12px; border-radius: 12px; border: 0; outline: 0; background: rgba(255,255,255,.08); color: #fff; box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
+.dbr-type input:focus { box-shadow: inset 0 0 0 1.5px rgba(255,90,90,.8); }
+.dbr-row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+.dbr-col { display: grid; gap: 8px; margin-top: 16px; }
+.dbr-card button { font: 600 14px var(--font, system-ui); padding: 11px 16px; border-radius: 13px; border: 0; cursor: pointer; background: rgba(255,255,255,.1); color: #fff; }
+.dbr-card button.dbr-safe { background: #fff; color: #000; }
+.dbr-card button.dbr-go { background: #e5484d; color: #fff; }
+.dbr-card button:disabled { opacity: .4; cursor: default; }
+.set-danger .opt .l b { color: #ff6b6b; }
+/* iPhone/iPad web: on-device AI is off (Safari doesn't give pages enough memory) */
+body.lowmem [data-ai], body.lowmem .lyr-sync, body.lowmem .lyr-fix { display: none !important; }
+.pill.danger { background: rgba(229,72,77,.14); color: #ff6b6b; box-shadow: inset 0 0 0 1px rgba(229,72,77,.3); }
+.pill.danger:hover { background: #e5484d; color: #fff; }
+#viz[data-mode="glow"], #viz[data-mode="aurora"] { opacity: .85; }
+#viz[data-mode="embers"] { opacity: .9; }
+#viz[data-mode="horizon"], #viz[data-mode="mirror"] { opacity: .6; }

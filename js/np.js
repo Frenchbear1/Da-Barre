@@ -40,11 +40,12 @@ async function lyricWork(t) {
   try {
     const L = await getLyrics(t);
     if (L?.synced) {
-      const how = lyricCheck(t);
+      const how = app.lowMem || app.safe ? null : lyricCheck(t);
       if (how) await fixTiming(t, L, how, (msg, pct) => lyrStatus(t.id, msg, pct));
       autoLyr.set(t.id, { state: 'done' }); document.dispatchEvent(new CustomEvent('pulse-lyr', { detail: { id: t.id, done: true } }));
       return;
     }
+    if (app.lowMem || app.safe) { autoLyr.set(t.id, { state: 'fail' }); return; } // no on-device AI here: online lyrics only
     if (!t.duration || t.duration > 15 * 60) { autoLyr.set(t.id, { state: 'fail' }); return; } // skip very long tracks
     const T = await import('./transcribe.js');
     const cb = (msg, pct) => lyrStatus(t.id, msg, pct);
@@ -392,7 +393,7 @@ function wireNP() {
   $$('[data-np]').forEach((b) => b.addEventListener('click', (e) => {
     const k = b.dataset.np;
     if (k === 'lyrics' || k === 'queue') npRight(k);
-    else if (k === 'viz') { const order = ['bars', 'wave', 'orb', 'off']; app.S.viz = order[(order.indexOf(app.S.viz) + 1) % order.length]; app.saveS(); toast('Visualizer: ' + { bars: 'Bars', wave: 'Wave', orb: 'Pulse orb', off: 'Off' }[app.S.viz]); if (!player.engineOn && app.S.viz !== 'off') toast('Turn on the audio engine in Settings for the visualizer'); }
+    else if (k === 'viz') vizMenu(b);
     else if (k === 'sound') soundPanel();
     else if (k === 'sleep') sleepMenu({ el: b, up: true });
   }));
@@ -415,40 +416,123 @@ function wireNP() {
 }
 
 // ---------------- Visualizer ----------------
+export const VIZ = [['bars', 'Bars'], ['mirror', 'Mirror'], ['horizon', 'Horizon'], ['glow', 'Glow'], ['embers', 'Embers'], ['aurora', 'Aurora'], ['off', 'Off']];
+const vizName = (k) => (VIZ.find((v) => v[0] === k) || VIZ[0])[1];
+function vizMenu(b) {
+  menu([{ header: 'Visualizer' }, ...VIZ.map(([k, l]) => ({ label: l, checked: (app.S.viz || 'bars') === k, action: () => { app.S.viz = k; app.saveS(); if (!player.engineOn && k !== 'off') toast('Turn on the audio engine in Settings for the visualizer'); } }))], { el: b, up: true });
+}
 let vizRaf = 0;
 function startViz() {
   const c = $('#viz'); const x = c.getContext('2d'); const an = player.analyser(); if (!an) return;
-  const buf = new Uint8Array(an.frequencyBinCount); const wave = new Uint8Array(an.fftSize);
-  let smooth = new Float32Array(64), acc = '', fr = 0, idle = false;
+  if (app.S.viz === 'wave') app.S.viz = 'bars'; if (app.S.viz === 'orb') app.S.viz = 'glow'; // retired / renamed styles
+  const buf = new Uint8Array(an.frequencyBinCount);
+  const smooth = new Float32Array(128); let acc = '', fr = 0, idle = false, t = 0, spawn = 0;
+  // loudness of lows / mids / highs, each scaled to the song's own recent peak so quiet and loud songs both move,
+  // with a fast attack and slower release, plus a short "kick" flash when the bass jumps
+  const E = { bass: 0, mid: 0, high: 0, kick: 0, pk: [0.3, 0.3, 0.3] };
+  const bands = () => {
+    const avg = (a, b2) => { let s2 = 0; for (let k = a; k < b2; k++) s2 += buf[k]; return s2 / (b2 - a) / 255; };
+    const raw = [avg(1, 7), avg(7, 60), avg(60, 300)];
+    const n = raw.map((v, i) => { E.pk[i] = Math.max(E.pk[i] * 0.996, v, 0.08); return Math.min(1, v / E.pk[i]); });
+    const bass = Math.pow(n[0], 1.7);
+    if (bass - E.bass > 0.16 && bass > 0.5) E.kick = 1;
+    E.kick *= 0.86;
+    const env = (o, v) => o + (v - o) * (v > o ? 0.55 : 0.1);
+    E.bass = env(E.bass, bass); E.mid = env(E.mid, n[1]); E.high = env(E.high, n[2]);
+  };
+  const spectrum = (n) => { // n log-spaced bands, smoothed
+    for (let i = 0; i < n; i++) {
+      const lo = Math.floor(Math.pow(i / n, 2) * buf.length * 0.7), hi = Math.max(lo + 1, Math.floor(Math.pow((i + 1) / n, 2) * buf.length * 0.7));
+      let s2 = 0; for (let k = lo; k < hi; k++) s2 += buf[k]; smooth[i] = smooth[i] * 0.6 + (s2 / (hi - lo) / 255) * 0.4;
+    }
+  };
+  const embers = [];
   const loop = () => {
     vizRaf = requestAnimationFrame(loop);
     if (document.hidden) return;
-    const mode = app.S.viz;
-    if (mode === 'off' || !player.playing && mode !== 'orb') { if (!idle) { x.clearRect(0, 0, c.width, c.height); idle = true; } return; } // nothing to draw: stay cheap
+    const mode = app.S.viz || 'bars';
+    if (c.dataset.mode !== mode) c.dataset.mode = mode;
+    if (mode === 'off' || !player.playing && mode !== 'glow') { if (!idle) { x.clearRect(0, 0, c.width, c.height); idle = true; embers.length = 0; } return; } // nothing to draw: stay cheap
     idle = false;
     const dpr = Math.min(devicePixelRatio, 2); const W = c.clientWidth * dpr, H = c.clientHeight * dpr;
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     x.clearRect(0, 0, W, H);
     if (!acc || ++fr % 60 === 0) acc = getComputedStyle(document.documentElement).getPropertyValue('--acc-rgb').trim() || '255,255,255'; // the accent follows the cover; re-read about once a second
+    if (player.playing) { an.getByteFrequencyData(buf); bands(); } else { E.bass *= 0.94; E.mid *= 0.94; E.high *= 0.94; E.kick *= 0.86; }
+    t += 0.006 + E.bass * 0.018;
     if (mode === 'bars') {
-      an.getByteFrequencyData(buf); const n = 64; const bw = W / n;
+      const n = 64; spectrum(n); const bw = W / n;
       for (let i = 0; i < n; i++) {
-        const lo = Math.floor(Math.pow(i / n, 2) * buf.length * 0.7), hi = Math.max(lo + 1, Math.floor(Math.pow((i + 1) / n, 2) * buf.length * 0.7));
-        let s = 0; for (let k = lo; k < hi; k++) s += buf[k]; const v = s / (hi - lo) / 255;
-        smooth[i] = smooth[i] * 0.6 + v * 0.4; const bh = Math.pow(smooth[i], 1.4) * H;
+        const bh = Math.pow(smooth[i], 1.4) * H;
         const g = x.createLinearGradient(0, H - bh, 0, H); g.addColorStop(0, `rgba(${acc},.9)`); g.addColorStop(1, `rgba(${acc},0)`);
         x.fillStyle = g; const r = Math.min(bw * 0.35, 6); const bx = i * bw + bw * 0.18, bwid = bw * 0.64;
         x.beginPath(); x.roundRect ? x.roundRect(bx, H - bh, bwid, bh, [r, r, 0, 0]) : x.rect(bx, H - bh, bwid, bh); x.fill();
       }
-    } else if (mode === 'wave') {
-      an.getByteTimeDomainData(wave); x.lineWidth = 3 * dpr; x.strokeStyle = `rgba(${acc},.85)`; x.shadowColor = `rgba(${acc},.8)`; x.shadowBlur = 20 * dpr; x.beginPath();
-      for (let i = 0; i < wave.length; i += 4) { const px = (i / wave.length) * W, py = H * 0.55 + ((wave[i] - 128) / 128) * H * 0.4; i ? x.lineTo(px, py) : x.moveTo(px, py); }
-      x.stroke(); x.shadowBlur = 0;
-    } else if (mode === 'orb') {
-      an.getByteFrequencyData(buf); let bass = 0; for (let k = 0; k < 12; k++) bass += buf[k]; bass /= 12 * 255;
-      const cx = W / 2, cy = H * 0.9, R = Math.min(W, H * 2) * (0.25 + bass * 0.25);
-      const g = x.createRadialGradient(cx, cy, 0, cx, cy, R); g.addColorStop(0, `rgba(${acc},${0.35 + bass * 0.4})`); g.addColorStop(1, `rgba(${acc},0)`);
-      x.fillStyle = g; x.fillRect(0, 0, W, H);
+    } else if (mode === 'mirror') {
+      // lows in the middle, highs fanning out to both edges
+      const n = 40; spectrum(n); const bw = W / (n * 2), cx = W / 2;
+      const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, `rgba(${acc},.95)`); g.addColorStop(1, `rgba(${acc},.05)`); x.fillStyle = g;
+      for (let i = 0; i < n; i++) {
+        const bh = Math.max(2 * dpr, Math.pow(smooth[i], 1.3) * H * 0.95), w2 = bw * 0.55, r = Math.min(w2 / 2, 5);
+        for (const side of [-1, 1]) {
+          const bx = cx + side * (i * bw + bw * 0.22) - (side < 0 ? w2 : 0);
+          x.beginPath(); x.roundRect ? x.roundRect(bx, H - bh, w2, bh, [r, r, 0, 0]) : x.rect(bx, H - bh, w2, bh); x.fill();
+        }
+      }
+    } else if (mode === 'horizon') {
+      // the spectrum as a soft hill with a bright ridge line
+      const n = 72; spectrum(n);
+      const pts = []; for (let i = 0; i < n; i++) pts.push([(i / (n - 1)) * W, H - Math.pow(smooth[i], 1.25) * H * 0.92 - 2 * dpr]);
+      const path = () => { x.beginPath(); x.moveTo(0, pts[0][1]); for (let i = 1; i < n; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; x.quadraticCurveTo(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2); } x.lineTo(W, pts[n - 1][1]); };
+      path(); x.lineTo(W, H); x.lineTo(0, H); x.closePath();
+      const g = x.createLinearGradient(0, H * 0.1, 0, H); g.addColorStop(0, `rgba(${acc},.55)`); g.addColorStop(1, `rgba(${acc},0)`); x.fillStyle = g; x.fill();
+      path(); x.lineJoin = 'round'; x.strokeStyle = `rgba(${acc},.35)`; x.lineWidth = 7 * dpr; x.stroke(); x.strokeStyle = `rgba(255,255,255,.85)`; x.lineWidth = 1.6 * dpr; x.stroke();
+    } else if (mode === 'glow') {
+      // a light that breathes with the bass and flashes on the beat
+      const cx = W / 2, cy = H * 1.05, lv = E.bass, k = E.kick;
+      const R = Math.max(W * 0.55, H * 1.5) * (0.62 + lv * 0.42 + k * 0.12);
+      const halo = x.createRadialGradient(cx, cy, 0, cx, cy, R * 1.25);
+      halo.addColorStop(0, `rgba(${acc},${0.28 + lv * 0.32 + k * 0.12})`); halo.addColorStop(0.55, `rgba(${acc},${0.1 + lv * 0.14})`); halo.addColorStop(1, `rgba(${acc},0)`);
+      x.fillStyle = halo; x.fillRect(0, 0, W, H);
+      const core = x.createRadialGradient(cx, cy, 0, cx, cy, R * 0.6);
+      core.addColorStop(0, `rgba(255,255,255,${0.08 + lv * 0.2 + k * 0.22})`); core.addColorStop(0.4, `rgba(${acc},${0.25 + lv * 0.3 + k * 0.15})`); core.addColorStop(1, `rgba(${acc},0)`);
+      x.fillStyle = core; x.fillRect(0, 0, W, H);
+      // two soft side lobes drifting with the mids keep it alive between beats
+      for (const s2 of [-1, 1]) {
+        const lx = cx + s2 * W * (0.26 + 0.06 * Math.sin(t * 2 + s2)), lr = R * (0.38 + E.mid * 0.25);
+        const lg = x.createRadialGradient(lx, cy, 0, lx, cy, lr); lg.addColorStop(0, `rgba(${acc},${0.1 + E.mid * 0.2})`); lg.addColorStop(1, `rgba(${acc},0)`);
+        x.fillStyle = lg; x.fillRect(0, 0, W, H);
+      }
+    } else if (mode === 'embers') {
+      // sparks rising from the bottom: more and faster with the bass, bigger with the highs
+      spawn += 0.25 + E.bass * 1.6 + E.kick * 4;
+      while (spawn >= 1 && embers.length < 90) { spawn--; embers.push({ x: Math.random() * W, y: H + 4 * dpr, vy: -(0.5 + Math.random() * 1.1 + E.mid * 1.6) * dpr, ph: Math.random() * 6.28, r: (1.2 + Math.random() * 2.2) * dpr, life: 1 }); }
+      spawn = Math.min(spawn, 3);
+      x.globalCompositeOperation = 'lighter';
+      for (let i = embers.length - 1; i >= 0; i--) {
+        const p = embers[i]; p.y += p.vy * (1 + E.bass * 1.5); p.x += Math.sin(t * 6 + p.ph) * 0.4 * dpr; p.life -= 0.006 + (1 - p.y / H) * 0.004;
+        if (p.life <= 0 || p.y < -10) { embers.splice(i, 1); continue; }
+        const rr = p.r * (1 + E.high * 0.8), a = Math.min(1, p.life * 1.2) * (0.5 + E.bass * 0.5);
+        const g = x.createRadialGradient(p.x, p.y, 0, p.x, p.y, rr * 3); g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(0.3, `rgba(${acc},${a * 0.8})`); g.addColorStop(1, `rgba(${acc},0)`);
+        x.fillStyle = g; x.fillRect(p.x - rr * 3, p.y - rr * 3, rr * 6, rr * 6);
+      }
+      x.globalCompositeOperation = 'source-over';
+    } else if (mode === 'aurora') {
+      // three slow ribbons of light; their swell follows the music
+      const steps = 48;
+      for (let j = 0; j < 3; j++) {
+        const base = H * (0.5 + j * 0.13), amp = H * (0.1 + E.mid * 0.2 + E.bass * 0.08), f = 2.2 + j * 0.9, sp = 0.9 + j * 0.35;
+        x.beginPath(); x.moveTo(0, H);
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps, px = u * W;
+          const py = base - Math.sin(u * f * Math.PI + t * sp * 3 + j * 1.7) * amp - Math.sin(u * 7.3 - t * 4.1 + j) * H * 0.035 * (1 + E.high * 2);
+          x.lineTo(px, py);
+        }
+        x.lineTo(W, H); x.closePath();
+        const g = x.createLinearGradient(0, base - amp * 1.4, 0, H);
+        g.addColorStop(0, `rgba(${acc},${0.32 + E.bass * 0.3 - j * 0.06})`); g.addColorStop(0.5, `rgba(${acc},${0.1 + E.bass * 0.1})`); g.addColorStop(1, `rgba(${acc},0)`);
+        x.fillStyle = g; x.fill();
+      }
     }
   };
   cancelAnimationFrame(vizRaf); loop();

@@ -35,6 +35,7 @@ export function createWebPlatform() {
   const p = {
     kind: 'web',
     canWindow: false,
+    async closeDB() { try { const d = await dbp; d?.close(); } catch {} dbp = null; },
     async init() {
       try { if (navigator.storage?.persist) await navigator.storage.persist(); } catch {}
     },

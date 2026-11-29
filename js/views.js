@@ -942,9 +942,13 @@ R.settings = () => {
   }
   el.appendChild(h(`<div><h3>Data</h3><div class="set-group">${opt('Backup library', 'Playlists, folders, likes and play counts as a JSON file', `<button class="pill" data-backup>${ico('export')}Export</button><button class="pill" data-restore>${ico('import')}Import</button>`)}${opt('Reset settings', 'Library is kept', `<button class="pill" data-resetS>Reset</button>`)}${opt('Version', `Da Barre ${VERSION}<span id="updInfo"></span>${app.isDesktop && app.P.frameFix ? `<br><span style="opacity:.55">Window fix: ${esc(app.P.frameFix)}</span>` : ''}`, `<button class="pill" data-checkupd>${ico('refresh')}Check for updates</button>`)}</div></div>`));
 
+  el.appendChild(h(`<div><h3>Reset</h3><div class="set-group set-danger">${opt('Reset app data', app.isDesktop ? 'Removes your library list, playlists, likes, covers, converted videos and settings, then restarts Da Barre fresh. Music and video files in your folders aren’t touched.' : 'Removes every song and video you imported, playlists, likes, covers, lyrics and settings, then starts fresh. <span id="resetUse"></span>', `<button class="pill danger" data-wipe>${ico('trash')}Reset…</button>`)}</div></div>`));
+  if (!app.isDesktop) import('./reset.js').then(async (R) => { const u = await R.storageUsed(); const s = el.querySelector('#resetUse'); if (s && u) s.textContent = `Using ${fmtBytes(u)} right now.`; });
+
   // wiring
   el.addEventListener('click', async (e) => {
     const t = e.target;
+    if (t.closest('[data-wipe]')) { import('./reset.js').then((R) => R.resetConfirm(app.P)); return; }
     const on = t.closest('[data-online]'); if (on) { const k = on.dataset.online; S.online ||= {}; S.online[k] = S.online[k] === false; on.classList.toggle('on', S.online[k] !== false); app.saveS(); return; }
     if (t.closest('[data-share]')) { import('./share.js').then((m) => m.shareDialog()); return; }
     if (t.closest('[data-import-share]')) { import('./share.js').then((m) => m.importDialog()); return; }

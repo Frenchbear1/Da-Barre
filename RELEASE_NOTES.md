@@ -1,2 +1,3 @@
-- **Import from Crate**: your Spotify playlists arrive in their Spotify folders, with Spotify's playlist covers and art for songs missing it — exact song order kept
-- Sharper covers everywhere: full screen and grid art are now saved at up to 1400 px (existing covers upgrade quietly in the background)
+- New **Reset app data** at the bottom of Settings, and if Da Barre fails to start twice it now offers safe mode or a reset
+- iPhone/iPad no longer crash: the on-device AI (and its ~150 MB of model files) is off there, so Safari stays within its memory
+- Visualizer: Wave is gone, Glow now pulses with the beat, and there are new Mirror, Horizon, Embers and Aurora styles (tap the visualizer button to pick)

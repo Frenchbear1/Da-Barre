@@ -13,7 +13,7 @@ async function decode16k(t) {
 }
 // one song at a time: the worker answers a single request
 let chain = Promise.resolve();
-const queued = (fn) => (...args) => { const run = chain.then(() => fn(...args)); chain = run.catch(() => {}); return run; };
+const queued = (fn) => (...args) => { if (app.lowMem) return Promise.reject(new Error('The AI lyrics run in the Windows app — iPhone Safari doesn’t give web apps enough memory for it')); const run = chain.then(() => fn(...args)); chain = run.catch(() => {}); return run; };
 function listen(audio, onStatus, words) {
   worker ||= new Worker(new URL('./transcribe-worker.js', import.meta.url), { type: 'module' });
   return new Promise((resolve, reject) => {

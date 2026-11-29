@@ -19,6 +19,20 @@ async function boot() {
   mq.addEventListener('change', () => { app.isMobile = mq.matches; refresh(); });
   app.S = loadSettings();
   if (isCompanion) return bootCompanion();
+  // iPhone/iPad Safari gives a page little memory and closes it when it runs out: no on-device AI there
+  const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  app.lowMem = !isDesktop && (iOS || (navigator.deviceMemory || 8) < 4);
+  document.body.classList.toggle('lowmem', app.lowMem);
+  if (window.__dbRecover) {
+    document.body.classList.remove('booting');
+    const R = await import('./reset.js');
+    const how = await R.recoveryScreen();
+    if (how === 'safe') app.safe = true;
+    document.body.classList.add('booting');
+  }
+  // made it this far without the page being killed: once it has run for a bit, it's a good launch
+  setTimeout(() => { try { localStorage.setItem('dabarre.boot', '0'); } catch {} }, 15000);
+  if (app.lowMem) freeAIModels();
   applyTheme();
   const mod = isDesktop ? await import('./platform-desktop.js') : await import('./platform-web.js');
   const P = app.P = isDesktop ? mod.createDesktopPlatform() : mod.createWebPlatform();
@@ -36,7 +50,7 @@ async function boot() {
   rerenderTrees();
   const lv = app.S.lastView; const start = app.isMobile ? { view: 'home', params: {} } : (lv && app.renderers[lv.view] ? lv : { view: 'home', params: {} });
   go(start.view, start.params || {});
-  player.restore(lib.db.session);
+  if (!app.safe) player.restore(lib.db.session);
   updateBar(); updateState(); updateModes(); updateVolume();
   if (app.S.panelOpen !== false && !app.isMobile) NP.openPanel(app.S.panel || 'info');
   requestAnimationFrame(() => document.body.classList.remove('booting'));
@@ -58,6 +72,10 @@ async function boot() {
   } else if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
+}
+// The AI model files (~150 MB) are useless where the AI can't run: give that space back
+async function freeAIModels() {
+  try { for (const k of await caches.keys()) if (/transformers|onnx|huggingface/i.test(k)) await caches.delete(k); } catch {}
 }
 // The separate mini-player window: no library, no audio — it mirrors the main window (see companion.js)
 // ---- Windows single instance + shortcuts: tiny files in PulseData/ipc ----
