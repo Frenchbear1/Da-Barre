@@ -138,7 +138,7 @@ async function updateBar() {
   updateTime();
 }
 function updateState() {
-  const p = player.playing;
+  const p = player.playing; document.body.classList.toggle('playing', !!p);
   $$('#cPlay, #mbPlay, #npPlay, #mini [data-m=play]').forEach((b) => b.classList.toggle('is-playing', p));
   $('#np').classList.toggle('paused', !p);
   $$('.eq-mini').forEach((e) => e.classList.toggle('paused', !p));

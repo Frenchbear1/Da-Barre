@@ -103,11 +103,27 @@ export async function lyricsEl(t) {
     for (let k = 0; k < L.synced.length; k++) { if (L.synced[k].t <= tm) i = k; else break; }
     if (i === last) return; last = i;
     const ps = el.children;
-    for (let k = 0; k < L.synced.length; k++) { ps[k].classList.toggle('on', k === i); ps[k].classList.toggle('past', k < i); }
-    const s = sc(); if (i >= 0 && s && Date.now() - userScroll > 3000) { const p = ps[i]; s.scrollTo({ top: p.offsetTop - s.clientHeight * 0.38, behavior: app.S.anim === 'off' ? 'auto' : 'smooth' }); }
+    for (let k = 0; k < L.synced.length; k++) { ps[k].classList.toggle('on', k === i); ps[k].classList.toggle('past', k < i); ps[k].classList.toggle('next', k === i + 1); }
+    if (i >= 0) { // karaoke fill across the line, timed to how long it's sung
+      const p = ps[i], dur = Math.max(0.6, Math.min(12, ((L.synced[i + 1]?.t ?? L.synced[i].t + 4) - L.synced[i].t)));
+      p.style.setProperty('--ld', dur + 's'); p.style.animation = 'none'; void p.offsetWidth; p.style.animation = '';
+    }
+    const s = sc(); if (i >= 0 && s && Date.now() - userScroll > 3000) glide(s, ps[i].offsetTop - s.clientHeight * 0.38);
   };
+  el.pause = (v) => el.classList.toggle('paused', v);
   setTimeout(() => el.sync(), 30);
   return el;
+}
+
+// eased scroll to the next line (smoother and more consistent than the browser's smooth scroll)
+function glide(s, to) {
+  to = Math.max(0, Math.min(to, s.scrollHeight - s.clientHeight));
+  if (app.S.anim === 'off' || document.hidden) { s.scrollTop = to; return; }
+  cancelAnimationFrame(s._glide); const from = s.scrollTop, d = to - from; if (Math.abs(d) < 2) return;
+  const dur = Math.min(900, 420 + Math.abs(d) * 0.6), t0 = performance.now();
+  const ease = (x) => 1 - Math.pow(1 - x, 4); // fast start, soft landing
+  const step = (now) => { const k = Math.min(1, (now - t0) / dur); s.scrollTop = from + d * ease(k); if (k < 1) s._glide = requestAnimationFrame(step); };
+  s._glide = requestAnimationFrame(step);
 }
 
 // ---------------- Queue ----------------
@@ -551,7 +567,7 @@ function wireMini() {
   mini.addEventListener('contextmenu', (e) => { e.preventDefault(); miniMenu({ x: e.clientX, y: e.clientY }); });
   miniSeek = slider($('#miniSeek'), { get: () => player.duration ? player.time / player.duration : 0, set: (v) => player.seek(v * player.duration) });
   miniVol = slider($('#miniVol'), { get: () => app.S.volume, set: (v) => { player.setVolume(v); miniModes(); }, preview: (v, hover) => { if (!hover) player.setVolume(v); } });
-  player.on((e) => { if (e === 'mode' || e === 'volume') miniModes(); if (e === 'queue') lyricsAhead(); });
+  player.on((e) => { if (e === 'mode' || e === 'volume') miniModes(); if (e === 'queue') lyricsAhead(); if (e === 'state') document.body.classList.toggle('playing', !!player.playing); });
 }
 function miniMenu(at) {
   const M = app.S.mini;

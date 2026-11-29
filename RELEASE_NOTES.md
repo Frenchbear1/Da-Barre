@@ -1,2 +1,1 @@
-- Mini player resizing fixed (sizes no longer balloon on scaled displays)
-- Share playlists as one file, or send them to your phone over Wi-Fi with a QR code; import on any device
+- Lyrics glide smoothly between lines, and each line fills karaoke-style as it's sung
