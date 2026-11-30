@@ -1,0 +1,80 @@
+# Builds the native iPhone app (ios/) on a GitHub Mac and uploads it to TestFlight. No Mac needed.
+#
+# One-time setup (repo Settings > Secrets and variables > Actions):
+#   Secrets:   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (the whole .p8 file), APPLE_TEAM_ID
+#   Variables: IOS_BUNDLE_ID   e.g. com.davidlabarre.dabarre (must match the app record in App Store Connect)
+#              CARPLAY_APPROVED  set to "true" once Apple grants the CarPlay Audio entitlement
+# Then Actions > TestFlight > Run workflow.
+name: TestFlight
+on:
+  workflow_dispatch:
+
+jobs:
+  upload:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode + tools
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.4.app || true
+          xcodebuild -version
+          brew install xcodegen
+
+      - name: Configure project
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          BUNDLE: ${{ vars.IOS_BUNDLE_ID }}
+          CARPLAY: ${{ vars.CARPLAY_APPROVED }}
+        run: |
+          set -e
+          cd ios
+          test -n "$TEAM" && test -n "$BUNDLE" || { echo "Set APPLE_TEAM_ID secret and IOS_BUNDLE_ID variable"; exit 1; }
+          VER=$(cat ../VERSION)
+          sed -i '' -e "s/DEVELOPMENT_TEAM: \"\"/DEVELOPMENT_TEAM: \"$TEAM\"/" \
+                    -e "s/MARKETING_VERSION: \"[^\"]*\"/MARKETING_VERSION: \"$VER\"/" \
+                    -e "s/CURRENT_PROJECT_VERSION: \"[^\"]*\"/CURRENT_PROJECT_VERSION: \"${{ github.run_number }}\"/" \
+                    -e "s/PULSE_BUNDLE_ID: app.pulse.player/PULSE_BUNDLE_ID: $BUNDLE/" \
+                    -e "s/PULSE_APP_GROUP: group.app.pulse.player/PULSE_APP_GROUP: group.$BUNDLE/" project.yml
+          grep -rl "group.app.pulse.player" . | xargs sed -i '' "s/group.app.pulse.player/group.$BUNDLE/g"
+          # Apple has to grant CarPlay before a build carrying it can be signed; until then ship without it
+          if [ "$CARPLAY" != "true" ]; then /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.carplay-audio" Pulse/Pulse.entitlements || true; fi
+          xcodegen generate
+
+      - name: API key
+        run: |
+          mkdir -p ~/private_keys
+          echo "${{ secrets.ASC_KEY_P8 }}" > ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
+
+      - name: Archive
+        run: |
+          cd ios
+          xcodebuild archive -project Pulse.xcodeproj -scheme Pulse -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath $RUNNER_TEMP/DaBarre.xcarchive \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8 \
+            -authenticationKeyID ${{ secrets.ASC_KEY_ID }} -authenticationKeyIssuerID ${{ secrets.ASC_ISSUER_ID }} \
+            | tee $RUNNER_TEMP/build.log | grep -E "error:|warning: .*deprecated|ARCHIVE" ; exit ${PIPESTATUS[0]}
+
+      - name: Upload to TestFlight
+        run: |
+          cat > $RUNNER_TEMP/export.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${{ secrets.APPLE_TEAM_ID }}</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath $RUNNER_TEMP/DaBarre.xcarchive -exportOptionsPlist $RUNNER_TEMP/export.plist \
+            -exportPath $RUNNER_TEMP/out -allowProvisioningUpdates \
+            -authenticationKeyPath ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8 \
+            -authenticationKeyID ${{ secrets.ASC_KEY_ID }} -authenticationKeyIssuerID ${{ secrets.ASC_ISSUER_ID }}
+
+      - name: Build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: build-log, path: "${{ runner.temp }}/build.log" }
