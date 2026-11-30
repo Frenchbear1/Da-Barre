@@ -1252,3 +1252,9 @@ body.lowmem [data-ai], body.lowmem .lyr-sync, body.lowmem .lyr-fix { display: no
 #viz[data-mode="glow"], #viz[data-mode="aurora"] { opacity: .85; }
 #viz[data-mode="embers"] { opacity: .9; }
 #viz[data-mode="horizon"], #viz[data-mode="mirror"] { opacity: .6; }
+
+/* Standard Windows window: the system title bar handles move/resize/close, and the window is solid */
+html:has(body.native-frame), body.native-frame { background: #08080a; }
+body.native-frame #app { border-radius: 0 !important; }
+body.native-frame .winbtns, body.native-frame #grips { display: none !important; }
+body.native-frame .tb-drag { cursor: default; }

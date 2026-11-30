@@ -103,7 +103,7 @@ async function bootCompanion() {
   app.companion = true; document.body.classList.add('mini', 'companion');
   applyTheme();
   const mod = await import('./platform-desktop.js'); const P = app.P = mod.createDesktopPlatform(); await P.init();
-  NP.initNP(); wireGrips();
+  NP.initNP(); if (!app.P.nativeFrame) wireGrips();
   (await import('./companion.js')).runCompanion();
   requestAnimationFrame(() => document.body.classList.remove('booting'));
 }
@@ -296,6 +296,8 @@ function wireShell() {
   // window controls (desktop)
   if (isDesktop) {
     const W = app.P.win;
+    document.body.classList.toggle('native-frame', !!app.P.nativeFrame);
+    if (app.P.nativeFrame) { /* Windows draws the title bar, moves and resizes the window */ } else {
     $('#wMin').onclick = W.minimize; $('#wMax').onclick = () => W.toggleMax(); $('#wClose').onclick = W.close;
     const dragAreas = ['#dragZone', '.tb-drag', '#titlebar', '.np-top'];
     document.addEventListener('pointerdown', async (e) => {
@@ -305,6 +307,7 @@ function wireShell() {
     });
     $('#titlebar').addEventListener('dblclick', (e) => { if (!e.target.closest('button, input, a, label')) $('#wMax').click(); });
     wireGrips();
+    }
   }
 
   // keyboard

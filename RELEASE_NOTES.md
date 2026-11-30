@@ -1,3 +1,2 @@
-- New **Reset app data** at the bottom of Settings, and if Da Barre fails to start twice it now offers safe mode or a reset
-- iPhone/iPad no longer crash: the on-device AI (and its ~150 MB of model files) is off there, so Safari stays within its memory
-- Visualizer: Wave is gone, Glow now pulses with the beat, and there are new Mirror, Horizon, Embers and Aurora styles (tap the visualizer button to pick)
+- Da Barre now uses the normal Windows title bar and window: move, resize, snap and maximize like any app, and clicks never fall through to what's behind it
+- Shortcuts are yours to build: start from an empty list and add from dropdowns in Settings, or pick **Shortcut** in the ⋯ / right-click menu of any playlist, folder, album, artist or sound

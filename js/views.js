@@ -200,12 +200,39 @@ function freeMenu(list, at) {
     { label: sounds.length ? 'Save to library (10-min loop)' : autoLib() ? 'Add to library (downloads)' : 'Add to library', icon: 'download', action: add },
     { label: 'Add to playlist', icon: 'playlist', sub: () => playlistPicker(add), searchSub: Object.keys(lib.db.nodes).length > 8 },
     songs.length && !autoLib() && { label: 'Download to this device', icon: 'download', action: async () => { const m = await S(); for (const x of songs) await m.downloadFree(x); } },
-    one && t.link && { label: 'Open source page', icon: 'ext', action: () => app.P.openURL?.(t.link) }
+    one && t.link && { label: 'Open source page', icon: 'ext', action: () => app.P.openURL?.(t.link) },
+    one && t.gen && shortcutItem('sound:' + t.id.slice(6), t.title)
   ];
   const head = `<div class="sheet-head"><div class="sw"><img src="${esc(t.cover || '')}" alt=""></div><div><b>${esc(one ? t.title : list.length + ' items')}</b><small>${esc(one ? t.artist : '')}${t.license ? ' • ' + esc(t.license) : ''}</small></div></div>`;
   menu(items.filter((x) => x), at, { head });
 }
 const autoLib = () => app.S.online?.autoDownload !== false;
+// ---- your shortcuts: a list you build yourself (Settings › Shortcuts, or "Shortcut" in any ⋯ / right-click menu) ----
+const myShortcuts = () => (app.S.shortcuts ||= []);
+export function addShortcut(spec, label) {
+  const L = myShortcuts();
+  if (L.some((x) => x.spec === spec)) { toast('Already in your shortcuts'); return; }
+  L.push({ spec, label }); app.saveS(); toast(`Added “${label}” to your shortcuts`);
+  if (app.view === 'settings') refresh();
+}
+export function shortcutItem(spec, label) {
+  const saved = myShortcuts().some((x) => x.spec === spec);
+  return { label: 'Shortcut', icon: 'link', sub: [
+    saved ? { label: 'In your shortcuts', icon: 'check', disabled: true } : { label: 'Add to my shortcuts', icon: 'plus', action: () => addShortcut(spec, label) },
+    { label: 'Copy shortcut link', icon: 'link', action: async () => (await import('./shortcuts.js')).copyShortcut(spec, label) },
+    app.isDesktop && { label: 'Create desktop shortcut', icon: 'ext', action: () => desktopShortcut(spec, label) }
+  ].filter(Boolean) };
+}
+// what you can pick from in Settings: [type, label, () => [[value, name]...] or null for no choice]
+const SC_KINDS = [
+  ['playlist', 'Playlist', () => Object.values(lib.db.nodes).filter((n) => n.type !== 'folder').map((n) => [n.name, n.name])],
+  ['folder', 'Folder of playlists', () => Object.values(lib.db.nodes).filter((n) => n.type === 'folder').map((n) => [n.name, n.name])],
+  ['album', 'Album', () => [...lib.idx.albums.values()].map((a) => [a.name, a.name + (a.artist ? ' — ' + a.artist : '')])],
+  ['artist', 'Artist', () => [...lib.idx.artists.values()].map((a) => [a.name, a.name])],
+  ['genre', 'Genre', () => [...lib.idx.genres.values()].map((g) => [g.name, g.name])],
+  ['sound', 'Focus & sleep sound', null],
+  ['liked', 'Liked Songs', 0], ['all', 'Shuffle all my music', 0], ['recent', 'Recently Played', 0]
+];
 // Windows: a desktop shortcut that starts Da Barre playing something (or tells the open Da Barre to)
 async function desktopShortcut(spec, name) {
   try {
@@ -293,8 +320,17 @@ function wireCards(el) {
     }
     if (album) go('album', { key: album }); else if (artist) go('artist', { key: artist }); else if (node) go('node', { id: node }); else if (fold) go('folders', { key: fold }); else if (g) go(g);
   });
-  el.addEventListener('contextmenu', (e) => { const c = e.target.closest('[data-node]'); if (c) { e.preventDefault(); nodeMenu(c.dataset.node, { x: e.clientX, y: e.clientY }); } });
-  longPress(el, (e) => { const c = e.target.closest('[data-node]'); if (c) nodeMenu(c.dataset.node, { x: 0, y: 0 }); });
+  const cardMenu = (c, at) => {
+    const { node, album, artist } = c.dataset;
+    if (node) return nodeMenu(node, at);
+    const x = album ? lib.idx.albums.get(album) : artist ? lib.idx.artists.get(artist) : null; if (!x) return;
+    const ids = album ? x.tracks : [...x.tracks], kind = album ? 'album' : 'artist';
+    menu([{ label: 'Play', icon: 'play', action: () => player.playList(ids, 0, { type: kind, id: album || artist, label: x.name }, artist ? { randomStart: true } : {}) },
+      { label: 'Add to queue', icon: 'plus', action: () => { player.addToQueue(ids); toast('Added to queue'); } },
+      { label: 'Add to playlist', icon: 'playlist', sub: () => playlistPicker(ids) }, '-', shortcutItem(kind + ':' + x.name, x.name)], at);
+  };
+  el.addEventListener('contextmenu', (e) => { const c = e.target.closest('[data-node],[data-album],[data-artist]'); if (c) { e.preventDefault(); cardMenu(c, { x: e.clientX, y: e.clientY }); } });
+  longPress(el, (e) => { const c = e.target.closest('[data-node],[data-album],[data-artist]'); if (c) cardMenu(c, { x: 0, y: 0 }); });
 }
 const likedIds = () => Object.entries(lib.db.liked).filter(([id]) => T(id)).sort((a, b) => b[1] - a[1]).map((e) => e[0]);
 
@@ -449,7 +485,7 @@ R.album = ({ key }) => {
   const hero = heroEl({ kind: 'Album', title: al.name, art: al.cover ? coverImg(al.cover, false) : ico('album'), color, stats: `${lib.idx.artists.has(norm(al.artist)) ? `<a data-artist="${esc(norm(al.artist))}"><b>${esc(al.artist)}</b></a>` : `<b>${esc(al.artist)}</b>`}${al.year ? ' • ' + al.year : ''} • ${plural(al.tracks.length, 'song')}${discs > 1 ? ` (${discs} discs)` : ''}, ${fmtLong(sumDur(al.tracks))}` });
   hero.addEventListener('click', (e) => { const a = e.target.closest('[data-artist]'); if (a) go('artist', { key: a.dataset.artist }); });
   const el = listPage({ title: al.name, ids: al.tracks, source: { type: 'album', id: key, label: al.name }, hero, numbers: 'track', album: false });
-  const more = h(`<button class="ib" title="More">${ico('more')}</button>`); more.onclick = () => menu([{ label: 'Add to queue', icon: 'plus', action: () => player.addToQueue(al.tracks) }, { label: 'Copy shortcut link', icon: 'link', action: async () => (await import('./shortcuts.js')).copyShortcut('album:' + al.name, al.name) }, app.isDesktop && { label: 'Create desktop shortcut', icon: 'ext', action: () => desktopShortcut('album:' + al.name, al.name) }, { label: 'Add to playlist', icon: 'playlist', sub: () => playlistPicker(al.tracks) }, lib.idx.artists.has(norm(al.artist)) && { label: 'Go to artist', icon: 'artist', action: () => go('artist', { key: norm(al.artist) }) }], { el: more });
+  const more = h(`<button class="ib" title="More">${ico('more')}</button>`); more.onclick = () => menu([{ label: 'Add to queue', icon: 'plus', action: () => player.addToQueue(al.tracks) }, shortcutItem('album:' + al.name, al.name), { label: 'Add to playlist', icon: 'playlist', sub: () => playlistPicker(al.tracks) }, lib.idx.artists.has(norm(al.artist)) && { label: 'Go to artist', icon: 'artist', action: () => go('artist', { key: norm(al.artist) }) }], { el: more });
   el.querySelector('.actions [data-a=shuffle]').after(more);
   // more by artist
   const ar = lib.idx.artists.get(norm(al.artist));
@@ -683,8 +719,8 @@ export function nodeMenu(id, at) {
   const n = lib.node(id); if (!n) return; const ids = lib.nodeTracks(id);
   const items = [
     { label: 'Share…', icon: 'download', action: async () => (await import('./share.js')).shareDialog([id]) },
-    { label: 'Copy shortcut link', icon: 'link', action: async () => (await import('./shortcuts.js')).copyShortcut(`${n.type === 'folder' ? 'folder' : 'playlist'}:${n.name}`, n.name) },
-    app.isDesktop && { label: 'Create desktop shortcut', icon: 'ext', action: () => desktopShortcut(`${n.type === 'folder' ? 'folder' : 'playlist'}:${n.name}`, n.name) },
+    shortcutItem(`${n.type === 'folder' ? 'folder' : 'playlist'}:${n.name}`, n.name),
+
     ids.length && { label: 'Play', icon: 'play', action: () => player.playList(ids, 0, { type: 'node', id, label: n.name }) },
     ids.length && { label: 'Shuffle play', icon: 'shuffle', action: () => player.playList(ids, 0, { type: 'node', id, label: n.name }, { shuffle: true, randomStart: true }) },
     ids.length && { label: 'Add to queue', icon: 'queue', action: () => { player.addToQueue(ids); toast('Added to queue'); } },
@@ -914,11 +950,32 @@ R.settings = () => {
     ${opt('Import a Da Barre file', 'Adds the playlists from a shared file; songs you already have are matched, not copied', `<button class="pill" data-import-share>${ico('plus')}Import…</button>`)}
   </div></div>`));
   // shortcuts
-  { const links = [['liked', 'Liked Songs'], ['all', 'Shuffle all my music'], ['recent', 'Recently Played'], ...[...lib.idx.genres.values()].sort((a, b) => b.tracks.length - a.tracks.length).slice(0, 4).map((g) => ['genre:' + g.name, g.name + ' mix']), ['sound:rain', 'Rain'], ['sound:ocean', 'Ocean'], ['sound:brown', 'Brown noise'], ['sound:sleep', 'Binaural · Sleep'], ['free:piano', 'Free piano music']];
-    el.appendChild(h(`<div><h3>Shortcuts</h3><div class="set-group">
-      <p class="set-note">Start playing anything from a link — any playlist, folder or album has <b>Copy shortcut link</b> in its ⋯ menu${app.isDesktop ? ', and <b>Create desktop shortcut</b> for a one-click icon' : ''}. On iPhone: Shortcuts app → <b>+</b> → <b>Open URLs</b> → paste a link → name it (e.g. “Play Worship”) so Siri can run it. iPhone opens these links in Safari, which keeps its own library — sounds and free music always work there.</p>
-      ${links.map(([spec, label]) => `<div class="opt"><div class="l"><b>${esc(label)}</b><small class="mono">?play=${esc(spec)}</small></div><div class="r"><button class="pill" data-sc="${esc(spec)}">${ico('link')}Copy link</button></div></div>`).join('')}
-    </div></div>`)); }
+  {
+    const mine = myShortcuts();
+    el.appendChild(h(`<div><h3>Shortcuts</h3><div class="set-group" id="scGroup">
+      <p class="set-note">Make a link that starts playing something${app.isDesktop ? ' (or a desktop icon)' : ''}. Pick it below, or use <b>Shortcut</b> in the ⋯ or right-click menu of any playlist, folder, album, artist or sound. On iPhone: Shortcuts app → <b>+</b> → <b>Open URLs</b> → paste the link → name it so Siri can run it.</p>
+      ${mine.length ? mine.map((x, i) => `<div class="opt"><div class="l"><b>${esc(x.label)}</b><small class="mono">?play=${esc(x.spec)}</small></div><div class="r"><button class="pill" data-sc="${esc(x.spec)}">${ico('link')}Copy link</button>${app.isDesktop ? `<button class="pill" data-scdesk="${i}">${ico('ext')}Desktop</button>` : ''}<button class="ib" data-scrm="${i}" title="Remove">${ico('x')}</button></div></div>`).join('') : '<p class="set-note" style="opacity:.7">No shortcuts yet.</p>'}
+      <div class="opt sc-add"><div class="l"><b>Add a shortcut</b></div><div class="r"><select class="inp" data-sckind style="width:170px;height:36px"><option value="">Choose…</option>${SC_KINDS.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select><select class="inp" data-scval style="width:220px;height:36px;display:none"></select><button class="pill solid" data-scadd disabled>${ico('plus')}Add</button></div></div>
+    </div></div>`));
+    const kind = el.querySelector('[data-sckind]'), val = el.querySelector('[data-scval]'), add = el.querySelector('[data-scadd]');
+    kind.addEventListener('change', async () => {
+      const K = SC_KINDS.find((x) => x[0] === kind.value); val.innerHTML = '';
+      if (!K) { val.style.display = 'none'; add.disabled = true; return; }
+      let items = K[2] === 0 ? null : K[2] ? K[2]() : (await import('./ambient.js')).SOUNDS.map((x) => [x.id, x.name]);
+      if (items) { items.sort((a, b) => a[1].localeCompare(b[1])); val.innerHTML = items.length ? items.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('') : '<option value="">Nothing here yet</option>'; val.style.display = ''; add.disabled = !items.length; }
+      else { val.style.display = 'none'; add.disabled = false; }
+    });
+    add.addEventListener('click', () => {
+      const K = SC_KINDS.find((x) => x[0] === kind.value); if (!K) return;
+      const v = val.style.display === 'none' ? '' : val.value, name = v ? (K[0] === 'sound' ? val.selectedOptions[0].textContent : v) : K[1];
+      addShortcut(v ? `${K[0]}:${v}` : K[0], K[0] === 'artist' || K[0] === 'genre' ? name + ' mix' : name);
+      refresh();
+    });
+    el.addEventListener('click', (e) => {
+      const rm = e.target.closest('[data-scrm]'); if (rm) { mine.splice(+rm.dataset.scrm, 1); app.saveS(); refresh(); return; }
+      const dk = e.target.closest('[data-scdesk]'); if (dk) { const x = mine[+dk.dataset.scdesk]; desktopShortcut(x.spec, x.label); }
+    });
+  }
   // gestures
   if (!app.isDesktop) {
     const G = S.gest; const actSel = (dir) => `<select class="inp" data-gest-sel="${dir}" style="width:170px;height:36px">${Object.entries(SWIPE_ACTIONS).map(([k, [l]]) => `<option value="${k}" ${G[dir] === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`;

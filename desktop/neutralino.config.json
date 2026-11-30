@@ -4,7 +4,7 @@
   "applicationName": "Da Barre",
   "author": "David LaBarre",
   "description": "Da Barre",
-  "version": "1.8.2",
+  "version": "1.8.3",
   "defaultMode": "window",
   "port": 41730,
   "documentRoot": "/resources/",
@@ -42,12 +42,12 @@
       "alwaysOnTop": false,
       "icon": "/resources/icons/icon-256.png",
       "enableInspector": false,
-      "borderless": true,
+      "borderless": false,
       "maximize": false,
       "hidden": false,
-      "resizable": false,
+      "resizable": true,
       "exitProcessOnClose": false,
-      "transparent": true
+      "transparent": false
     }
   },
   "cli": {

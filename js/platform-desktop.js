@@ -148,8 +148,9 @@ public static class PulseWin {
       N().events.on('windowClose', () => p.emit('close'));
       N().events.on('watchFile', debounce(() => p.emit('fschange'), 1500));
       N().events.on('trayMenuItemClicked', (e) => p.emit('tray', e.detail.id));
-      p.fixFrame = async (ac) => { if (window.NL_OS === 'Windows') return fixFrame(!!ac); };
-      if (window.NL_OS === 'Windows' && !window.PULSE_COMPANION) setTimeout(() => fixFrame(false), 300);
+      // Standard Windows window (title bar, borders, Snap, real hit-testing). No transparency tricks any more.
+      p.nativeFrame = true;
+      p.fixFrame = async () => {};
     },
     on(fn) { listeners.add(fn); },
     emit(type, data) { listeners.forEach((f) => f(type, data)); },
@@ -302,24 +303,8 @@ public static class PulseWin {
       // Fill the monitor with a plain resize + move (the same path as dragging the edges), not Neutralino's
       // setFullScreen: that swaps window styles and can leave Windows hit-testing the old, smaller rectangle.
       _saved: null,
-      async maximize() {
-        if (p.win._max) return;
-        try { p.win._saved = { pos: await N().window.getPosition(), size: await N().window.getSize() }; } catch {}
-        const sc = screen, dpr = devicePixelRatio || 1;
-        const L = sc.availLeft || 0, T = sc.availTop || 0;
-        // setSize units differ by Neutralino setting/version: try physical pixels, then correct from what we measure
-        await N().window.setSize({ width: Math.round(sc.width * dpr), height: Math.round(sc.height * dpr), resizable: false });
-        await new Promise((r) => setTimeout(r, 80));
-        if (innerWidth > sc.width + 4) await N().window.setSize({ width: Math.round(sc.width), height: Math.round(sc.height), resizable: false });
-        await N().window.move(Math.round(L * dpr), Math.round(T * dpr));
-        p.win._max = true; p.emit('maxchange', true);
-        setTimeout(() => fixFrame(false), 250);
-      },
-      async restore() {
-        if (!p.win._max) return; const s = p.win._saved; p.win._max = false;
-        if (s) { await N().window.setSize({ width: Math.round(s.size.width), height: Math.round(s.size.height), resizable: false }); await N().window.move(s.pos.x, s.pos.y); }
-        p.emit('maxchange', false); setTimeout(() => fixFrame(false), 250);
-      },
+      async maximize() { await N().window.maximize(); p.win._max = true; p.emit('maxchange', true); },
+      async restore() { await N().window.unmaximize(); p.win._max = false; p.emit('maxchange', false); },
       close: () => p.emit('close'),
       exit: () => N().app.exit(),
       // Sizes in CSS (logical) pixels everywhere. Neutralino reports physical pixels and, depending on settings,
@@ -330,13 +315,13 @@ public static class PulseWin {
         const k = p.win._k ?? 1, mn = p.win._min || [720, 480];
         // the minimum is part of every resize: the config's 720×480 would otherwise stop the mini player shrinking
         const lim = (kk) => ({ minWidth: Math.round(mn[0] * kk), minHeight: Math.round(mn[1] * kk) });
-        await N().window.setSize({ width: Math.round(w * k), height: Math.round(h * k), ...lim(k), resizable: false });
+        await N().window.setSize({ width: Math.round(w * k), height: Math.round(h * k), ...lim(k), resizable: true });
         if (p.win._k == null && (devicePixelRatio || 1) !== 1) {
           await new Promise((r) => setTimeout(r, 60));
           // if the window came out ~dpr times too small, setSize takes physical pixels on this machine
           const ratio = w / Math.max(1, outerWidth);
           p.win._k = Math.abs(ratio - devicePixelRatio) < 0.2 ? devicePixelRatio : 1;
-          if (p.win._k !== 1) await N().window.setSize({ width: Math.round(w * p.win._k), height: Math.round(h * p.win._k), ...lim(p.win._k), resizable: false });
+          if (p.win._k !== 1) await N().window.setSize({ width: Math.round(w * p.win._k), height: Math.round(h * p.win._k), ...lim(p.win._k), resizable: true });
         }
       },
       getSize: async () => ({ width: outerWidth, height: outerHeight }),
@@ -355,7 +340,7 @@ public static class PulseWin {
         el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
       },
       onTop: (v) => N().window.setAlwaysOnTop(!!v),
-      isMax: async () => p.win._max,
+      isMax: async () => { try { p.win._max = await N().window.isMaximized(); } catch {} return p.win._max; },
       unmax: () => p.win.restore(),
       hide: () => N().window.hide(),
       show: async () => { await N().window.show(); await N().window.focus(); if (window.NL_OS === 'Windows') fixFrame(document.body.classList.contains('mini') && !!JSON.parse(localStorage.getItem('pulse.settings') || '{}').mini?.desktopBlur); },
