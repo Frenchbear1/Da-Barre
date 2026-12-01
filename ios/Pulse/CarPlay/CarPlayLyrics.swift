@@ -18,6 +18,7 @@ final class CarPlayLyrics {
     private var lyrics: Lyrics?
     private var songID: SongID?
     private var shown = Int.min
+    private var shownKey = ""
     private var timer: Timer?
     private var services: AppServices { .shared }
 
@@ -39,14 +40,14 @@ final class CarPlayLyrics {
     private func tick() {
         let player = services.player
         guard player.currentSongID == songID else {
-            songID = player.currentSongID; lyrics = nil; shown = Int.min
+            songID = player.currentSongID; lyrics = nil; shown = Int.min; shownKey = ""
             template.updateSections([])
             guard let song = player.currentSong else { return }
             let id = song.id
             Task { [weak self] in
                 let l = await AppServices.shared.library.lyrics(for: song)
                 guard let self, self.songID == id else { return }
-                self.lyrics = l; self.shown = Int.min; self.render()
+                self.lyrics = l; self.shown = Int.min; self.shownKey = ""; self.render()
             }
             return
         }
@@ -64,9 +65,9 @@ final class CarPlayLyrics {
             return
         }
         let i = l.activeLineIndex(at: services.player.currentTime - Self.delay) ?? -1
-        let key = i * 1000 + Int((Self.delay * 10).rounded()) + (Self.showControls ? 500_000 : 0)
-        guard key != shown else { return }
-        shown = key
+        let key = "\(i)|\(Self.delay)|\(Self.showControls)"
+        guard key != shownKey else { return }
+        shownKey = key
         // teleprompter: the current line first, then what's coming
         let from = max(0, i)
         let items = (from..<min(lines.count, from + min(cap, 7))).map { k -> CPListItem in
@@ -85,12 +86,11 @@ final class CarPlayLyrics {
     }
 
     /// Lyrics delay −/+ and Hide, side by side above the lyrics. Once the delay is right, Hide removes the row;
-    /// Settings > CarPlay > "Delay buttons on lyrics" brings it back.
+    /// Settings > CarPlay > "Delay buttons on CarPlay lyrics" brings it back.
     private func delayRow() -> CPListImageRowItem {
-        func glyph(_ n: String) -> UIImage { UIImage(systemName: n)!.withTintColor(.white, renderingMode: .alwaysOriginal) }
         let d = Self.delay
         let label = d == 0 ? "Lyrics delay: none" : String(format: "Lyrics delay: %+.1f s", d)
-        let row = CPListImageRowItem(text: label, images: [glyph("minus"), glyph("plus"), glyph("eye.slash")], imageTitles: ["Earlier", "Later", "Hide"])
+        let row = CPListImageRowItem(text: label, images: [.carTile("minus"), .carTile("plus"), .carTile("eye.slash")], imageTitles: ["Earlier", "Later", "Hide"])
         row.listImageRowHandler = { [weak self] _, index, done in
             let ud = UserDefaults.standard
             switch index {
@@ -98,9 +98,25 @@ final class CarPlayLyrics {
             case 1: ud.set(min(3, ((Self.delay + 0.1) * 10).rounded() / 10), forKey: Self.delayKey)
             default: ud.set(false, forKey: Self.controlsKey)
             }
-            self?.shown = Int.min; self?.render()
+            self?.shownKey = ""; self?.render()
             done()
         }
         return row
+    }
+}
+
+extension UIImage {
+    /// A CarPlay image-row tile: an SF Symbol centred on a rounded dark square, so action buttons
+    /// (Play, Shuffle, −, +, Hide) look like buttons next to cover art instead of a tiny bare glyph.
+    static func carTile(_ symbol: String) -> UIImage {
+        let size = CGSize(width: 120, height: 120)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            UIColor(white: 0.17, alpha: 1).setFill()
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 26).fill()
+            let cfg = UIImage.SymbolConfiguration(pointSize: 44, weight: .semibold)
+            if let g = UIImage(systemName: symbol, withConfiguration: cfg)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
+                g.draw(in: CGRect(x: (size.width - g.size.width) / 2, y: (size.height - g.size.height) / 2, width: g.size.width, height: g.size.height))
+            }
+        }
     }
 }

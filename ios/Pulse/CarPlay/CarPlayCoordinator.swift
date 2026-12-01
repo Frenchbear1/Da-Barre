@@ -4,7 +4,7 @@ import PulseKit
 /// Builds and refreshes Pulse's CarPlay UI:
 ///
 ///   Tab bar:  Recents | Playlists | Library   (CarPlay draws and positions the tab bar itself)
-///   Now Playing: the system CPNowPlayingTemplate (shuffle, repeat, like, speed, lyrics, Up Next),
+///   Now Playing: the system CPNowPlayingTemplate (shuffle, repeat, like, lyrics, Up Next),
 ///                pushed whenever something starts playing. The car's own "Now Playing" button also
 ///                opens it - CarPlay doesn't allow Now Playing as a tab.
 ///
@@ -23,6 +23,7 @@ final class CarPlayCoordinator: NSObject {
     /// Settings > CarPlay > Browse layout. "covers" shows playlists/albums as horizontal rows of cover art.
     private var coversLayout: Bool { UserDefaults.standard.string(forKey: "carplay.layout") == "covers" }
     private var defaultsObserver: NSObjectProtocol?
+    private var lastLayout = UserDefaults.standard.string(forKey: "carplay.layout")
 
     private var services: AppServices { .shared }
     private var library: LibraryStore { services.library }
@@ -45,7 +46,13 @@ final class CarPlayCoordinator: NSObject {
         configureNowPlaying()
         lyricsScreen.start()
         defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scheduleRefresh() }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let now = UserDefaults.standard.string(forKey: "carplay.layout")
+                guard now != self.lastLayout else { return }   // ignore every other setting
+                self.lastLayout = now
+                self.scheduleRefresh()
+            }
         }
         Task {
             await services.start()   // CarPlay can launch Pulse before the phone UI ever opens
@@ -165,10 +172,12 @@ final class CarPlayCoordinator: NSObject {
     /// One or more horizontal rows of covers under a title. CarPlay decides how many fit per row, so long
     /// lists are split into several rows.
     private func coverRows(_ title: String, _ covers: [Cover]) -> [CPListImageRowItem] {
-        let per = max(1, Int(CPMaximumNumberOfGridImages))
+        let per = max(1, min(6, Int(CPListImageRowItem.maximumImageCount)))
+        let covers = Array(covers.prefix(per * 10))   // keep artwork memory sane in the car
         return stride(from: 0, to: covers.count, by: per).map { start in
             let chunk = Array(covers[start..<min(covers.count, start + per)])
-            let row = CPListImageRowItem(text: start == 0 ? title : "\(title) (cont.)", images: chunk.map(\.image), imageTitles: chunk.map(\.name))
+            let text = covers.count <= per ? title : "\(title) · \(start / per + 1)"
+            let row = CPListImageRowItem(text: text, images: chunk.map(\.image), imageTitles: chunk.map(\.name))
             row.listImageRowHandler = { _, index, done in
                 if chunk.indices.contains(index) { chunk[index].open() }
                 done()
@@ -200,8 +209,7 @@ final class CarPlayCoordinator: NSObject {
 
     /// "Play" and "Shuffle" side by side at the top of a song list.
     private func playShuffleRow(_ ids: [SongID], source: PlaybackSource) -> CPListImageRowItem {
-        func glyph(_ n: String) -> UIImage { UIImage(systemName: n)!.withTintColor(.white, renderingMode: .alwaysOriginal) }
-        let row = CPListImageRowItem(text: "\(ids.count) songs", images: [glyph("play.fill"), glyph("shuffle")], imageTitles: ["Play", "Shuffle"])
+        let row = CPListImageRowItem(text: "\(ids.count) songs", images: [.carTile("play.fill"), .carTile("shuffle")], imageTitles: ["Play", "Shuffle"])
         row.listImageRowHandler = { [weak self] _, index, done in
             guard let self else { done(); return }
             if index == 0 { self.player.play(ids, startingAt: 0, from: source) } else { self.player.play(ids, from: source, shuffle: true) }
