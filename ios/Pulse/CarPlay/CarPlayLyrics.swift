@@ -10,6 +10,9 @@ import PulseKit
 final class CarPlayLyrics {
     static let delayKey = "carplay.lyricsDelay"
     static var delay: TimeInterval { UserDefaults.standard.double(forKey: delayKey) }
+    /// Show the − / + / Hide row on the lyrics screen. "Hide" turns this off; Settings > CarPlay turns it back on.
+    static let controlsKey = "carplay.lyricsDelayControls"
+    static var showControls: Bool { UserDefaults.standard.object(forKey: controlsKey) as? Bool ?? true }
 
     let template = CPListTemplate(title: "Lyrics", sections: [])
     private var lyrics: Lyrics?
@@ -61,8 +64,9 @@ final class CarPlayLyrics {
             return
         }
         let i = l.activeLineIndex(at: services.player.currentTime - Self.delay) ?? -1
-        guard i != shown else { return }
-        shown = i
+        let key = i * 1000 + Int((Self.delay * 10).rounded()) + (Self.showControls ? 500_000 : 0)
+        guard key != shown else { return }
+        shown = key
         // teleprompter: the current line first, then what's coming
         let from = max(0, i)
         let items = (from..<min(lines.count, from + min(cap, 7))).map { k -> CPListItem in
@@ -75,6 +79,28 @@ final class CarPlayLyrics {
             }
             return item
         }
-        template.updateSections([CPListSection(items: items)])
+        var sections = [CPListSection(items: items)]
+        if Self.showControls { sections.insert(CPListSection(items: [delayRow()]), at: 0) }
+        template.updateSections(sections)
+    }
+
+    /// Lyrics delay −/+ and Hide, side by side above the lyrics. Once the delay is right, Hide removes the row;
+    /// Settings > CarPlay > "Delay buttons on lyrics" brings it back.
+    private func delayRow() -> CPListImageRowItem {
+        func glyph(_ n: String) -> UIImage { UIImage(systemName: n)!.withTintColor(.white, renderingMode: .alwaysOriginal) }
+        let d = Self.delay
+        let label = d == 0 ? "Lyrics delay: none" : String(format: "Lyrics delay: %+.1f s", d)
+        let row = CPListImageRowItem(text: label, images: [glyph("minus"), glyph("plus"), glyph("eye.slash")], imageTitles: ["Earlier", "Later", "Hide"])
+        row.listImageRowHandler = { [weak self] _, index, done in
+            let ud = UserDefaults.standard
+            switch index {
+            case 0: ud.set(max(-2, ((Self.delay - 0.1) * 10).rounded() / 10), forKey: Self.delayKey)
+            case 1: ud.set(min(3, ((Self.delay + 0.1) * 10).rounded() / 10), forKey: Self.delayKey)
+            default: ud.set(false, forKey: Self.controlsKey)
+            }
+            self?.shown = Int.min; self?.render()
+            done()
+        }
+        return row
     }
 }
