@@ -22,6 +22,7 @@ struct RootView: View {
                 tab(.settings) { SettingsView() }
                     .tabItem { Label("Settings", systemImage: "gearshape.fill") }
             }
+            .modifier(MiniPlayerAccessory(hasSong: PlayerEngine.shared.currentSong != nil))
         }
         .globalPresentations(layer: 0, toastPadding: 140)
         .fullScreenCover(isPresented: $ui.showNowPlaying) { NowPlayingView() }
@@ -39,7 +40,7 @@ struct RootView: View {
                 .scrollContentBackground(.hidden)
                 .background(Color.clear)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerBar().padding(.horizontal, 10).padding(.bottom, 6) }
+        .modifier(LegacyMiniPlayerInset())
         .toolbarBackground(.ultraThinMaterial, for: .tabBar)
         .tag(which)
     }
@@ -118,6 +119,30 @@ struct RouteView: View {
         case .mostPlayed:
             TrackListScreen(title: "On Repeat", kind: "Your top songs", subtitle: "", ids: library.mostPlayedIDs,
                             source: PlaybackSource(kind: .mostPlayed, label: "On repeat"), symbol: "repeat", sortable: false)
+        }
+    }
+}
+
+/// iOS 26.1+: the mini player is the tab bar's own bottom accessory, so it shows on every tab
+/// (the per-tab inset didn't appear on Home) and gets the system glass look.
+private struct MiniPlayerAccessory: ViewModifier {
+    let hasSong: Bool
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: hasSong) { MiniPlayerBar(inAccessory: true) }
+        } else {
+            content
+        }
+    }
+}
+
+/// Older iOS: the mini player sits in each tab's bottom safe area.
+private struct LegacyMiniPlayerInset: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content
+        } else {
+            content.safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerBar().padding(.horizontal, 10).padding(.bottom, 6) }
         }
     }
 }

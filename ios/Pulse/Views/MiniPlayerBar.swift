@@ -9,11 +9,13 @@ struct MiniPlayerBar: View {
     @Environment(UIState.self) private var ui
     @Environment(AppServices.self) private var services
     @State private var drag: CGFloat = 0
+    /// Inside the tab bar's accessory (iOS 26.1+): the system draws the glass capsule, so keep it compact.
+    var inAccessory = false
 
     var body: some View {
         if let song = player.currentSong {
             HStack(spacing: 12) {
-                ArtworkView(key: song.artworkKey, radius: 8).frame(width: 42, height: 42)
+                ArtworkView(key: song.artworkKey, radius: inAccessory ? 6 : 8).frame(width: inAccessory ? 32 : 42, height: inAccessory ? 32 : 42)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(song.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                     Text(song.displayArtist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -39,7 +41,7 @@ struct MiniPlayerBar: View {
                     .accessibilityLabel("Next")
             }
             .foregroundStyle(.primary)
-            .padding(.horizontal, 12).padding(.vertical, 8)
+            .padding(.horizontal, inAccessory ? 10 : 12).padding(.vertical, inAccessory ? 2 : 8)
             .overlay(alignment: .bottom) {
                 GeometryReader { geo in
                     Capsule().fill(services.theme.accent)
@@ -47,7 +49,7 @@ struct MiniPlayerBar: View {
                 }
                 .frame(height: 2).padding(.horizontal, 14)
             }
-            .glass(radius: 16)
+            .modifier(GlassUnlessAccessory(on: !inAccessory))
             .contentShape(Rectangle())
             .onTapGesture { ui.showNowPlaying = true }
             .gesture(DragGesture(minimumDistance: 12)
@@ -65,4 +67,9 @@ struct MiniPlayerBar: View {
     private var progress: CGFloat {
         player.duration > 0 ? CGFloat(min(1, player.currentTime / player.duration)) : 0
     }
+}
+
+private struct GlassUnlessAccessory: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View { if on { content.glass(radius: 16) } else { content } }
 }

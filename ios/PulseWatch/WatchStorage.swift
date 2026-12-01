@@ -65,6 +65,13 @@ final class WatchStorage {
         deleteFiles(dropped)
     }
 
+    func removeAll() {
+        let all = Set(manifests.flatMap { $0.items.map(\.id) })
+        manifests = []
+        save()
+        deleteFiles(all.union(files.keys))
+    }
+
     /// A file finished arriving and was already moved into `directory` (see WatchSessionManager).
     func fileArrived(songID: SongID, at url: URL) {
         files[songID] = url

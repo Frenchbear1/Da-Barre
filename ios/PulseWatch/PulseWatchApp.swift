@@ -19,21 +19,24 @@ struct PulseWatchApp: App {
     }
 }
 
-/// Vertical pages (watchOS 10 style): what the phone is playing, playlists on the watch, and
-/// "add from iPhone". If something is playing locally, the local player comes first.
+/// Three groups you swipe between left/right; each scrolls up/down (Digital Crown):
+///   Now Playing  -  On Watch (downloads, plays without the phone)  -  From iPhone (pick what to download)
 struct WatchRootView: View {
     @Environment(WatchPlayer.self) private var player
-    @State private var page = 0
+    @Environment(WatchStorage.self) private var storage
+    @State private var page = WatchPage.nowPlaying
 
     var body: some View {
         NavigationStack {
             TabView(selection: $page) {
-                RemoteView().tag(0)
-                OnWatchView().tag(1)
-                SyncFromPhoneView().tag(2)
+                NowPlayingPage().tag(WatchPage.nowPlaying)
+                OnWatchView().tag(WatchPage.onWatch)
+                SyncFromPhoneView().tag(WatchPage.fromPhone)
             }
-            .tabViewStyle(.verticalPage)
+            .tabViewStyle(.page)
         }
-        .onChange(of: player.isActive) { _, active in if active { page = 1 } }
+        .onAppear { if storage.manifests.isEmpty && !player.isActive && !WatchSessionManager.shared.phoneNowPlaying.hasSong { page = .fromPhone } }
     }
 }
+
+enum WatchPage: Hashable { case nowPlaying, onWatch, fromPhone }

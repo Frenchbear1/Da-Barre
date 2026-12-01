@@ -50,7 +50,10 @@ final class PhoneWatchSession: NSObject {
 
     func sendPlaylistList() {
         guard let s = session, s.isReachable, let services else { return }
-        if let data = WatchCoding.encode(services.library.makeSnapshot().playlists.filter { !$0.isFolder }) {
+        let lib = services.library
+        let liked = LibrarySnapshot.PlaylistSummary(id: LibrarySnapshot.likedSongsID, name: "Liked Songs", folderPath: "",
+                                                    songCount: lib.likedSongIDs.count, accentHex: "#ff4f8b", artworkFile: nil, isFolder: false)
+        if let data = WatchCoding.encode([liked] + lib.makeSnapshot().playlists.filter { !$0.isFolder && $0.id != LibrarySnapshot.likedSongsID }) {
             s.sendMessage([WatchKeys.playlists: data], replyHandler: nil, errorHandler: nil)
         }
     }
@@ -58,20 +61,23 @@ final class PhoneWatchSession: NSObject {
     /// Copy a playlist to the watch. Large lossless files are converted to AAC first: watch storage
     /// is small and transfers go over Bluetooth/Wi-Fi in the background, so smaller is faster.
     func syncPlaylist(_ playlistID: String) {
+        let isLiked = playlistID == LibrarySnapshot.likedSongsID
         guard let s = session, s.isPaired, s.isWatchAppInstalled, let services,
-              let playlist = services.library.db.playlists[playlistID] else {
+              isLiked || services.library.db.playlists[playlistID] != nil else {
             services?.ui.toast = "Pair an Apple Watch with Da Barre installed to sync"
             return
         }
         let library = services.library
-        let songs = library.db.songIDs(in: .playlist(playlistID)).compactMap { library.song($0) }
+        let name = isLiked ? "Liked Songs" : (library.db.playlists[playlistID]?.name ?? "Playlist")
+        let ids = isLiked ? library.likedSongIDs : library.db.songIDs(in: .playlist(playlistID))
+        let songs = ids.compactMap { library.song($0) }
         let items = songs.map { WatchSyncManifest.Item(id: $0.id, title: $0.title, artist: $0.displayArtist,
                                                        duration: $0.duration, fileName: $0.id) }   // watch adds the extension it receives
-        let accent = AccentPalette.tuned(library.accentHex(forArtwork: library.artworkKey(for: .playlist(playlistID)))).hex
-        let manifest = WatchSyncManifest(id: playlistID, name: playlist.name, accentHex: accent, items: items)
+        let accent = isLiked ? "#ff4f8b" : AccentPalette.tuned(library.accentHex(forArtwork: library.artworkKey(for: .playlist(playlistID)))).hex
+        let manifest = WatchSyncManifest(id: playlistID, name: name, accentHex: accent, items: items)
         if let data = WatchCoding.encode(manifest) { s.transferUserInfo([WatchKeys.manifest: data]) }
 
-        services.ui.toast = "Sending “\(playlist.name)” to Apple Watch"
+        services.ui.toast = "Sending “\(name)” to Apple Watch"
         pendingTransfers += songs.count
         let files = songs.compactMap { song in library.fileURL(for: song).map { (song.id, $0) } }
         Task.detached(priority: .utility) {

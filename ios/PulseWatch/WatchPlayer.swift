@@ -55,6 +55,37 @@ final class WatchPlayer {
 
     func togglePlayPause() { isPlaying ? pause() : resume() }
 
+    /// Every downloaded song, shuffled.
+    func playAllDownloads() {
+        let st = WatchStorage.shared
+        var seen = Set<SongID>()
+        let items = st.manifests.flatMap { st.availableItems(in: $0) }.filter { seen.insert($0.id).inserted }
+        guard !items.isEmpty else { return }
+        play(WatchSyncManifest(id: "all-downloads", name: "All downloads", accentHex: AccentPalette.defaultHex, items: items), shuffle: true)
+    }
+
+    /// Songs after the current one.
+    var upNext: [WatchSyncManifest.Item] { queue.indices.contains(index + 1) ? Array(queue[(index + 1)...]) : [] }
+
+    func jump(to id: SongID) {
+        guard let i = queue.firstIndex(where: { $0.id == id }) else { return }
+        index = i; load(autoplay: true)
+    }
+
+    /// Shuffles what's left after the current song.
+    func shuffleRest() {
+        guard index + 1 < queue.count else { return }
+        queue.replaceSubrange((index + 1)..., with: queue[(index + 1)...].shuffled())
+    }
+
+    func setVolume(_ v: Float) { player.volume = max(0, min(1, v)) }
+
+    /// 0...1 through the current song.
+    var progress: Double {
+        let t = player.currentTime().seconds, d = current?.duration ?? 0
+        return d > 0 && t.isFinite ? min(1, t / d) : 0
+    }
+
     func resume() {
         guard current != nil else { return }
         if player.currentItem == nil { load(autoplay: true); return }

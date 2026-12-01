@@ -19,6 +19,7 @@ final class PlaybackSoundTests: XCTestCase {
 
     func testPlaybackProducesSound() async throws {
         let docs = LibraryStore.documentsURL
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
         try writeTone(to: docs.appendingPathComponent("tone-test.wav"))
         let library = LibraryStore.shared
         await library.load()

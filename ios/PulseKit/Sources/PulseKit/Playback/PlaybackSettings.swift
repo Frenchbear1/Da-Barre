@@ -2,7 +2,7 @@ import Foundation
 
 /// Playback preferences (web: the playback half of DEFAULTS in core.js).
 public struct PlaybackSettings: Codable, Sendable, Equatable {
-    public var volume: Float = 0.8
+    public var volume: Float = 1.0
     public var muted = false
     /// 0.5 ... 2.0
     public var speed: Float = 1
