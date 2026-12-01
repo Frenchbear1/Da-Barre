@@ -46,11 +46,12 @@ jobs:
       - name: API key
         run: |
           mkdir -p ~/private_keys
-          echo "${{ secrets.ASC_KEY_P8 }}" > ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
+          # Strip Windows line endings and blank lines (Xcode's key reader is stricter than openssl).
+          printf '%s\n' "${{ secrets.ASC_KEY_P8 }}" | tr -d '\r' | sed '/^[[:space:]]*$/d' > ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
           # Sanity checks (prints no secret content)
           F=~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
           echo "key id length: $(printf %s "${{ secrets.ASC_KEY_ID }}" | wc -c)  issuer length: $(printf %s "${{ secrets.ASC_ISSUER_ID }}" | wc -c)"
-          echo "p8 lines: $(wc -l < $F)  first: $(head -1 $F | tr -d '\r')  last: $(tail -1 $F | tr -d '\r')"
+          echo "p8 lines: $(wc -l < $F)  CR chars in secret: $(printf %s "${{ secrets.ASC_KEY_P8 }}" | tr -cd '\r' | wc -c)"
           openssl pkey -in $F -noout && echo "p8 parses OK" || echo "p8 does NOT parse"
           python3 .github/scripts/asc_check.py "${{ secrets.ASC_KEY_ID }}" "${{ secrets.ASC_ISSUER_ID }}" $F
 
