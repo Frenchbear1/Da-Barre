@@ -11,8 +11,10 @@ def rd(i):
     n = der[i + 1]; v = der[i + 2:i + 2 + n]; return v.lstrip(b"\0").rjust(32, b"\0"), i + 2 + n
 r, i = rd(i); s, _ = rd(i)
 tok = (h + b"." + p + b"." + b(r + s)).decode()
-req = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/apps?limit=5", headers={"Authorization": "Bearer " + tok})
-try:
-    d = json.load(urllib.request.urlopen(req)); print("ASC key works. Apps:", [a["attributes"]["bundleId"] for a in d["data"]])
-except urllib.error.HTTPError as e:
-    print("ASC key REJECTED:", e.code, e.read().decode()[:300]); sys.exit(1)
+for path in ["/v1/apps?limit=5", "/v1/bundleIds?limit=50", "/v1/certificates?limit=20", "/v1/profiles?limit=20"]:
+    req = urllib.request.Request("https://api.appstoreconnect.apple.com" + path, headers={"Authorization": "Bearer " + tok})
+    try:
+        d = json.load(urllib.request.urlopen(req))
+        print("OK", path, [x["attributes"].get("identifier") or x["attributes"].get("bundleId") or x["attributes"].get("certificateType") or x["attributes"].get("name") for x in d["data"]])
+    except urllib.error.HTTPError as e:
+        print("FAIL", path, e.code, e.read().decode()[:400])
