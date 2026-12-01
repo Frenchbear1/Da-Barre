@@ -1,7 +1,7 @@
 # Builds the native iPhone app (ios/) on a GitHub Mac and uploads it to TestFlight. No Mac needed.
 #
 # One-time setup (repo Settings > Secrets and variables > Actions):
-#   Secrets:   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (the whole .p8 file), APPLE_TEAM_ID
+#   Secrets:   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (the whole .p8 file). Team and bundle ID default to David's.
 #   Variables: IOS_BUNDLE_ID   e.g. com.davidlabarre.dabarre (must match the app record in App Store Connect)
 #              CARPLAY_APPROVED  set to "true" once Apple grants the CarPlay Audio entitlement
 # Then Actions > TestFlight > Run workflow.
@@ -25,8 +25,8 @@ jobs:
 
       - name: Configure project
         env:
-          TEAM: ${{ secrets.APPLE_TEAM_ID }}
-          BUNDLE: ${{ vars.IOS_BUNDLE_ID }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID || 'N24CJAPYYP' }}
+          BUNDLE: ${{ vars.IOS_BUNDLE_ID || 'com.davidlabarre.dabarre' }}
           CARPLAY: ${{ vars.CARPLAY_APPROVED }}
         run: |
           set -e
@@ -66,7 +66,7 @@ jobs:
           <plist version="1.0"><dict>
             <key>method</key><string>app-store-connect</string>
             <key>destination</key><string>upload</string>
-            <key>teamID</key><string>${{ secrets.APPLE_TEAM_ID }}</string>
+            <key>teamID</key><string>${{ secrets.APPLE_TEAM_ID || 'N24CJAPYYP' }}</string>
             <key>signingStyle</key><string>automatic</string>
           </dict></plist>
           EOF
