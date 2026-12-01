@@ -42,6 +42,13 @@ h1{font-size:18px;margin:0 0 4px}p.sub{margin:0 0 14px;color:#8a8a94;text-align:
 .cr{padding:10px 0 6px}.cr h4{margin:0 18px 8px;font-size:17px;font-weight:600}.crow{display:flex;gap:14px;padding:0 18px 8px;overflow-x:auto;scrollbar-width:none}.crow::-webkit-scrollbar{display:none}
 .cv{width:112px;flex:none;cursor:pointer;transition:transform .12s}.cv:active{transform:scale(.94)}.cv .im{width:112px;height:112px;border-radius:10px;display:grid;place-items:center;color:#fff;font-size:30px;box-shadow:inset 0 0 0 1px #ffffff14}.cv b{display:block;font-size:14px;font-weight:500;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cv small{color:var(--tx2);font-size:12px}
 .ps{display:flex;gap:12px;padding:12px 16px}.ps div{flex:1;height:52px;border-radius:14px;background:#1c1c1e;display:flex;align-items:center;justify-content:center;gap:10px;font-size:17px;font-weight:600;cursor:pointer}.ps div:active{background:#2c2c2e}
+.dash{flex:1;display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;padding:18px;background:radial-gradient(700px 400px at 70% 30%,#0f2a2a,#04060a 70%)}
+.wg{border-radius:22px;background:#ffffff0d;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px;text-align:center;overflow:hidden}
+.wg .cv2{width:110px;height:110px;border-radius:14px;display:grid;place-items:center;font-size:40px;color:#fff;box-shadow:0 10px 24px #0008}
+.wg .tt{font-size:14px;font-weight:600;margin:10px 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.wg .tr{display:flex;width:100%;justify-content:space-around}.wg .tr span{cursor:pointer;display:grid;place-items:center;width:44px;height:36px}.wg .tr svg{fill:#fff}
+.wg .p{font-size:13px;color:#ffffff66;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.wg .c{font-size:19px;font-weight:700;margin:8px 0;line-height:1.25;transition:opacity .3s}.wg .n{font-size:15px;font-weight:500;color:#ffffff73;line-height:1.3}
+.clock{position:relative;width:150px;height:150px}.clock i{position:absolute;left:50%;top:50%;transform-origin:0 0;background:#fff;border-radius:2px}
 .empty{padding:60px 20px;text-align:center;color:var(--tx2)}.empty b{display:block;color:#fff;font-size:20px;margin-bottom:4px}
 /* Now Playing: blurred artwork backdrop like the system template */
 .npw{flex:1;display:flex;padding:20px 24px 16px;gap:26px;position:relative;overflow:hidden;background:#000}
@@ -81,7 +88,7 @@ const PL={ // playlists & folders
 const FOLD={'Christian':['Singing for the Lord','Worship Night'],'Driving':['Road Trip','Chill Evenings']};
 const ALB=[...new Set(S.map(s=>s.al))].map(n=>({n,a:S.find(s=>s.al===n).a,songs:S.map((s,i)=>s.al===n?i:-1).filter(i=>i>=0),g:S.find(s=>s.al===n).g}));
 const ART=[...new Set(S.map(s=>s.a))].map(n=>({n,songs:S.map((s,i)=>s.a===n?i:-1).filter(i=>i>=0),g:S.find(s=>s.a===n).g}));
-const st={dly:true,cov:false,home:false,anim:'',tab:0,stack:[],cur:0,queue:[0,1,2,3,8,9],qi:0,playing:true,pos:42,shuffle:false,rep:0,liked:false,rate:1,delay:0.6,size:1};
+const st={dash:false,dly:true,cov:false,home:false,anim:'',tab:0,stack:[],cur:0,queue:[0,1,2,3,8,9],qi:0,playing:true,pos:42,shuffle:false,rep:0,liked:false,rate:1,delay:0.6,size:1};
 const RATES=[1,1.25,1.5,2,0.75];
 const $=s=>document.querySelector(s);const f=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
@@ -117,6 +124,11 @@ NEXT='<svg width="38" height="38" viewBox="0 0 24 24"><path d="M5 5v14l10-7zM16 
 function draw(){
  const top=st.stack[st.stack.length-1];const inApp=!st.home;
  const dock=`<div class="dock"><div class="st"><div class="clk">9:41</div><div class="sg"><span>LTE</span><span>▮▮▮</span></div></div><div class="ic" style="background:#1c1c1e" data-do="x">🗺️</div><div class="ic logo" data-do="app"><b>DB</b></div><div class="ic" style="background:#1c1c1e" data-do="x">📞</div><div class="sp"></div><div class="hm" data-do="home"><i></i></div></div>`;
+ if(st.dash){
+  const s=song(),i=lyr(),L=k=>LY[k]===undefined?'':esc(LY[k]);const d=new Date(),h=(d.getHours()%12+d.getMinutes()/60)*30,m=d.getMinutes()*6;
+  const ticks=[...Array(12)].map((_,k)=>`<i style="width:3px;height:12px;margin:-6px 0 0 -1.5px;transform:rotate(${k*30}deg) translateY(-62px);opacity:.8"></i>`).join('');
+  $('#car').innerHTML=dock+`<div class="dash"><div class="wg" style="background:transparent"><div class="clock">${ticks}<i style="width:4px;height:42px;margin-left:-2px;transform:rotate(${h+180}deg)"></i><i style="width:3px;height:60px;margin-left:-1.5px;transform:rotate(${m+180}deg)"></i></div></div><div class="wg"><div class="cv2" style="background:${grad(s.g)}">♪</div><div class="tt">${esc(s.t)} - ${esc(s.a)}</div><div class="tr"><span data-do="prev">${PREV.replace(/38/g,'24')}</span><span data-do="pp">${(st.playing?PAUSE:PLAY).replace(/46/g,'30')}</span><span data-do="next">${NEXT.replace(/38/g,'24')}</span></div></div><div class="wg"><div class="p">${L(i-1)}</div><div class="c">${i<0?'♪':L(i)||'♪'}</div><div class="n">${L(i+1)}</div></div></div>`;
+  fit();$('#note').textContent='CarPlay Dashboard (iOS 26): your Now Playing and Lyrics widgets next to the clock. The same two widgets side by side make the StandBy look.';return}
  if(st.home){
   const ic=(bg,e,n,act)=>`<div class="ap" data-do="${act||'x'}"><div class="ic" style="background:${bg}">${e}</div>${n}</div>`;
   $('#car').innerHTML=dock+`<div class="home">${ic('linear-gradient(#34c759,#0a8f3a)','🗺️','Maps')+ic('linear-gradient(#ff5f6d,#c0267a)','♫','Music')+ic('linear-gradient(#5b8cff,#7a3cff)','<b style="font-size:26px;color:#fff">DB</b>','Da Barre','app')+ic('linear-gradient(#34c759,#1d9b45)','📞','Phone')+ic('linear-gradient(#32d74b,#0a8f3a)','💬','Messages')+ic('linear-gradient(#bf5af2,#6e2aa8)','🎙️','Podcasts')+ic('linear-gradient(#0a84ff,#0050c8)','📅','Calendar')+ic('linear-gradient(#636366,#3a3a3c)','⚙️','Settings')}</div>`;
@@ -136,8 +148,8 @@ function draw(){
  $('#note').textContent=top&&top.v==='np'?notes.np:top&&top.v==='lyr'?notes.lyr:notes.default;
 }
 document.addEventListener('click',e=>{const el=e.target.closest('[data-do]');if(!el)return;const a=el.dataset.do;
- if(a==='home'){st.home=true}
- else if(a==='app'){st.home=false}
+ if(a==='home'){st.home=true;st.dash=false}
+ else if(a==='app'){st.home=false;st.dash=false}
  else if(a==='x'){return}
  else if(a==='tab'){st.tab=+el.dataset.i;st.stack=[];st.anim='pop'}
  else if(a==='back'){st.stack.pop();st.anim='pop'}
@@ -158,11 +170,12 @@ document.addEventListener('click',e=>{const el=e.target.closest('[data-do]');if(
  draw()});
 setInterval(()=>{if(!st.playing)return;const s=song();st.pos+=.25*st.rate;if(st.pos>=s.d){st.qi=(st.qi+1)%st.queue.length;st.pos=0}
  const top=st.stack[st.stack.length-1];if(top&&top.v==='np'){const p=$('.prog i');if(p){p.style.width=st.pos/s.d*100+'%';const t=document.querySelectorAll('.times span');t[0].textContent=f(st.pos);t[1].textContent='-'+f(s.d-st.pos)}}
+ else if(st.dash){const i=lyr();if(i!==st._li){st._li=i;draw()}}
  else if(top&&top.v==='lyr'){const i=lyr();if(i!==st._li){st._li=i;draw()}}},250);
 function fit(){const c=$('#bez');const w=Math.min(1,(innerWidth-30)/836)*st.size;c.style.transform=`scale(${w})`;c.parentElement.style.height=(512*w)+'px'}
 addEventListener('resize',fit);
 // toolbar: jump straight to a screen
-const bar=$('#bar');[['Home',()=>{st.home=true}],['Recents',()=>{st.tab=0;st.stack=[]}],['Playlists',()=>{st.tab=1;st.stack=[]}],['Folder',()=>{st.tab=1;st.stack=[{v:'fold',n:'Christian'}]}],['Playlist',()=>{st.tab=1;st.stack=[{v:'fold',n:'Christian'},{v:'pl',n:'Singing for the Lord'}]}],['Library',()=>{st.tab=2;st.stack=[]}],['Albums',()=>{st.tab=2;st.stack=[{v:'albums'}]}],['Now Playing',()=>{st.stack=[{v:'np'}]}],['Up Next',()=>{st.stack=[{v:'np'},{v:'upnext'}]}],['Lyrics',()=>{st.pos=30;st.stack=[{v:'np'},{v:'lyr'}]}]].forEach(([n,fn])=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{st.home=false;fn();draw()};bar.appendChild(b)});
+const bar=$('#bar');[['Home',()=>{st.home=true}],['Dashboard',()=>{st.dash=true}],['Recents',()=>{st.tab=0;st.stack=[]}],['Playlists',()=>{st.tab=1;st.stack=[]}],['Folder',()=>{st.tab=1;st.stack=[{v:'fold',n:'Christian'}]}],['Playlist',()=>{st.tab=1;st.stack=[{v:'fold',n:'Christian'},{v:'pl',n:'Singing for the Lord'}]}],['Library',()=>{st.tab=2;st.stack=[]}],['Albums',()=>{st.tab=2;st.stack=[{v:'albums'}]}],['Now Playing',()=>{st.stack=[{v:'np'}]}],['Up Next',()=>{st.stack=[{v:'np'},{v:'upnext'}]}],['Lyrics',()=>{st.pos=30;st.stack=[{v:'np'},{v:'lyr'}]}]].forEach(([n,fn])=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{st.home=false;st.dash=false;fn();draw()};bar.appendChild(b)});
 const dl=document.createElement('label');dl.style.cssText='display:flex;gap:6px;align-items:center;font-size:13px;color:#c9c9d0';dl.innerHTML='<input type="checkbox" checked> Settings: delay buttons on CarPlay lyrics';dl.firstChild.onchange=e=>{st.dly=e.target.checked;draw()};bar.appendChild(dl);window._dl=dl.firstChild;
 const lt=document.createElement('select');[['Browse: Lists',0],['Browse: Covers',1]].forEach(([n,v])=>lt.add(new Option(n,v)));lt.onchange=()=>{st.cov=lt.value==='1';draw()};bar.appendChild(lt);
 const sel=document.createElement('select');[['Small car (800×480)',1],['Large screen',1.25],['Fit width',.85]].forEach(([n,v])=>sel.add(new Option(n,v)));sel.onchange=()=>{st.size=+sel.value;fit()};bar.appendChild(sel);
