@@ -52,11 +52,14 @@ struct NowPlayingView: View {
         })
         .sheet(item: $panel) { p in
             switch p {
-            case .queue: QueueView().presentationDetents([.medium, .large]).presentationBackground(.ultraThinMaterial)
-            case .sound: SoundSheet().presentationDetents([.medium, .large]).presentationBackground(.ultraThinMaterial)
-            case .info: if let song { SongInfoSheet(song: song).presentationDetents([.medium]).presentationBackground(.ultraThinMaterial) }
+            case .queue: QueueView().globalPresentations(layer: 2).presentationDetents([.medium, .large]).presentationBackground(.ultraThinMaterial)
+            case .sound: SoundSheet().globalPresentations(layer: 2).presentationDetents([.medium, .large]).presentationBackground(.ultraThinMaterial)
+            case .info: if let song { SongInfoSheet(song: song).globalPresentations(layer: 2).presentationDetents([.medium]).presentationBackground(.ultraThinMaterial) }
             }
         }
+        .globalPresentations(layer: 1)
+        .onChange(of: panel) { _, p in ui.nowPlayingPanelOpen = p != nil }
+        .onDisappear { ui.nowPlayingPanelOpen = false }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: showLyrics)
         .onChange(of: ui.showQueue) { _, v in if v { panel = .queue; ui.showQueue = false } }
     }
@@ -173,9 +176,15 @@ struct NowPlayingView: View {
                 .accessibilityLabel("Previous")
             Spacer()
             Button { player.togglePlayPause() } label: {
-                Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: 76)).symbolRenderingMode(.hierarchical)
-                    .contentTransition(.symbolEffect(.replace.downUp))
+                // No symbol "replace" transition: it rendered a small copy of the old icon at the
+                // top-left for a frame (the flash). A plain cross-fade on a fixed frame instead.
+                ZStack {
+                    Image(systemName: "pause.circle.fill").opacity(player.isPlaying ? 1 : 0)
+                    Image(systemName: "play.circle.fill").opacity(player.isPlaying ? 0 : 1)
+                }
+                .font(.system(size: 76)).symbolRenderingMode(.hierarchical)
+                .frame(width: 84, height: 84)
+                .animation(.easeInOut(duration: 0.15), value: player.isPlaying)
             }
             .sensoryFeedback(.impact(weight: .medium), trigger: player.isPlaying)
             .accessibilityLabel(player.isPlaying ? "Pause" : "Play")

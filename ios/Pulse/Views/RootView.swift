@@ -22,15 +22,9 @@ struct RootView: View {
                 tab(.settings) { SettingsView() }
                     .tabItem { Label("Settings", systemImage: "gearshape.fill") }
             }
-            if let t = ui.toast {
-                ToastView(text: t).padding(.bottom, 140).zIndex(2)
-            }
         }
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: ui.toast)
+        .globalPresentations(layer: 0, toastPadding: 140)
         .fullScreenCover(isPresented: $ui.showNowPlaying) { NowPlayingView() }
-        .sheet(item: Binding(get: { ui.addToPlaylist.map(SongIDList.init) }, set: { ui.addToPlaylist = $0?.ids })) { list in
-            AddToPlaylistSheet(songIDs: list.ids)
-        }
         .overlay {
             if !library.isLoaded { ProgressView().controlSize(.large) }
         }
@@ -51,7 +45,35 @@ struct RootView: View {
     }
 }
 
-private struct SongIDList: Identifiable {
+/// "Add to playlist" sheet and toasts, hosted by the topmost layer (tabs, Now Playing, or a panel
+/// on Now Playing) - a sheet attached to a view that's covered can't show until it's uncovered.
+struct GlobalPresentations: ViewModifier {
+    @Environment(UIState.self) private var ui
+    let layer: Int
+    var toastPadding: CGFloat = 40
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) {
+                if ui.topLayer == layer, let t = ui.toast {
+                    ToastView(text: t).padding(.bottom, toastPadding).transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: ui.toast)
+            .sheet(item: Binding(get: { ui.topLayer == layer ? ui.addToPlaylist.map(SongIDList.init) : nil },
+                                 set: { ui.addToPlaylist = $0?.ids })) { list in
+                AddToPlaylistSheet(songIDs: list.ids)
+            }
+    }
+}
+
+extension View {
+    func globalPresentations(layer: Int, toastPadding: CGFloat = 40) -> some View {
+        modifier(GlobalPresentations(layer: layer, toastPadding: toastPadding))
+    }
+}
+
+struct SongIDList: Identifiable {
     let ids: [SongID]
     var id: String { ids.joined(separator: ",") }
 }

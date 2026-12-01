@@ -9,7 +9,7 @@ import AVFoundation
 final class PlaybackSoundTests: XCTestCase {
     private func writeTone(to url: URL, seconds: Double = 4, rate: Double = 44_100) throws {
         let fmt = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)!
-        let file = try AVAudioFile(forWriting: url, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: rate, AVNumberOfChannelsKey: 2])
+        let file = try AVAudioFile(forWriting: url, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false], commonFormat: .pcmFormatFloat32, interleaved: false)
         let n = AVAudioFrameCount(seconds * rate)
         let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: n)!
         buf.frameLength = n
@@ -19,7 +19,7 @@ final class PlaybackSoundTests: XCTestCase {
 
     func testPlaybackProducesSound() async throws {
         let docs = LibraryStore.documentsURL
-        try writeTone(to: docs.appendingPathComponent("tone-test.m4a"))
+        try writeTone(to: docs.appendingPathComponent("tone-test.wav"))
         let library = LibraryStore.shared
         await library.load()
         await library.rescan(rootID: LibraryRoot.documentsID)

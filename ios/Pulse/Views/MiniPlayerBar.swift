@@ -27,9 +27,12 @@ struct MiniPlayerBar: View {
                 .sensoryFeedback(.impact(weight: .light), trigger: library.isLiked(song.id))
                 .accessibilityLabel(library.isLiked(song.id) ? "Unlike" : "Like")
                 Button { player.togglePlayPause() } label: {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.title3).frame(width: 36, height: 36)
-                        .contentTransition(.symbolEffect(.replace))
+                    ZStack {
+                        Image(systemName: "pause.fill").opacity(player.isPlaying ? 1 : 0)
+                        Image(systemName: "play.fill").opacity(player.isPlaying ? 0 : 1)
+                    }
+                    .font(.title3).frame(width: 36, height: 36)
+                    .animation(.easeInOut(duration: 0.15), value: player.isPlaying)
                 }
                 .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
                 Button { player.next() } label: { Image(systemName: "forward.fill") }

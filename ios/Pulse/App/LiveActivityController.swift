@@ -38,6 +38,13 @@ final class LiveActivityController {
         }
     }
 
+    /// Ends Live Activities left over from earlier runs (the app may have been killed while one was up).
+    func endStale() {
+        for a in Activity<NowPlayingActivityAttributes>.activities where a.id != activity?.id {
+            Task { await a.end(nil, dismissalPolicy: .immediate) }
+        }
+    }
+
     func end() {
         endTask?.cancel()
         lastState = nil

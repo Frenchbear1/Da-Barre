@@ -10,5 +10,12 @@ struct PulseWidgetsBundle: WidgetBundle {
         UpNextWidget()
         NowPlayingAccessoryWidget()
         NowPlayingLiveActivity()
+        if #available(iOS 18.0, *) {
+            PlayPauseControl()
+            NextSongControl()
+            PreviousSongControl()
+            ShuffleLikedControl()
+            OpenDaBarreControl()
+        }
     }
 }

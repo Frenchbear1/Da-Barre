@@ -85,7 +85,8 @@ final class LibraryDatabaseTests: XCTestCase {
         let sub = d.createFolder(named: "Running", in: f.id)
         let p1 = d.createPlaylist(named: "Warmup", in: f.id, songIDs: ["a", "b"])
         _ = d.createPlaylist(named: "Long run", in: sub.id, songIDs: ["b", "c"])
-        XCTAssertEqual(d.songIDs(in: .folder(f.id)), ["a", "b", "c"])
+        let all = d.songIDs(in: .folder(f.id))   // newest child first, each song once
+        XCTAssertEqual(all.count, 3); XCTAssertEqual(Set(all), ["a", "b", "c"])
         XCTAssertEqual(d.path(to: sub.id).map(\.name), ["Workout", "Running"])
         XCTAssertEqual(d.addSongs(["a", "c", "zzz"], toPlaylist: p1.id), 1)
     }

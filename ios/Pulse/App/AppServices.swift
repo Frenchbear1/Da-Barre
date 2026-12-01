@@ -1,5 +1,6 @@
 import SwiftUI
 import WidgetKit
+import ActivityKit
 import PulseKit
 
 /// Wires the shared pieces together: library <-> player <-> widgets / Live Activity / watch.
@@ -30,6 +31,15 @@ final class AppServices {
 
     private init() {
         appearance = SettingsStore<AppearanceSettings>(key: "pulse.appearance").load(or: AppearanceSettings())
+        // Swiped away from the app switcher: clear the Dynamic Island / Lock Screen player.
+        NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                let s = AppServices.shared
+                s.player.shutdown()
+                s.liveActivity.end()
+                Activity<NowPlayingActivityAttributes>.activities.forEach { a in Task { await a.end(nil, dismissalPolicy: .immediate) } }
+            }
+        }
     }
 
     /// Idempotent; also awaited by intents when the app was launched in the background.
@@ -42,6 +52,7 @@ final class AppServices {
 
     private func boot() async {
         await library.load()
+        liveActivity.endStale()
         player.attach(library: library)
         player.onStateChange = { [weak self] change in self?.playerChanged(change) }
         library.onDidChange = { [weak self] in self?.libraryChanged() }
@@ -60,7 +71,7 @@ final class AppServices {
             let art = player.currentSong?.artworkKey.flatMap { library.artwork.exportWidgetThumbnail($0) }
             let snap = player.snapshot(artworkFile: art)
             widgets.publish(snap)
-            liveActivity.update(with: snap, enabled: appearance.liveActivity)
+            liveActivity.update(with: snap, enabled: appearance.showsExtraLiveActivity)
             watch.sendNowPlaying(snap)
             if change == .track { publishLyricsForWidget() }
         case .position:
@@ -68,7 +79,7 @@ final class AppServices {
             let snap = player.snapshot(artworkFile: player.currentSong?.artworkKey.flatMap { library.artwork.exportWidgetThumbnail($0) })
             widgets.publish(snap, reloadTimelines: false)
             widgets.nudgeLyrics()
-            liveActivity.update(with: snap, enabled: appearance.liveActivity)
+            liveActivity.update(with: snap, enabled: appearance.showsExtraLiveActivity)
         }
         CarPlayCoordinator.shared.playerChanged(change)
     }
@@ -185,5 +196,10 @@ final class UIState {
     }
     /// Songs waiting for the "Add to playlist" sheet.
     var addToPlaylist: [SongID]?
+    /// A sheet is up on top of Now Playing (queue, sound, info). Global sheets and toasts are
+    /// presented by whatever is topmost, so they never wait for Now Playing to close.
+    var nowPlayingPanelOpen = false
+    /// 0 = main tabs, 1 = Now Playing, 2 = a panel on top of Now Playing.
+    var topLayer: Int { showNowPlaying ? (nowPlayingPanelOpen ? 2 : 1) : 0 }
     @ObservationIgnored private var toastTask: Task<Void, Never>?
 }

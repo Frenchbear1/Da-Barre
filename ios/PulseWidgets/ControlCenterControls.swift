@@ -1,0 +1,57 @@
+import SwiftUI
+import WidgetKit
+import AppIntents
+
+// Control Center / Lock Screen / Action button controls (iOS 18+). Each button runs its intent in
+// the app's process, so playback reacts without opening Da Barre (except "Open Da Barre").
+
+@available(iOS 18.0, *)
+struct PlayPauseControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "DaBarre.PlayPause") {
+            ControlWidgetButton(action: PlayPauseIntent()) { Label("Play / Pause", systemImage: "playpause.fill") }
+        }
+        .displayName("Play / Pause")
+        .description("Play or pause Da Barre.")
+    }
+}
+
+@available(iOS 18.0, *)
+struct NextSongControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "DaBarre.Next") {
+            ControlWidgetButton(action: NextTrackIntent()) { Label("Next Song", systemImage: "forward.fill") }
+        }
+        .displayName("Next Song")
+    }
+}
+
+@available(iOS 18.0, *)
+struct PreviousSongControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "DaBarre.Previous") {
+            ControlWidgetButton(action: PreviousTrackIntent()) { Label("Previous Song", systemImage: "backward.fill") }
+        }
+        .displayName("Previous Song")
+    }
+}
+
+@available(iOS 18.0, *)
+struct ShuffleLikedControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "DaBarre.ShuffleLiked") {
+            ControlWidgetButton(action: ShuffleLikedIntent()) { Label("Shuffle Liked", systemImage: "heart.circle.fill") }
+        }
+        .displayName("Shuffle Liked Songs")
+    }
+}
+
+@available(iOS 18.0, *)
+struct OpenDaBarreControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "DaBarre.Open") {
+            ControlWidgetButton(action: OpenDaBarreIntent()) { Label("Da Barre", systemImage: "music.note") }
+        }
+        .displayName("Open Da Barre")
+    }
+}

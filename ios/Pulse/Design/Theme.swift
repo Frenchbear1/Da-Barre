@@ -28,7 +28,15 @@ struct AppearanceSettings: Codable, Equatable {
     var partnerHex: String?
     var background: Background = .aurora
     var preset = "pulse"
+    /// Old setting (on by default) - no longer read. Apple's own Now Playing island already shows
+    /// artwork and live controls, and a second Live Activity made two islands that disagreed.
     var liveActivity = true
+    /// Da Barre's own extra Live Activity. Optional so older saved settings still decode; off unless chosen.
+    var extraLiveActivity: Bool?
+    var showsExtraLiveActivity: Bool {
+        get { extraLiveActivity ?? false }
+        set { extraLiveActivity = newValue }
+    }
     var haptics = true
     var librarySort: LibrarySort = .recent
     var libraryGrid = false

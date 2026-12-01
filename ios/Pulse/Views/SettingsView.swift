@@ -101,7 +101,10 @@ struct SettingsView: View {
 
             Section("Playback") {
                 Button { showSound = true } label: { Label("Sound: EQ, speed, crossfade…", systemImage: "slider.vertical.3") }
-                Toggle("Live Activity while playing", isOn: $services.appearance.liveActivity)
+                Toggle(isOn: $services.appearance.showsExtraLiveActivity) {
+                    Text("Extra Live Activity")
+                    Text("iPhone already shows Da Barre in the Dynamic Island and Lock Screen. This adds a second one with a like button.")
+                }
             }
 
             Section {

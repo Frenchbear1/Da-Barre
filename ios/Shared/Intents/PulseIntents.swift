@@ -153,3 +153,23 @@ struct LikeSongIntent: LiveActivityIntent {
         return .result(dialog: liked ? "Added to Liked Songs" : "Removed from Liked Songs")
     }
 }
+
+// MARK: - Control Center buttons
+
+struct ShuffleLikedIntent: AudioPlaybackIntent {
+    static var title: LocalizedStringResource = "Shuffle Liked Songs"
+    static var description = IntentDescription("Shuffles your Liked Songs in Da Barre.")
+    init() {}
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard try await commandHandler().playLibraryItem(id: LibrarySnapshot.likedSongsID, shuffle: true) else { throw PulseIntentError.notFound }
+        return .result()
+    }
+}
+
+struct OpenDaBarreIntent: AppIntent {
+    static var title: LocalizedStringResource = "Open Da Barre"
+    static var openAppWhenRun = true
+    init() {}
+    func perform() async throws -> some IntentResult { .result() }
+}

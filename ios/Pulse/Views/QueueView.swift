@@ -6,6 +6,7 @@ import PulseKit
 struct QueueView: View {
     @Environment(PlayerEngine.self) private var player
     @Environment(LibraryStore.self) private var library
+    @State private var editMode: EditMode = .inactive
 
     var body: some View {
         NavigationStack {
@@ -15,10 +16,15 @@ struct QueueView: View {
                 }
                 if !player.queue.upNext.isEmpty {
                     Section {
+                        // One row per entry (no `if` inside ForEach: that breaks drag/delete), and no tap
+                        // gesture while editing so the drag handles get the touches.
                         ForEach(Array(player.queue.upNext.enumerated()), id: \.offset) { i, id in
-                            if let s = library.song(id) {
-                                TrackRow(song: s).onTapGesture { player.jumpToUpNext(i) }.listRowBackground(Color.clear)
+                            Group {
+                                if let s = library.song(id) { TrackRow(song: s) } else { Text("Missing song").foregroundStyle(.secondary) }
                             }
+                            .contentShape(Rectangle())
+                            .onTapGesture { if editMode == .inactive { player.jumpToUpNext(i) } }
+                            .listRowBackground(Color.clear)
                         }
                         .onMove { player.moveUpNext(from: $0, to: $1) }
                         .onDelete { player.removeFromUpNext(at: $0) }
@@ -30,20 +36,25 @@ struct QueueView: View {
                         }
                     }
                 }
-                let upcoming = player.queue.upcoming(max: 200)
+                let upcoming = player.queue.upcoming(max: 200).filter { $0.orderPosition > player.queue.position }   // wrapped repeat-all part isn't editable
                 if !upcoming.isEmpty {
                     Section("Next from \(player.queue.source?.label ?? "Library")") {
-                        ForEach(upcoming, id: \.orderPosition) { entry in
-                            if let s = library.song(entry.id) {
-                                TrackRow(song: s).onTapGesture { player.jumpToContext(orderPosition: entry.orderPosition) }
-                                    .listRowBackground(Color.clear)
+                        ForEach(Array(upcoming.enumerated()), id: \.element.orderPosition) { _, entry in
+                            Group {
+                                if let s = library.song(entry.id) { TrackRow(song: s) } else { Text("Missing song").foregroundStyle(.secondary) }
                             }
+                            .contentShape(Rectangle())
+                            .onTapGesture { if editMode == .inactive { player.jumpToContext(orderPosition: entry.orderPosition) } }
+                            .listRowBackground(Color.clear)
                         }
+                        .onMove { player.moveUpcoming(from: $0, to: $1) }
+                        .onDelete { player.removeFromUpcoming(at: $0) }
                     }
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .environment(\.editMode, $editMode)
             .navigationTitle("Queue")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -56,7 +67,14 @@ struct QueueView: View {
                         }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) { EditButton() }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if !player.queue.upNext.isEmpty || player.queue.position + 1 < player.queue.order.count {
+                        Button(editMode == .active ? "Done" : "Edit") {
+                            withAnimation { editMode = editMode == .active ? .inactive : .active }
+                        }
+                        .fontWeight(editMode == .active ? .semibold : .regular)
+                    }
+                }
             }
         }
     }

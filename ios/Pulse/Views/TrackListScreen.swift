@@ -28,6 +28,12 @@ struct TrackListScreen: View {
                            onShuffle: { player.play(list, from: source, shuffle: true) })
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
             }
+            if ids.isEmpty {
+                // Below the header (not an overlay, which drew on top of it).
+                ContentUnavailableView("Nothing here yet", systemImage: symbol ?? "music.note")
+                    .frame(maxWidth: .infinity).padding(.vertical, 30)
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
             ForEach(Array(list.enumerated()), id: \.element) { i, id in
                 if let song = library.song(id) {
                     TrackRow(song: song, showArt: !numbered, trackNumber: numbered ? song.trackNumber : nil)
@@ -38,7 +44,7 @@ struct TrackListScreen: View {
         }
         .listStyle(.plain)
         .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Filter")
-        .overlay { if ids.isEmpty { ContentUnavailableView("Nothing here yet", systemImage: symbol ?? "music.note") } }
+
         .navigationTitle(showHero ? "" : title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

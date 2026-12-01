@@ -159,6 +159,27 @@ public struct PlayQueue: Codable, Sendable, Equatable {
         return out
     }
 
+    // MARK: Editing what comes next from the playlist (only the part after the current song)
+
+    /// Removes songs from the upcoming list; offsets index into `upcoming()` (non-wrapping part).
+    public mutating func removeUpcoming(at offsets: IndexSet) {
+        let positions = offsets.map { position + 1 + $0 }.filter { $0 < order.count }.sorted(by: >)
+        for p in positions { order.remove(at: p) }
+    }
+
+    /// Reorders the upcoming list (same offsets as `upcoming()`).
+    public mutating func moveUpcoming(from source: IndexSet, to destination: Int) {
+        let start = position + 1
+        guard start < order.count else { return }
+        var tail = Array(order[start...])
+        let src = IndexSet(source.filter { $0 < tail.count })
+        let moving = src.sorted().map { tail[$0] }
+        tail = tail.enumerated().filter { !src.contains($0.offset) }.map(\.element)
+        let at = max(0, min(tail.count, destination - src.filter { $0 < destination }.count))
+        tail.insert(contentsOf: moving, at: at)
+        order.replaceSubrange(start..., with: tail)
+    }
+
     // MARK: Up Next editing
 
     public mutating func playNext(_ ids: [SongID]) { upNext.insert(contentsOf: ids, at: 0) }

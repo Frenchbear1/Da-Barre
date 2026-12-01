@@ -1,5 +1,6 @@
 #if os(iOS)
 import AVFoundation
+import MediaPlayer
 import Observation
 import UIKit
 
@@ -193,6 +194,21 @@ public final class PlayerEngine {
         isPlaying = false
         stopTicker()
         if let id = currentSongID { load(id, autoplay: wasPlaying, startAt: currentTime) }
+    }
+
+    // MARK: - App closing
+
+    /// The app was swiped away: stop, and take Da Barre out of the Dynamic Island / Lock Screen
+    /// instead of leaving a dead player there.
+    public func shutdown() {
+        persistPosition()
+        decks.forEach { $0.node.stop() }
+        engine.stop()
+        isPlaying = false
+        nowPlaying.unregister()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
+        session.deactivate()
     }
 
     // MARK: - Output meter (diagnostics, tests)
@@ -421,6 +437,8 @@ public final class PlayerEngine {
     public func addToQueue(_ ids: [SongID]) { queue.addToQueue(ids); invalidateGapless(); onStateChange?(.queue) }
     public func removeFromUpNext(at offsets: IndexSet) { queue.removeUpNext(at: offsets); invalidateGapless(); onStateChange?(.queue) }
     public func moveUpNext(from: IndexSet, to: Int) { queue.moveUpNext(from: from, to: to); invalidateGapless(); onStateChange?(.queue) }
+    public func removeFromUpcoming(at offsets: IndexSet) { queue.removeUpcoming(at: offsets); invalidateGapless(); onStateChange?(.queue) }
+    public func moveUpcoming(from: IndexSet, to: Int) { queue.moveUpcoming(from: from, to: to); invalidateGapless(); onStateChange?(.queue) }
     public func clearUpNext() { queue.clearUpNext(); invalidateGapless(); onStateChange?(.queue) }
     public func jumpToUpNext(_ index: Int) { if let id = queue.jump(toUpNextIndex: index) { load(id, autoplay: true); onStateChange?(.queue) } }
     public func jumpToContext(orderPosition p: Int) { if let id = queue.jump(toOrderPosition: p) { load(id, autoplay: true); onStateChange?(.queue) } }
