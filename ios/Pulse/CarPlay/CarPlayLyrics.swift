@@ -65,7 +65,7 @@ final class CarPlayLyrics {
             let plain = (lyrics?.plain ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             let rows = plain.isEmpty ? [CPListItem(text: "No lyrics for this song", detailText: nil)]
                                      : plain.prefix(cap - 1).map { CPListItem(text: $0, detailText: nil) }
-            template.updateSections([CPListSection(items: [controlsRow()]), CPListSection(items: rows)])
+            template.updateSections([CPListSection(items: rows), CPListSection(items: [controlsRow()])])
             return
         }
         let i = l.activeLineIndex(at: services.player.currentTime - Self.delay) ?? -1
@@ -74,7 +74,7 @@ final class CarPlayLyrics {
         shownKey = key
         // teleprompter: the current line first, then what's coming
         let from = max(0, i)
-        let items = (from..<min(lines.count, from + min(cap, 7))).map { k -> CPListItem in
+        let items = (from..<min(lines.count, from + min(cap, 5))).map { k -> CPListItem in
             let line = lines[k]
             let item = CPListItem(text: line.text.isEmpty ? "♪" : line.text, detailText: nil)
             if k == i { item.isPlaying = true; item.playingIndicatorLocation = .leading }
@@ -84,13 +84,14 @@ final class CarPlayLyrics {
             }
             return item
         }
-        var top: [CPListTemplateItem] = [controlsRow()]
-        if Self.showControls { top.append(delayRow()) }
-        let sections = [CPListSection(items: top), CPListSection(items: items)]
+        // Lyrics first, then the song controls and (until hidden) the delay row underneath.
+        var bottom: [CPListTemplateItem] = [controlsRow()]
+        if Self.showControls { bottom.append(delayRow()) }
+        let sections = [CPListSection(items: items), CPListSection(items: bottom)]
         template.updateSections(sections)
     }
 
-    /// ⏮ ⏯ ⏭ above the lyrics, so you don't have to go back to Now Playing to skip or pause.
+    /// ⏮ ⏯ ⏭ under the lyrics, so you don't have to go back to Now Playing to skip or pause.
     private func controlsRow() -> CPListImageRowItem {
         let player = services.player
         let title = player.currentSong.map { "\($0.title) · \($0.displayArtist)" } ?? "Not playing"
