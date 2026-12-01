@@ -14,6 +14,7 @@ struct SettingsView: View {
     @State private var showSound = false
     /// Car stereos play a little behind the phone; CarPlay lyrics are shown this much later.
     @AppStorage("carplay.lyricsDelay") private var carLyricsDelay: Double = 0
+    @AppStorage("carplay.layout") private var carLayout: String = "list"
 
     enum Importer {
         case folder, songs, backup
@@ -103,6 +104,10 @@ struct SettingsView: View {
             }
 
             Section {
+                Picker("Browse layout", selection: $carLayout) {
+                    Text("Lists").tag("list")
+                    Text("Covers").tag("covers")
+                }
                 Stepper(value: $carLyricsDelay, in: -2...3, step: 0.1) {
                     LabeledContent("Lyrics delay", value: carLyricsDelay == 0 ? "None" : String(format: "%+.1f s", carLyricsDelay))
                 }

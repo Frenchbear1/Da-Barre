@@ -39,6 +39,9 @@ h1{font-size:18px;margin:0 0 4px}p.sub{margin:0 0 14px;color:#8a8a94;text-align:
 .r .ch{color:#5a5a60;font-size:22px;font-weight:300}.r.play b{color:var(--acc)}
 .eq{display:flex;gap:2px;align-items:flex-end;height:16px;flex:none}.eq i{width:3px;background:var(--acc);border-radius:1px;animation:eq .8s infinite ease-in-out}.eq i:nth-child(2){animation-delay:.2s}.eq i:nth-child(3){animation-delay:.4s}
 @keyframes eq{0%,100%{height:4px}50%{height:16px}}
+.cr{padding:10px 0 6px}.cr h4{margin:0 18px 8px;font-size:17px;font-weight:600}.crow{display:flex;gap:14px;padding:0 18px 8px;overflow-x:auto;scrollbar-width:none}.crow::-webkit-scrollbar{display:none}
+.cv{width:112px;flex:none;cursor:pointer;transition:transform .12s}.cv:active{transform:scale(.94)}.cv .im{width:112px;height:112px;border-radius:10px;display:grid;place-items:center;color:#fff;font-size:30px;box-shadow:inset 0 0 0 1px #ffffff14}.cv b{display:block;font-size:14px;font-weight:500;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cv small{color:var(--tx2);font-size:12px}
+.ps{display:flex;gap:12px;padding:12px 16px}.ps div{flex:1;height:52px;border-radius:14px;background:#1c1c1e;display:flex;align-items:center;justify-content:center;gap:10px;font-size:17px;font-weight:600;cursor:pointer}.ps div:active{background:#2c2c2e}
 .empty{padding:60px 20px;text-align:center;color:var(--tx2)}.empty b{display:block;color:#fff;font-size:20px;margin-bottom:4px}
 /* Now Playing: blurred artwork backdrop like the system template */
 .npw{flex:1;display:flex;padding:20px 24px 16px;gap:26px;position:relative;overflow:hidden;background:#000}
@@ -57,7 +60,7 @@ h1{font-size:18px;margin:0 0 4px}p.sub{margin:0 0 14px;color:#8a8a94;text-align:
 .note{max-width:820px;margin-top:16px;color:#8a8a94;font-size:12.5px;line-height:1.5;text-align:center}
 </style></head><body>
 <h1>Da Barre on CarPlay</h1>
-<p class="sub">Click through it like in the car. This mirrors the real CarPlay templates in the app (tab bar, lists, Now Playing, Up Next, Lyrics). The car draws the chrome, so fonts and spacing differ a bit per car.</p>
+<p class="sub">This shows what Da Barre can really do on CarPlay: Apple draws the tab bar, lists, covers rows and Now Playing, so their position and style belong to the car. Browse layout (Lists or Covers) is switched in the iPhone app under Settings › CarPlay.</p>
 <div class="bar" id="bar"></div>
 <div class="stage"><div class="bezel" id="bez"><div class="car" id="car"></div></div></div>
 <p class="note" id="note"></p>
@@ -77,7 +80,7 @@ const PL={ // playlists & folders
 const FOLD={'Christian':['Singing for the Lord','Worship Night'],'Driving':['Road Trip','Chill Evenings']};
 const ALB=[...new Set(S.map(s=>s.al))].map(n=>({n,a:S.find(s=>s.al===n).a,songs:S.map((s,i)=>s.al===n?i:-1).filter(i=>i>=0),g:S.find(s=>s.al===n).g}));
 const ART=[...new Set(S.map(s=>s.a))].map(n=>({n,songs:S.map((s,i)=>s.a===n?i:-1).filter(i=>i>=0),g:S.find(s=>s.a===n).g}));
-const st={home:false,anim:'',tab:0,stack:[],cur:0,queue:[0,1,2,3,8,9],qi:0,playing:true,pos:42,shuffle:false,rep:0,liked:false,rate:1,delay:0.6,size:1};
+const st={cov:false,home:false,anim:'',tab:0,stack:[],cur:0,queue:[0,1,2,3,8,9],qi:0,playing:true,pos:42,shuffle:false,rep:0,liked:false,rate:1,delay:0.6,size:1};
 const RATES=[1,1.25,1.5,2,0.75];
 const $=s=>document.querySelector(s);const f=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
@@ -85,17 +88,21 @@ const song=()=>S[st.queue[st.qi]];
 function play(list,i,sh){st.queue=sh?[...list].sort(()=>Math.random()-.5):list;st.qi=sh?0:i;st.pos=0;st.playing=true;st.liked=false;push({v:'np'});}
 const rowSong=(i,list,idx)=>{const s=S[i],on=song()===s;return `<div class="r ${on?'play':''}" data-do="song" data-list="${list.join(',')}" data-i="${idx}"><div class="art" style="background:${grad(s.g)}">♪</div><div class="t"><b>${esc(s.t)}</b><small>${esc(s.a)}</small></div>${on?'<div class="eq"><i></i><i></i><i></i></div>':''}</div>`};
 const rowNav=(ic,t,sub,go,g)=>`<div class="r" data-do="go" data-go='${JSON.stringify(go)}'><div class="art" style="background:${g!=null?grad(g):'#26262c'}">${ic}</div><div class="t"><b>${esc(t)}</b><small>${esc(sub)}</small></div><span class="ch">›</span></div>`;
-const rowAct=(ic,t,sub,list,sh)=>`<div class="r" data-do="shuf" data-list="${list.join(',')}"><div class="art" style="background:#26262c">${ic}</div><div class="t"><b>${esc(t)}</b><small>${esc(sub)}</small></div></div>`;
+const rowAct=(ic,t,sub,list,sh)=>ic==='⤮'&&/^(Shuffle( All)?)$/.test(t)?`<div class="ps"><div data-do="play1" data-list="${list.join(',')}">▶ Play</div><div data-do="shuf" data-list="${list.join(',')}">⤮ Shuffle</div></div>`:`<div class="r" data-do="shuf" data-list="${list.join(',')}"><div class="art" style="background:#26262c">${ic}</div><div class="t"><b>${esc(t)}</b><small>${esc(sub)}</small></div></div>`;
+const coverRow=(title,items)=>`<div class="cr"><h4>${esc(title)}</h4><div class="crow">${items.map(c=>`<div class="cv" data-do="go" data-go='${JSON.stringify(c.go)}'><div class="im" style="background:${grad(c.g)}">${c.ic||'♪'}</div><b>${esc(c.n)}</b><small>${esc(c.sub||'')}</small></div>`).join('')}</div></div>`;
 const hdr=t=>`<div class="hdr">${t}</div>`;
 function view(v){
  if(v.v==='tab'){
+  if(v.i===0&&st.cov)return{t:'Recents',h:coverRow('Recent playlists',['Singing for the Lord','Road Trip','Worship Night','Gym','Chill Evenings'].map(n=>({n,sub:PL[n].sub,g:PL[n].g,go:{v:'pl',n}})))+hdr('Recently Played')+[0,4,8,6,2].map((i,k,a)=>rowSong(i,a,k)).join('')};
   if(v.i===0)return{t:'Recents',h:hdr('Playlists')+rowNav('♫','Singing for the Lord','197 songs',{v:'pl',n:'Singing for the Lord'},0)+rowNav('♫','Road Trip','88 songs',{v:'pl',n:'Road Trip'},3)+rowNav('📁','Christian','Folder',{v:'fold',n:'Christian'},null)+hdr('Recently Played')+[0,4,8,6,2].map((i,k,a)=>rowSong(i,a,k)).join('')};
+  if(v.i===1&&st.cov)return{t:'Playlists',h:coverRow('Playlists',[{n:'Gym',sub:'31 songs',g:4,go:{v:'pl',n:'Gym'}}])+Object.keys(FOLD).map(n=>coverRow(n,FOLD[n].map(x=>({n:x,sub:PL[x].sub,g:PL[x].g,go:{v:'pl',n:x}})))).join('')};
   if(v.i===1)return{t:'Playlists',h:Object.keys(FOLD).map(n=>rowNav('📁',n,'Folder',{v:'fold',n},null)).join('')+rowNav('♫','Gym','31 songs',{v:'pl',n:'Gym'},4)};
   return{t:'Library',h:rowNav('♥','Liked Songs','312 songs',{v:'songs',t:'Liked Songs',l:[0,2,8,9,4]})+rowNav('⟳','On Repeat','Your most played',{v:'songs',t:'On Repeat',l:[1,0,5,2]})+rowNav('◫','Albums',String(ALB.length),{v:'albums'})+rowNav('🎤','Artists',String(ART.length),{v:'artists'})+rowAct('⤮','Shuffle All Songs','1,284 songs',S.map((_,i)=>i))};
  }
  if(v.v==='fold'){const c=FOLD[v.n];return{t:v.n,h:rowAct('⤮','Shuffle All','128 songs',c.flatMap(n=>PL[n].songs))+c.map(n=>rowNav('♫',n,PL[n].sub,{v:'pl',n},PL[n].g)).join('')}}
  if(v.v==='pl'){const p=PL[v.n];return{t:v.n,h:rowAct('⤮','Shuffle',p.songs.length+' songs',p.songs)+p.songs.map((i,k)=>rowSong(i,p.songs,k)).join('')}}
  if(v.v==='songs')return{t:v.t,h:rowAct('⤮','Shuffle',v.l.length+' songs',v.l)+v.l.map((i,k)=>rowSong(i,v.l,k)).join('')};
+ if(v.v==='albums'&&st.cov)return{t:'Albums',h:coverRow('Albums',ALB.map(a=>({n:a.n,sub:a.a,g:a.g,go:{v:'songs',t:a.n,l:a.songs}})))};
  if(v.v==='albums')return{t:'Albums',h:ALB.map(a=>rowNav('',a.n,a.a,{v:'songs',t:a.n,l:a.songs},a.g)).join('')};
  if(v.v==='artists')return{t:'Artists',h:ART.map(a=>rowNav('',a.n,a.songs.length+' songs',{v:'songs',t:a.n,l:a.songs},a.g)).join('')};
  if(v.v==='upnext'){const q=st.queue.slice(st.qi+1);return{t:'Up Next',h:hdr('Up Next')+q.slice(0,2).map(i=>rowSong(i,[i],0)).join('')+hdr('Next from Singing for the Lord')+q.slice(2).map(i=>rowSong(i,[i],0)).join('')}};
@@ -115,7 +122,7 @@ function draw(){
   fit();$('#note').textContent='CarPlay home screen. Tap Da Barre to open it.';return}
  let main;
  if(top&&top.v==='np'){
-  const s=song();main=`<div class="main ${st.anim}"><div class="npw"><div class="bg" style="background:${grad(s.g)}"></div><div class="sh"></div><div class="art" style="background:${grad(s.g)}">♪</div><div class="info"><h3>${esc(s.t)}</h3><div class="ar">${esc(s.a)} — ${esc(s.al)}</div><div class="prog"><i style="width:${st.pos/s.d*100}%"></i></div><div class="times"><span>${f(st.pos)}</span><span>-${f(s.d-st.pos)}</span></div><div class="ctl"><span data-do="prev">${PREV}</span><span data-do="pp">${st.playing?PAUSE:PLAY}</span><span data-do="next">${NEXT}</span></div><div class="btns"><span class="${st.shuffle?'on':''}" data-do="shuf2">⤮</span><span class="${st.rep?'on':''}" data-do="rep">${st.rep===2?'⟲¹':'⟲'}</span><span class="${st.liked?'on':''}" data-do="like">${st.liked?'♥':'♡'}</span><span data-do="rate" style="font-size:14px;font-weight:600">${st.rate}×</span><span data-do="lyr">❝</span></div></div><div class="top"><span data-do="album">${esc(s.al)} ›</span><span data-do="upnext">☰ Up Next</span></div></div></div>`;
+  const s=song();main=`<div class="main ${st.anim}"><div class="npw"><div class="bg" style="background:${grad(s.g)}"></div><div class="sh"></div><div class="art" style="background:${grad(s.g)}">♪</div><div class="info"><h3>${esc(s.t)}</h3><div class="ar">${esc(s.a)} — ${esc(s.al)}</div><div class="prog"><i style="width:${st.pos/s.d*100}%"></i></div><div class="times"><span>${f(st.pos)}</span><span>-${f(s.d-st.pos)}</span></div><div class="ctl"><span data-do="prev">${PREV}</span><span data-do="pp">${st.playing?PAUSE:PLAY}</span><span data-do="next">${NEXT}</span></div><div class="btns"><span class="${st.shuffle?'on':''}" data-do="shuf2">⤮</span><span class="${st.rep?'on':''}" data-do="rep">${st.rep===2?'⟲¹':'⟲'}</span><span class="${st.liked?'on':''}" data-do="like">${st.liked?'♥':'♡'}</span><span data-do="lyr">❝</span></div></div><div class="top"><span data-do="upnext">☰ Up Next</span></div></div></div>`;
  }else{
   const v=top||{v:'tab',i:st.tab};const d=view(v);const root=!top;
   const np=st.queue.length?`<div class="np" data-do="np"><div class="eq"><i></i><i></i><i></i></div>Now Playing</div>`:'';
@@ -134,6 +141,7 @@ document.addEventListener('click',e=>{const el=e.target.closest('[data-do]');if(
  else if(a==='tab'){st.tab=+el.dataset.i;st.stack=[];st.anim='pop'}
  else if(a==='back'){st.stack.pop();st.anim='pop'}
  else if(a==='go')push(JSON.parse(el.dataset.go));
+ else if(a==='play1'){play(el.dataset.list.split(',').map(Number),0);return}
  else if(a==='song'){const l=el.dataset.list.split(',').map(Number);play(l,+el.dataset.i);return}
  else if(a==='shuf'){play(el.dataset.list.split(',').map(Number),0,true);return}
  else if(a==='np')push({v:'np'});
@@ -153,6 +161,7 @@ function fit(){const c=$('#bez');const w=Math.min(1,(innerWidth-30)/836)*st.size
 addEventListener('resize',fit);
 // toolbar: jump straight to a screen
 const bar=$('#bar');[['Home',()=>{st.home=true}],['Recents',()=>{st.tab=0;st.stack=[]}],['Playlists',()=>{st.tab=1;st.stack=[]}],['Folder',()=>{st.tab=1;st.stack=[{v:'fold',n:'Christian'}]}],['Playlist',()=>{st.tab=1;st.stack=[{v:'fold',n:'Christian'},{v:'pl',n:'Singing for the Lord'}]}],['Library',()=>{st.tab=2;st.stack=[]}],['Albums',()=>{st.tab=2;st.stack=[{v:'albums'}]}],['Now Playing',()=>{st.stack=[{v:'np'}]}],['Up Next',()=>{st.stack=[{v:'np'},{v:'upnext'}]}],['Lyrics',()=>{st.pos=30;st.stack=[{v:'np'},{v:'lyr'}]}]].forEach(([n,fn])=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{st.home=false;fn();draw()};bar.appendChild(b)});
+const lt=document.createElement('select');[['Browse: Lists',0],['Browse: Covers',1]].forEach(([n,v])=>lt.add(new Option(n,v)));lt.onchange=()=>{st.cov=lt.value==='1';draw()};bar.appendChild(lt);
 const sel=document.createElement('select');[['Small car (800×480)',1],['Large screen',1.25],['Fit width',.85]].forEach(([n,v])=>sel.add(new Option(n,v)));sel.onchange=()=>{st.size=+sel.value;fit()};bar.appendChild(sel);
 draw();
 </script></body></html>

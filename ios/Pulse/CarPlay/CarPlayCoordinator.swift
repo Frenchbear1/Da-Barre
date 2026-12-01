@@ -3,7 +3,7 @@ import PulseKit
 
 /// Builds and refreshes Pulse's CarPlay UI:
 ///
-///   Tab bar:  Recents | Playlists | Library
+///   Tab bar:  Recents | Playlists | Library   (CarPlay draws and positions the tab bar itself)
 ///   Now Playing: the system CPNowPlayingTemplate (shuffle, repeat, like, speed, lyrics, Up Next),
 ///                pushed whenever something starts playing. The car's own "Now Playing" button also
 ///                opens it - CarPlay doesn't allow Now Playing as a tab.
@@ -20,6 +20,9 @@ final class CarPlayCoordinator: NSObject {
     private let browse = CPListTemplate(title: "Library", sections: [])
     private var refreshTask: Task<Void, Never>?
     private let lyricsScreen = CarPlayLyrics()
+    /// Settings > CarPlay > Browse layout. "covers" shows playlists/albums as horizontal rows of cover art.
+    private var coversLayout: Bool { UserDefaults.standard.string(forKey: "carplay.layout") == "covers" }
+    private var defaultsObserver: NSObjectProtocol?
 
     private var services: AppServices { .shared }
     private var library: LibraryStore { services.library }
@@ -41,6 +44,9 @@ final class CarPlayCoordinator: NSObject {
         ic.setRootTemplate(tabs, animated: false, completion: nil)
         configureNowPlaying()
         lyricsScreen.start()
+        defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleRefresh() }
+        }
         Task {
             await services.start()   // CarPlay can launch Pulse before the phone UI ever opens
             rebuildAll()
@@ -51,6 +57,7 @@ final class CarPlayCoordinator: NSObject {
     func disconnect() {
         interface = nil
         lyricsScreen.stop()
+        if let o = defaultsObserver { NotificationCenter.default.removeObserver(o); defaultsObserver = nil }
         CPNowPlayingTemplate.shared.remove(self)
     }
 
@@ -76,7 +83,7 @@ final class CarPlayCoordinator: NSObject {
 
     private func rebuildAll() {
         recents.updateSections(recentsSections())
-        playlists.updateSections([CPListSection(items: folderItems(in: nil))])
+        playlists.updateSections(coversLayout ? playlistCoverSections() : [CPListSection(items: folderItems(in: nil))])
         browse.updateSections(browseSections())
     }
 
@@ -85,7 +92,10 @@ final class CarPlayCoordinator: NSObject {
     private func recentsSections() -> [CPListSection] {
         var sections: [CPListSection] = []
         let recentItems = library.db.recentItems.prefix(6).compactMap(libraryItemRow)
-        if !recentItems.isEmpty { sections.append(CPListSection(items: Array(recentItems), header: "Playlists", sectionIndexTitle: nil)) }
+        if coversLayout {
+            let covers = library.db.recentItems.prefix(8).compactMap { cover(for: $0) }
+            if !covers.isEmpty { sections.append(CPListSection(items: coverRows("Recent playlists", covers), header: nil, sectionIndexTitle: nil)) }
+        } else if !recentItems.isEmpty { sections.append(CPListSection(items: Array(recentItems), header: "Playlists", sectionIndexTitle: nil)) }
         let ids = library.recentlyPlayedIDs
         let songs = capped(ids).enumerated().compactMap { i, id in
             library.song(id).map { songRow($0, list: ids, index: i, source: PlaybackSource(kind: .recent, label: "Recently played")) }
@@ -127,22 +137,75 @@ final class CarPlayCoordinator: NSObject {
         let row = CPListItem(text: name, detailText: item.isFolder ? "Folder" : "\(count) songs",
                              image: artwork(library.artworkKey(for: item)) ?? UIImage(systemName: item.isFolder ? "folder.fill" : "music.note.list"))
         row.accessoryType = .disclosureIndicator
-        row.handler = { [weak self] _, done in
-            guard let self else { done(); return }
-            let ids = self.library.db.songIDs(in: item)
-            let source = PlaybackSource(kind: item.isFolder ? .folder : .playlist, label: name, reference: item.rawID)
-            let t: CPListTemplate
-            if item.isFolder {
-                var sections = [CPListSection(items: [self.actionRow("Shuffle All", "\(ids.count) songs", symbol: "shuffle") { [weak self] in
-                    self?.player.play(ids, from: source, shuffle: true)
-                }])]
-                sections.append(CPListSection(items: self.folderItems(in: item.rawID)))
-                t = CPListTemplate(title: name, sections: sections)
-            } else {
-                t = self.trackList(title: name, ids: ids, source: source)
+        row.handler = { [weak self] _, done in self?.openItem(item); done() }
+        return row
+    }
+
+    /// Opens a folder (its contents) or a playlist (its songs), same as tapping its row.
+    private func openItem(_ item: LibraryItemID) {
+        let name = library.db.name(of: item)
+        let ids = library.db.songIDs(in: item)
+        let source = PlaybackSource(kind: item.isFolder ? .folder : .playlist, label: name, reference: item.rawID)
+        let t: CPListTemplate
+        if item.isFolder {
+            var sections = [CPListSection(items: [playShuffleRow(ids, source: source)])]
+            sections.append(CPListSection(items: folderItems(in: item.rawID)))
+            t = CPListTemplate(title: name, sections: sections)
+        } else {
+            t = trackList(title: name, ids: ids, source: source)
+        }
+        library.noteOpened(item)
+        interface?.pushTemplate(t, animated: true, completion: nil)
+    }
+
+    // MARK: Cover rows (horizontal, scrollable) and Play | Shuffle
+
+    private struct Cover { let name: String; let image: UIImage; let open: () -> Void }
+
+    /// One or more horizontal rows of covers under a title. CarPlay decides how many fit per row, so long
+    /// lists are split into several rows.
+    private func coverRows(_ title: String, _ covers: [Cover]) -> [CPListImageRowItem] {
+        let per = max(1, Int(CPMaximumNumberOfGridImages))
+        return stride(from: 0, to: covers.count, by: per).map { start in
+            let chunk = Array(covers[start..<min(covers.count, start + per)])
+            let row = CPListImageRowItem(text: start == 0 ? title : "\(title) (cont.)", images: chunk.map(\.image), imageTitles: chunk.map(\.name))
+            row.listImageRowHandler = { _, index, done in
+                if chunk.indices.contains(index) { chunk[index].open() }
+                done()
             }
-            self.library.noteOpened(item)
-            self.interface?.pushTemplate(t, animated: true, completion: nil)
+            return row
+        }
+    }
+
+    private func cover(for item: LibraryItemID) -> Cover? {
+        let name = library.db.name(of: item)
+        guard !name.isEmpty else { return nil }
+        let img = artwork(library.artworkKey(for: item)) ?? UIImage(systemName: item.isFolder ? "folder.fill" : "music.note.list")!
+        return Cover(name: name, image: img) { [weak self] in self?.openItem(item) }
+    }
+
+    /// Playlists tab in cover mode: a row of top-level playlists, then one row per folder with what's inside it.
+    private func playlistCoverSections() -> [CPListSection] {
+        let top = library.db.children(of: nil)
+        var sections: [CPListSection] = []
+        let loose = top.filter { !$0.isFolder }.compactMap(cover(for:))
+        if !loose.isEmpty { sections.append(CPListSection(items: coverRows("Playlists", loose), header: nil, sectionIndexTitle: nil)) }
+        for folder in top where folder.isFolder {
+            let kids = library.db.children(of: folder.rawID).compactMap(cover(for:))
+            guard !kids.isEmpty else { continue }
+            sections.append(CPListSection(items: coverRows(library.db.name(of: folder), kids), header: nil, sectionIndexTitle: nil))
+        }
+        return sections
+    }
+
+    /// "Play" and "Shuffle" side by side at the top of a song list.
+    private func playShuffleRow(_ ids: [SongID], source: PlaybackSource) -> CPListImageRowItem {
+        func glyph(_ n: String) -> UIImage { UIImage(systemName: n)!.withTintColor(.white, renderingMode: .alwaysOriginal) }
+        let row = CPListImageRowItem(text: "\(ids.count) songs", images: [glyph("play.fill"), glyph("shuffle")], imageTitles: ["Play", "Shuffle"])
+        row.listImageRowHandler = { [weak self] _, index, done in
+            guard let self else { done(); return }
+            if index == 0 { self.player.play(ids, startingAt: 0, from: source) } else { self.player.play(ids, from: source, shuffle: true) }
+            self.showNowPlaying(animated: true)
             done()
         }
         return row
@@ -151,9 +214,7 @@ final class CarPlayCoordinator: NSObject {
     // MARK: Track lists
 
     private func trackList(title: String, ids: [SongID], source: PlaybackSource) -> CPListTemplate {
-        let shuffle = actionRow("Shuffle", "\(ids.count) songs", symbol: "shuffle") { [weak self] in
-            self?.player.play(ids, from: source, shuffle: true)
-        }
+        let shuffle = playShuffleRow(ids, source: source)
         let rows = capped(ids, reserve: 1).enumerated().compactMap { i, id in
             library.song(id).map { songRow($0, list: ids, index: i, source: source) }
         }
@@ -163,6 +224,15 @@ final class CarPlayCoordinator: NSObject {
     }
 
     private func albumsList() -> CPListTemplate {
+        if coversLayout {
+            let covers = capped(library.index.albums).map { a in
+                Cover(name: a.name, image: artwork(a.artworkKey) ?? UIImage(systemName: "square.stack")!) { [weak self] in
+                    guard let self else { return }
+                    self.interface?.pushTemplate(self.trackList(title: a.name, ids: a.songIDs, source: PlaybackSource(kind: .album, label: a.name, reference: a.id)), animated: true, completion: nil)
+                }
+            }
+            return CPListTemplate(title: "Albums", sections: [CPListSection(items: coverRows("Albums", covers))])
+        }
         let rows = capped(library.index.albums).map { a -> CPListItem in
             let r = CPListItem(text: a.name, detailText: a.artist, image: artwork(a.artworkKey))
             r.accessoryType = .disclosureIndicator
@@ -178,6 +248,16 @@ final class CarPlayCoordinator: NSObject {
     }
 
     private func artistsList() -> CPListTemplate {
+        if coversLayout {
+            let covers = capped(library.index.artists).map { a in
+                Cover(name: a.name, image: artwork(a.artworkKey) ?? UIImage(systemName: "music.mic")!) { [weak self] in
+                    guard let self else { return }
+                    let ids = a.songIDs.sorted { (self.library.db.playCounts[$0] ?? 0) > (self.library.db.playCounts[$1] ?? 0) }
+                    self.interface?.pushTemplate(self.trackList(title: a.name, ids: ids, source: PlaybackSource(kind: .artist, label: a.name, reference: a.id)), animated: true, completion: nil)
+                }
+            }
+            return CPListTemplate(title: "Artists", sections: [CPListSection(items: coverRows("Artists", covers))])
+        }
         let rows = capped(library.index.artists).map { a -> CPListItem in
             let r = CPListItem(text: a.name, detailText: "\(a.songIDs.count) songs", image: artwork(a.artworkKey))
             r.accessoryType = .disclosureIndicator
@@ -239,7 +319,7 @@ final class CarPlayCoordinator: NSObject {
         let np = CPNowPlayingTemplate.shared
         np.isUpNextButtonEnabled = true
         np.upNextTitle = "Up Next"
-        np.isAlbumArtistButtonEnabled = true
+        np.isAlbumArtistButtonEnabled = false
         np.add(self)
         updateNowPlayingButtons()
     }
@@ -252,15 +332,8 @@ final class CarPlayCoordinator: NSObject {
             _ = self?.player.toggleLikeCurrent()
             self?.updateNowPlayingButtons()
         }
-        // Rate button cycles 1x -> 1.25x -> 1.5x -> 2x -> 0.75x -> 1x (pitch stays locked if enabled).
-        let rate = CPNowPlayingPlaybackRateButton { [weak self] _ in
-            guard let self else { return }
-            let steps: [Float] = [1, 1.25, 1.5, 2, 0.75]
-            let i = steps.firstIndex(of: self.player.settings.speed) ?? 0
-            self.player.settings.speed = steps[(i + 1) % steps.count]
-        }
         let lyrics = CPNowPlayingImageButton(image: UIImage(systemName: "quote.bubble")!) { [weak self] _ in self?.showLyrics() }
-        CPNowPlayingTemplate.shared.updateNowPlayingButtons([shuffle, repeatButton, like, rate, lyrics])
+        CPNowPlayingTemplate.shared.updateNowPlayingButtons([shuffle, repeatButton, like, lyrics])
     }
 
     private func showLyrics() {
