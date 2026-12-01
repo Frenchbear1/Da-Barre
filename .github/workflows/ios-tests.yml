@@ -1,0 +1,20 @@
+name: iOS tests
+on:
+  workflow_dispatch:
+  push:
+    paths: ["ios/PulseKit/**", ".github/workflows/ios-tests.yml"]
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: X=$(ls -d /Applications/Xcode_26*.app | grep -vi beta | sort -V | grep -v "26.6" | tail -1); echo "Using $X"; sudo xcode-select -s "$X"
+      - name: PulseKit tests on iPhone simulator
+        run: |
+          cd ios/PulseKit
+          SIM=$(xcrun simctl list devices available iPhone -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted(d,reverse=True) if 'iOS' in k for x in d[k]))")
+          echo "Simulator $SIM"
+          set -o pipefail
+          xcodebuild test -scheme PulseKit -destination "id=$SIM" 2>&1 | tee test.log | grep -E "PLAYBACK-DIAG|error:|Test Case|failed|passed|XCTAssert|\*\* TEST" ; exit ${PIPESTATUS[0]}

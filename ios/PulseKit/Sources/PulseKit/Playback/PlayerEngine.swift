@@ -195,6 +195,31 @@ public final class PlayerEngine {
         if let id = currentSongID { load(id, autoplay: wasPlaying, startAt: currentTime) }
     }
 
+    // MARK: - Output meter (diagnostics, tests)
+
+    /// Loudest sample leaving the engine since the meter was turned on (0 = silence).
+    public private(set) var outputPeak: Float = 0
+    @ObservationIgnored private var meterOn = false
+    /// Taps the main mixer and records the peak level; used by tests to prove sound comes out.
+    public func setOutputMeter(_ on: Bool) {
+        let mixer = engine.mainMixerNode
+        if on == meterOn { return }
+        meterOn = on
+        if on {
+            outputPeak = 0
+            mixer.installTap(onBus: 0, bufferSize: 4096, format: nil) { [weak self] buf, _ in
+                guard let ch = buf.floatChannelData else { return }
+                var peak: Float = 0
+                for c in 0..<Int(buf.format.channelCount) {
+                    for i in 0..<Int(buf.frameLength) { peak = max(peak, abs(ch[c][i])) }
+                }
+                DispatchQueue.main.async { MainActor.assumeIsolated { if let self, peak > self.outputPeak { self.outputPeak = peak } } }
+            }
+        } else {
+            mixer.removeTap(onBus: 0)
+        }
+    }
+
     // MARK: - Settings -> graph
 
     private func applySettings() {
