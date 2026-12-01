@@ -76,39 +76,50 @@ struct LyricsWidgetView: View {
     @Environment(\.widgetFamily) private var family
     let entry: LyricsEntry
     private var lines: [LyricsSnapshot.Line] { entry.lyrics.lines }
+    private var small: Bool { family == .systemSmall }
 
+    /// Teleprompter like the CarPlay Dashboard / StandBy lyric widgets: previous line faded on top,
+    /// the line being sung big and bold, the next line faded underneath. No card behind it, so in the
+    /// car and in StandBy it sits straight on the black screen.
     var body: some View {
-        VStack(alignment: .leading, spacing: family == .systemSmall ? 6 : 8) {
-            Label(entry.snapshot.hasSong ? entry.snapshot.title : "Lyrics", systemImage: "quote.bubble.fill")
-                .font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+        Group {
             if !entry.snapshot.hasSong {
-                Spacer(minLength: 0)
-                Text("Lyrics show here while a song plays").font(.subheadline).foregroundStyle(.white.opacity(0.7))
+                message("Lyrics show here while a song plays")
             } else if lines.isEmpty {
-                Spacer(minLength: 0)
-                if entry.lyrics.plain.isEmpty {
-                    Text("No lyrics for this song").font(.subheadline).foregroundStyle(.white.opacity(0.7))
-                } else {
-                    Text(entry.lyrics.plain.prefix(family == .systemSmall ? 3 : 4).joined(separator: "\n"))
-                        .font(.subheadline.weight(.medium)).lineLimit(family == .systemSmall ? 4 : 5)
+                if entry.lyrics.plain.isEmpty { message("No lyrics for this song") }
+                else {
+                    Text(entry.lyrics.plain.prefix(small ? 4 : 5).joined(separator: "\n"))
+                        .font(.subheadline.weight(.medium)).multilineTextAlignment(.center).lineLimit(small ? 5 : 6)
                 }
             } else {
-                Spacer(minLength: 0)
-                Text(text(entry.index ?? -1) ?? "♪")
-                    .font(family == .systemSmall ? .headline : .title3.weight(.semibold))
-                    .lineLimit(family == .systemSmall ? 4 : 3)
-                    .minimumScaleFactor(0.8)
-                    .contentTransition(.opacity)
-                ForEach(1..<(family == .systemSmall ? 2 : 3), id: \.self) { k in
-                    if let next = text((entry.index ?? -1) + k) {
-                        Text(next).font(.subheadline).foregroundStyle(.white.opacity(0.5)).lineLimit(2)
+                let i = entry.index ?? -1
+                VStack(spacing: small ? 6 : 8) {
+                    if let prev = text(i - 1) {
+                        Text(prev).font(small ? .caption : .subheadline).foregroundStyle(.white.opacity(0.4)).lineLimit(1)
+                    }
+                    Text(text(i) ?? "♪")
+                        .font(small ? .system(size: 17, weight: .bold) : .system(size: 22, weight: .bold))
+                        .lineLimit(small ? 3 : 2).minimumScaleFactor(0.75)
+                        .contentTransition(.opacity)
+                    ForEach(1..<(small ? 2 : 3), id: \.self) { k in
+                        if let next = text(i + k) {
+                            Text(next).font(small ? .subheadline.weight(.medium) : .headline)
+                                .foregroundStyle(.white.opacity(0.45)).lineLimit(2)
+                        }
                     }
                 }
+                .multilineTextAlignment(.center)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(family == .systemSmall ? 2 : 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.white)
+    }
+
+    private func message(_ t: String) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: "quote.bubble.fill").font(.title3).foregroundStyle(.white.opacity(0.5))
+            Text(t).font(.subheadline).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
+        }
     }
 
     private func text(_ i: Int) -> String? {

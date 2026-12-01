@@ -68,21 +68,37 @@ struct NowPlayingWidgetView: View {
         }
     }
 
+    /// Small (Home Screen, StandBy, CarPlay Dashboard): cover in the middle, "Title - Artist",
+    /// then ⏮ ⏯ ⏭ - the same layout as the music widgets on the CarPlay Dashboard.
     private var small: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top) {
-                WidgetCover(fileName: snap.artworkFile, accentHex: snap.accentHex, cornerRadius: 12)
-                    .frame(width: 58, height: 58)
-                    .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
-                Spacer(minLength: 0)
-                if snap.hasSong { playButton(size: 34) }
+        VStack(spacing: 8) {
+            WidgetCover(fileName: snap.artworkFile, accentHex: snap.accentHex, cornerRadius: 12)
+                .frame(maxWidth: 78, maxHeight: 78)
+                .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
+            Text(snap.hasSong && !snap.artist.isEmpty ? "\(snap.title) - \(snap.artist)" : snap.title)
+                .font(.caption.weight(.semibold)).lineLimit(1).frame(maxWidth: .infinity)
+            if snap.hasSong {
+                HStack(spacing: 0) {
+                    transport(PreviousTrackIntent(), "backward.fill", 17, "Previous")
+                    transport(PlayPauseIntent(), snap.isPlaying ? "pause.fill" : "play.fill", 22, snap.isPlaying ? "Pause" : "Play")
+                    transport(NextTrackIntent(), "forward.fill", 17, "Next")
+                }
             }
-            Spacer(minLength: 0)
-            titles(lines: 1)
-            if snap.hasSong { SnapshotProgress(snapshot: snap, tint: accent) }
         }
-        .padding(14)
+        .padding(.horizontal, 10).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.white)
+    }
+
+    private func transport<I: AppIntent>(_ intent: I, _ symbol: String, _ size: CGFloat, _ label: String) -> some View {
+        Button(intent: intent) {
+            Image(systemName: symbol).font(.system(size: size, weight: .bold))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(maxWidth: .infinity, minHeight: 30)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     private var medium: some View {
