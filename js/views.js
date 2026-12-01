@@ -731,7 +731,7 @@ export function nodeMenu(id, at) {
     { label: n.pinned ? 'Unpin' : 'Pin to top', icon: 'pin', action: () => { n.pinned = n.pinned ? 0 : Date.now(); lib.save(); lib.emit('nodes'); rerenderTrees(); toast(n.pinned ? 'Pinned to the top' : 'Unpinned'); } },
     { label: n.type === 'folder' ? 'Move folder to' : 'Move to folder', icon: 'folder', sub: () => moveTargets(id) },
     { label: 'Rename', icon: 'edit', action: async () => { const nm = await prompt('Rename', n.name); if (nm) { lib.renameNode(id, nm); rerenderTrees(); if (app.view === 'node') refresh(); } } },
-    n.spotify && { label: 'Spotify matches & missing songs', icon: 'spark', action: () => import('./spotify.js').then((m) => m.openSpotifyReview(id)) },
+    n.spotify && { label: (() => { const have = n.spotify.map.filter((x) => x && T(x)).length, total = n.spotify.items.length; return have < total ? `Spotify: see ${total - have} missing song${total - have === 1 ? '' : 's'}` : 'Spotify: review matches'; })(), icon: 'spark', action: () => import('./spotify.js').then((m) => m.openSpotifyReview(id)) },
     n.type === 'playlist' && { label: 'Generate AI cover prompt', icon: 'spark', action: () => aiPromptModal(id) },
     n.type === 'playlist' && { label: 'Export as M3U', icon: 'export', action: () => { const blob = new Blob([lib.exportM3U(id)], { type: 'audio/x-mpegurl' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = n.name + '.m3u'; a.click(); } },
     n.type === 'playlist' && { label: 'Duplicate', icon: 'copy', action: () => { lib.createNode('playlist', n.name + ' copy', n.parent, { tracks: [...n.tracks], desc: n.desc }); rerenderTrees(); } },
@@ -770,12 +770,6 @@ R.node = ({ id }) => {
     wireCards(p); el.appendChild(p);
   }
   const acts = el.querySelector('.actions');
-  if (n.spotify) {
-    const have = n.spotify.map.filter((x) => x && T(x)).length, total = n.spotify.items.length;
-    const bn = h(`<div class="sp-banner"><span class="sp-dot ${have === total ? 'full' : ''}"></span><div><b>From Spotify</b><small>${have} of ${total} songs in your library${have < total ? ` • ${total - have} missing${n.spotify.sync ? ' — filled in automatically when they show up' : ''}` : ' • complete'}</small></div><button class="pill" data-spr>${have < total ? 'See missing' : 'Review matches'}</button></div>`);
-    bn.querySelector('[data-spr]').onclick = () => import('./spotify.js').then((m) => m.openSpotifyReview(id));
-    acts.after(bn);
-  }
   acts.querySelector('[data-more]').onclick = (e) => nodeMenu(id, { el: e.currentTarget });
   acts.querySelector('[data-addsongs]')?.addEventListener('click', () => { const x = el.querySelector('.add-songs'); if (x) x.scrollIntoView({ behavior: 'smooth' }); else { el.appendChild(addSongsPanel(id)); el.lastChild.scrollIntoView({ behavior: 'smooth' }); } });
   acts.querySelector('[data-newin]')?.addEventListener('click', (e) => { createMenu({ el: e.currentTarget }, id); });

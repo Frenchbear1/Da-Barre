@@ -1,2 +1,2 @@
-- Da Barre now uses the normal Windows title bar and window: move, resize, snap and maximize like any app, and clicks never fall through to what's behind it
-- Shortcuts are yours to build: start from an empty list and add from dropdowns in Settings, or pick **Shortcut** in the ⋯ / right-click menu of any playlist, folder, album, artist or sound
+- The Windows title bar now matches the app background, and long playlist titles are no longer clipped at the bottom
+- The "From Spotify" bar is gone from playlists: use ⋯ › Spotify to see missing songs or review matches

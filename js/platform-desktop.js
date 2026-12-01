@@ -151,6 +151,25 @@ public static class PulseWin {
       // Standard Windows window (title bar, borders, Snap, real hit-testing). No transparency tricks any more.
       p.nativeFrame = true;
       p.fixFrame = async () => {};
+      // Colour the Windows title bar to match the app background (Windows 11; Windows 10 just gets the dark/light bar).
+      let tbLast = '';
+      const tbSync = debounce(async () => {
+        try {
+          const cs = getComputedStyle(document.body); let c = cs.backgroundColor;
+          if (!c || /rgba\(.*,\s*0\)|transparent/.test(c)) c = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#0b0b0f';
+          const m = c.match(/\d+/g); let r, g, b;
+          if (m && m.length >= 3 && c.startsWith('rgb')) [r, g, b] = m.map(Number); else { const hx = c.replace('#', ''); const f = hx.length === 3 ? hx.replace(/./g, '$&$&') : hx; [r, g, b] = [0, 2, 4].map((i) => parseInt(f.substr(i, 2), 16)); }
+          if ([r, g, b].some((x) => !(x >= 0))) return;
+          const key = [r, g, b].join(','); if (key === tbLast) return; tbLast = key;
+          const dark = (r * 299 + g * 587 + b * 114) / 1000 < 140, cref = (b << 16) | (g << 8) | r, txt = dark ? 0xF0F0F0 : 0x202020;
+          const ps = `Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class DbTb{[DllImport("dwmapi.dll")]public static extern int DwmSetWindowAttribute(IntPtr h,int a,ref int v,int s);public static void Set(IntPtr h,int dk,int cap,int tx){int v=dk;DwmSetWindowAttribute(h,20,ref v,4);v=cap;DwmSetWindowAttribute(h,35,ref v,4);DwmSetWindowAttribute(h,34,ref v,4);v=tx;DwmSetWindowAttribute(h,36,ref v,4);}}'; $h=(Get-Process -Id ${window.NL_PID}).MainWindowHandle; [DbTb]::Set($h,${dark ? 1 : 0},${cref},${txt})`;
+          await N().os.execCommand(`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ${btoa(String.fromCharCode(...new Uint8Array(new Uint16Array([...ps].map((ch) => ch.charCodeAt(0))).buffer)))}`);
+        } catch {}
+      }, 400);
+      p.syncTitleBar = tbSync;
+      setTimeout(tbSync, 600);
+      new MutationObserver(tbSync).observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-theme'] });
+      new MutationObserver(tbSync).observe(document.body, { attributes: true, attributeFilter: ['style', 'class', 'data-theme'] });
     },
     on(fn) { listeners.add(fn); },
     emit(type, data) { listeners.forEach((f) => f(type, data)); },
