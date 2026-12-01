@@ -11,7 +11,7 @@ on:
 
 jobs:
   upload:
-    runs-on: macos-26
+    runs-on: macos-15   # macos-26 runners are often out of capacity; these have Xcode 26 too
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
