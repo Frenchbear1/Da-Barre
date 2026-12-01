@@ -328,7 +328,10 @@ public final class LibraryStore {
         }
 
         if let i = db.roots.firstIndex(where: { $0.id == rootID }) { db.roots[i].lastScan = Date() }
-        db.session?.queue.prune { db.songs[$0] != nil }
+        // Read the song list first: pruning inside db while the closure reads db is an exclusivity
+        // violation (crashed every launch once a saved session existed).
+        let songIDs = Set(db.songs.keys)
+        db.session?.queue.prune { songIDs.contains($0) }
         reindex()
         scheduleSave()
         collectArtworkGarbage()
