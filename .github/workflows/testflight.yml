@@ -60,6 +60,7 @@ jobs:
       - name: Archive
         run: |
           cd ios
+          defaults write com.apple.dt.Xcode IDEBuildingContinueBuildingAfterErrors -bool YES   # list every error in one run
           xcodebuild archive -project Pulse.xcodeproj -scheme Pulse -configuration Release \
             -destination 'generic/platform=iOS' -archivePath $RUNNER_TEMP/DaBarre.xcarchive \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \

@@ -254,7 +254,10 @@ public struct LibraryDatabase: Codable, Sendable {
             }
         }
         rootItems = clean(rootItems)
-        for key in folders.keys { folders[key]?.children = clean(folders[key]?.children ?? []) }
+        for key in Array(folders.keys) {
+            let cleaned = clean(folders[key]?.children ?? [])
+            folders[key]?.children = cleaned
+        }
         // Anything not reachable from the top goes back to the top level.
         var reachable = Set<LibraryItemID>()
         func mark(_ items: [LibraryItemID]) {
