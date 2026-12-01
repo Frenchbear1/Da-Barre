@@ -55,14 +55,14 @@ jobs:
           openssl pkey -in $F -noout && echo "p8 parses OK" || echo "p8 does NOT parse"
           python3 .github/scripts/asc_check.py "${{ secrets.ASC_KEY_ID }}" "${{ secrets.ASC_ISSUER_ID }}" $F
 
+      # Archive unsigned: signing at archive time with an API key makes Xcode ask for a development
+      # profile, which Apple refuses for API keys. Export below signs for App Store with the key.
       - name: Archive
         run: |
           cd ios
           xcodebuild archive -project Pulse.xcodeproj -scheme Pulse -configuration Release \
             -destination 'generic/platform=iOS' -archivePath $RUNNER_TEMP/DaBarre.xcarchive \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8 \
-            -authenticationKeyID ${{ secrets.ASC_KEY_ID }} -authenticationKeyIssuerID ${{ secrets.ASC_ISSUER_ID }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             | tee $RUNNER_TEMP/build.log | grep -E "error:|warning: .*deprecated|ARCHIVE" ; exit ${PIPESTATUS[0]}
 
       - name: Upload to TestFlight
