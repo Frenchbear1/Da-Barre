@@ -52,6 +52,7 @@ jobs:
           echo "key id length: $(printf %s "${{ secrets.ASC_KEY_ID }}" | wc -c)  issuer length: $(printf %s "${{ secrets.ASC_ISSUER_ID }}" | wc -c)"
           echo "p8 lines: $(wc -l < $F)  first: $(head -1 $F | tr -d '\r')  last: $(tail -1 $F | tr -d '\r')"
           openssl pkey -in $F -noout && echo "p8 parses OK" || echo "p8 does NOT parse"
+          python3 .github/scripts/asc_check.py "${{ secrets.ASC_KEY_ID }}" "${{ secrets.ASC_ISSUER_ID }}" $F
 
       - name: Archive
         run: |
