@@ -20,17 +20,20 @@ public struct NowPlayingSnapshot: Codable, Sendable, Equatable {
     /// "Playing from <label>"
     public var sourceLabel: String?
     public var upNextTitles: [String]
+    /// Artist for each entry of `upNextTitles` (optional so older snapshot files still decode).
+    public var upNextArtists: [String]?
     /// File name (in AppGroup.widgetArtDirectory) of a small JPEG of the cover, if any.
     public var artworkFile: String?
 
     public init(songID: SongID? = nil, title: String = "Not Playing", artist: String = "", album: String = "",
                 isPlaying: Bool = false, isLiked: Bool = false, elapsed: TimeInterval = 0, duration: TimeInterval = 0,
                 capturedAt: Date = Date(), rate: Double = 1, accentHex: String = AccentPalette.defaultHex,
-                sourceLabel: String? = nil, upNextTitles: [String] = [], artworkFile: String? = nil) {
+                sourceLabel: String? = nil, upNextTitles: [String] = [], artworkFile: String? = nil,
+                upNextArtists: [String]? = nil) {
         self.songID = songID; self.title = title; self.artist = artist; self.album = album
         self.isPlaying = isPlaying; self.isLiked = isLiked; self.elapsed = elapsed; self.duration = duration
         self.capturedAt = capturedAt; self.rate = rate; self.accentHex = accentHex; self.sourceLabel = sourceLabel
-        self.upNextTitles = upNextTitles; self.artworkFile = artworkFile
+        self.upNextTitles = upNextTitles; self.artworkFile = artworkFile; self.upNextArtists = upNextArtists
     }
 
     public static let empty = NowPlayingSnapshot()
@@ -96,4 +99,35 @@ public struct LibrarySnapshot: Codable, Sendable {
 
     /// Special id used for "Liked Songs" in intents/widgets.
     public static let likedSongsID = "liked"
+}
+
+/// Lyrics of the song that's playing, for the Lyrics widget (Home Screen, StandBy, CarPlay).
+/// Written by the app on every track change; the widget schedules one timeline entry per line.
+public struct LyricsSnapshot: Codable, Sendable, Equatable {
+    public struct Line: Codable, Sendable, Equatable {
+        public var time: TimeInterval
+        public var text: String
+        public init(time: TimeInterval, text: String) { self.time = time; self.text = text }
+    }
+    public var songID: SongID?
+    /// Synced lines (empty when the song only has plain lyrics or none).
+    public var lines: [Line]
+    /// First few lines of plain (unsynced) lyrics.
+    public var plain: [String]
+    /// CarPlay lyrics delay (Settings ▸ CarPlay), so the widget in the car lines up with the speakers.
+    public var delay: TimeInterval
+
+    public init(songID: SongID? = nil, lines: [Line] = [], plain: [String] = [], delay: TimeInterval = 0) {
+        self.songID = songID; self.lines = lines; self.plain = plain; self.delay = delay
+    }
+
+    /// Line being sung at `time` (nil before the first line). Same 0.15 s lead as the app.
+    public func activeIndex(at time: TimeInterval) -> Int? {
+        var found: Int?
+        for (i, l) in lines.enumerated() { if l.time <= time + 0.15 { found = i } else { break } }
+        return found
+    }
+
+    public static func load() -> LyricsSnapshot { JSONFile.read(LyricsSnapshot.self, from: AppGroup.file("lyrics.json")) ?? LyricsSnapshot() }
+    public func save() { try? JSONFile.write(self, to: AppGroup.file("lyrics.json")) }
 }

@@ -676,12 +676,13 @@ public final class PlayerEngine {
     public func snapshot(artworkFile: String?) -> NowPlayingSnapshot {
         guard let song = currentSong else { return .empty }
         let accent = AccentPalette.tuned(library?.accentHex(forArtwork: song.artworkKey) ?? AccentPalette.defaultHex).hex
-        let upNext = (queue.upNext + queue.upcoming(max: 3).map(\.id)).prefix(3).compactMap { library?.song($0)?.title }
+        let upNextSongs = (queue.upNext + queue.upcoming(max: 5).map(\.id)).prefix(5).compactMap { library?.song($0) }
         return NowPlayingSnapshot(songID: song.id, title: song.title, artist: song.displayArtist, album: song.album,
                                   isPlaying: isPlaying, isLiked: library?.isLiked(song.id) ?? false,
                                   elapsed: currentTime, duration: duration, capturedAt: Date(),
                                   rate: Double(settings.speed), accentHex: accent,
-                                  sourceLabel: queue.source?.label, upNextTitles: Array(upNext), artworkFile: artworkFile)
+                                  sourceLabel: queue.source?.label, upNextTitles: upNextSongs.map(\.title), artworkFile: artworkFile,
+                                  upNextArtists: upNextSongs.map(\.displayArtist))
     }
 }
 

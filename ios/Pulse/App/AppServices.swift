@@ -62,13 +62,31 @@ final class AppServices {
             widgets.publish(snap)
             liveActivity.update(with: snap, enabled: appearance.liveActivity)
             watch.sendNowPlaying(snap)
+            if change == .track { publishLyricsForWidget() }
         case .position:
             // Seeks: widgets/Live Activity extrapolate from the new timestamp.
             let snap = player.snapshot(artworkFile: player.currentSong?.artworkKey.flatMap { library.artwork.exportWidgetThumbnail($0) })
             widgets.publish(snap, reloadTimelines: false)
+            widgets.nudgeLyrics()
             liveActivity.update(with: snap, enabled: appearance.liveActivity)
         }
         CarPlayCoordinator.shared.playerChanged(change)
+    }
+
+    @ObservationIgnored private var lyricsTask: Task<Void, Never>?
+    /// Writes the current song's lyrics for the Lyrics widget (CarPlay Dashboard, Home Screen, StandBy).
+    private func publishLyricsForWidget() {
+        lyricsTask?.cancel()
+        let delay = UserDefaults.standard.double(forKey: "carplay.lyricsDelay")
+        guard let song = player.currentSong else { widgets.publish(LyricsSnapshot(delay: delay)); return }
+        let id = song.id
+        lyricsTask = Task { [weak self] in
+            let l = await self?.library.lyrics(for: song)
+            guard let self, !Task.isCancelled, self.player.currentSongID == id else { return }
+            let lines = (l?.synced ?? []).map { LyricsSnapshot.Line(time: $0.time, text: $0.text) }
+            let plain = l?.synced == nil ? (l?.plain ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.prefix(8).map { String($0) } : []
+            self.widgets.publish(LyricsSnapshot(songID: id, lines: lines, plain: Array(plain), delay: delay))
+        }
     }
 
     private func libraryChanged() {

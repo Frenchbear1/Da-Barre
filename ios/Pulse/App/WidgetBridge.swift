@@ -11,6 +11,8 @@ final class WidgetBridge {
         static let nowPlaying = "PulseNowPlaying"
         static let playlists = "PulsePlaylists"
         static let accessory = "PulseAccessory"
+        static let lyrics = "PulseLyrics"
+        static let upNext = "PulseUpNext"
     }
 
     private var lastNowPlaying: NowPlayingSnapshot?
@@ -25,7 +27,25 @@ final class WidgetBridge {
         if visibleChange {
             WidgetCenter.shared.reloadTimelines(ofKind: Kind.nowPlaying)
             WidgetCenter.shared.reloadTimelines(ofKind: Kind.accessory)
+            WidgetCenter.shared.reloadTimelines(ofKind: Kind.lyrics)   // re-time lines after play/pause
         }
+        if visibleChange || prev?.upNextTitles != snap.upNextTitles {
+            WidgetCenter.shared.reloadTimelines(ofKind: Kind.upNext)
+        }
+    }
+
+    /// New song's lyrics for the Lyrics widget.
+    func publish(_ lyrics: LyricsSnapshot) {
+        lyrics.save()
+        WidgetCenter.shared.reloadTimelines(ofKind: Kind.lyrics)
+    }
+
+    /// After a seek the lyric lines are scheduled for the wrong times; reschedule (at most every 2 s).
+    private var lastLyricsNudge = Date.distantPast
+    func nudgeLyrics() {
+        guard Date().timeIntervalSince(lastLyricsNudge) > 2 else { return }
+        lastLyricsNudge = Date()
+        WidgetCenter.shared.reloadTimelines(ofKind: Kind.lyrics)
     }
 
     func publish(_ snap: LibrarySnapshot) {
