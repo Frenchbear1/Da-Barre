@@ -11,14 +11,15 @@ on:
 
 jobs:
   upload:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
       - name: Xcode + tools
         run: |
-          sudo xcode-select -s /Applications/Xcode_16.4.app || true
+          # Newest Xcode on the runner (App Store uploads need a current SDK; iOS 27 SDK enables CarPlay video).
+          X=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1); echo "Using $X"; sudo xcode-select -s "$X"
           xcodebuild -version
           brew install xcodegen
 

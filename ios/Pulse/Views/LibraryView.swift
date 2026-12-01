@@ -43,6 +43,7 @@ struct LibraryView: View {
                 chip("Genres", "guitars", .genres)
                 chip("Folders", "folder", .diskFolders)
                 chip("Liked", "heart", .liked)
+                chip("Videos", "film", .videos)
             }
             .padding(.horizontal)
         }

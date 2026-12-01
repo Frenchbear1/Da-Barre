@@ -1,4 +1,5 @@
 import CarPlay
+import AVFoundation
 import PulseKit
 
 /// Builds and refreshes Pulse's CarPlay UI:
@@ -25,6 +26,9 @@ final class CarPlayCoordinator: NSObject {
     /// Settings > CarPlay > Browse layout. "covers" shows playlists/albums as horizontal rows of cover art.
     private var coversLayout: Bool { UserDefaults.standard.string(forKey: "carplay.layout") == "covers" }
     private var defaultsObserver: NSObjectProtocol?
+    private var session: CPSessionConfiguration?
+    /// Player for videos started from CarPlay (kept alive here; AirPlay carries it to the car screen).
+    private var carVideo: AVPlayer?
     private var lastLayout = UserDefaults.standard.string(forKey: "carplay.layout")
 
     private var services: AppServices { .shared }
@@ -35,6 +39,7 @@ final class CarPlayCoordinator: NSObject {
 
     func connect(_ ic: CPInterfaceController) {
         interface = ic
+        session = CPSessionConfiguration(delegate: self)
         recents.tabTitle = "Recents"; recents.tabImage = UIImage(systemName: "clock.fill")
         playlists.tabTitle = "Playlists"; playlists.tabImage = UIImage(systemName: "music.note.list")
         browse.tabTitle = "Library"; browse.tabImage = UIImage(systemName: "square.stack.fill")
@@ -69,6 +74,7 @@ final class CarPlayCoordinator: NSObject {
 
     func disconnect() {
         interface = nil
+        session = nil
         lyricsScreen.stop()
         if let o = defaultsObserver { NotificationCenter.default.removeObserver(o); defaultsObserver = nil }
         CPNowPlayingTemplate.shared.remove(self)
@@ -148,7 +154,12 @@ final class CarPlayCoordinator: NSObject {
                 self?.player.play(all, from: .allSongs, shuffle: true)
             }
         ]
-        return [CPListSection(items: rows)]
+        var sections = [CPListSection(items: rows)]
+        if videoCapable, !VideoLibrary.shared.items.isEmpty {
+            let v = navRow("Videos", "\(VideoLibrary.shared.items.count) · plays while parked", symbol: "film.stack") { [weak self] in self?.videosList() }
+            sections.append(CPListSection(items: [v]))
+        }
+        return sections
     }
 
     // MARK: Library tree (folders nest to any depth)
@@ -301,6 +312,41 @@ final class CarPlayCoordinator: NSObject {
         return CPListTemplate(title: "Artists", sections: [CPListSection(items: rows)])
     }
 
+    // MARK: Videos (iOS 27: only in cars that support video while parked)
+
+    /// CPSessionConfiguration.supportsVideoPlayback (iOS 27). Read by name so this still builds with
+    /// older SDKs; on older iOS or cars without video it's simply false and the Videos row stays hidden.
+    private var videoCapable: Bool {
+        guard let s = session, s.responds(to: NSSelectorFromString("supportsVideoPlayback")) else { return false }
+        return (s.value(forKey: "supportsVideoPlayback") as? Bool) ?? false
+    }
+
+    private func videosList() -> CPListTemplate {
+        let lib = VideoLibrary.shared
+        let vids = capped(lib.items.sorted { $0.modified > $1.modified })
+        let rows = vids.map { v -> CPListItem in
+            let mins = Int(v.duration / 60)
+            let r = CPListItem(text: v.name, detailText: v.duration > 0 ? "\(mins) min" : nil, image: UIImage(systemName: "film"))
+            r.handler = { [weak self] _, done in self?.playVideo(v); done() }
+            Task { if let img = await lib.thumbnail(v) { r.setImage(img) } }
+            return r
+        }
+        let t = CPListTemplate(title: "Videos", sections: [CPListSection(items: rows)])
+        t.emptyViewTitleVariants = ["No videos"]
+        return t
+    }
+
+    /// Plays through AirPlay; the car shows the picture while parked and switches to sound only when you drive.
+    private func playVideo(_ v: VideoItem) {
+        guard let url = VideoLibrary.shared.url(for: v) else { return }
+        player.pause()
+        let p = AVPlayer(url: url)
+        p.allowsExternalPlayback = true
+        p.usesExternalPlaybackWhileExternalScreenIsActive = true
+        carVideo = p
+        p.play()
+    }
+
     // MARK: Rows
 
     private func songRow(_ s: Song, list: [SongID], index: Int, source: PlaybackSource) -> CPListItem {
@@ -425,3 +471,5 @@ extension CarPlayCoordinator: CPTabBarTemplateDelegate {
         }
     }
 }
+
+extension CarPlayCoordinator: CPSessionConfigurationDelegate {}

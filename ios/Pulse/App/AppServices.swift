@@ -49,7 +49,7 @@ final class AppServices {
         libraryChanged()
         playerChanged(.track)
         // Pick up files dropped into Pulse's folder in Files, and changes in linked folders.
-        Task { await library.rescanAll() }
+        Task { await library.rescanAll(); await VideoLibrary.shared.rescan() }
     }
 
     // MARK: - Fan-out of state changes

@@ -86,6 +86,7 @@ struct RouteView: View {
         case .artists: ArtistsList()
         case .genres: GenresList()
         case .diskFolders: DiskFolderView(path: "")
+        case .videos: VideosView()
         case .liked:
             TrackListScreen(title: "Liked Songs", kind: "Playlist", subtitle: "", ids: library.likedSongIDs,
                             source: PlaybackSource(kind: .liked, label: "Liked Songs"), symbol: "heart.fill", sortable: false)
