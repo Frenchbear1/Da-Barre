@@ -27,7 +27,7 @@ jobs:
         env:
           TEAM: ${{ secrets.APPLE_TEAM_ID || 'N24CJAPYYP' }}
           BUNDLE: ${{ vars.IOS_BUNDLE_ID || 'com.davidlabarre.dabarre' }}
-          CARPLAY: ${{ vars.CARPLAY_APPROVED }}
+          CARPLAY: ${{ vars.CARPLAY_APPROVED || 'true' }}
         run: |
           set -e
           cd ios

@@ -129,7 +129,7 @@ targets:
       - sdk: SwiftUI.framework
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(PULSE_BUNDLE_ID).watchkitapp.complication
+        PRODUCT_BUNDLE_IDENTIFIER: $(PULSE_BUNDLE_ID).watchkitapp.widgets
         PRODUCT_NAME: PulseWatchComplication
         INFOPLIST_FILE: PulseWatchComplication/Info.plist
         CODE_SIGN_ENTITLEMENTS: PulseWatchComplication/PulseWatchComplication.entitlements
