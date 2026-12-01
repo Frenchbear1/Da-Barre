@@ -47,6 +47,11 @@ jobs:
         run: |
           mkdir -p ~/private_keys
           echo "${{ secrets.ASC_KEY_P8 }}" > ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
+          # Sanity checks (prints no secret content)
+          F=~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
+          echo "key id length: $(printf %s "${{ secrets.ASC_KEY_ID }}" | wc -c)  issuer length: $(printf %s "${{ secrets.ASC_ISSUER_ID }}" | wc -c)"
+          echo "p8 lines: $(wc -l < $F)  first: $(head -1 $F | tr -d '\r')  last: $(tail -1 $F | tr -d '\r')"
+          openssl pkey -in $F -noout && echo "p8 parses OK" || echo "p8 does NOT parse"
 
       - name: Archive
         run: |
