@@ -17,8 +17,8 @@ final class CarPlayLyrics {
     let template = CPListTemplate(title: "Lyrics", sections: [])
     private var lyrics: Lyrics?
     private var songID: SongID?
-    private var shown = Int.min
     private var shownKey = ""
+    private var loaded = false
     private var timer: Timer?
     private var services: AppServices { .shared }
 
@@ -40,14 +40,14 @@ final class CarPlayLyrics {
     private func tick() {
         let player = services.player
         guard player.currentSongID == songID else {
-            songID = player.currentSongID; lyrics = nil; shown = Int.min; shownKey = ""
+            songID = player.currentSongID; lyrics = nil; loaded = false; shownKey = ""
             template.updateSections([])
             guard let song = player.currentSong else { return }
             let id = song.id
             Task { [weak self] in
                 let l = await AppServices.shared.library.lyrics(for: song)
                 guard let self, self.songID == id else { return }
-                self.lyrics = l; self.shown = Int.min; self.shownKey = ""; self.render()
+                self.lyrics = l; self.loaded = true; self.shownKey = ""; self.render()
             }
             return
         }
@@ -55,17 +55,21 @@ final class CarPlayLyrics {
     }
 
     private func render() {
-        guard let l = lyrics else { return }
+        guard loaded else { return }
         let cap = max(4, Int(CPListTemplate.maximumItemCount))
-        guard let lines = l.synced, !lines.isEmpty else {
-            guard shown != -1 else { return }
-            shown = -1
-            let plain = l.plain.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            template.updateSections([CPListSection(items: plain.prefix(cap).map { CPListItem(text: $0, detailText: nil) })])
+        guard let l = lyrics, let lines = l.synced, !lines.isEmpty else {
+            // Plain lyrics or none: still show the controls on top.
+            let key = "plain|\(services.player.isPlaying)"
+            guard key != shownKey else { return }
+            shownKey = key
+            let plain = (lyrics?.plain ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            let rows = plain.isEmpty ? [CPListItem(text: "No lyrics for this song", detailText: nil)]
+                                     : plain.prefix(cap - 1).map { CPListItem(text: $0, detailText: nil) }
+            template.updateSections([CPListSection(items: [controlsRow()]), CPListSection(items: rows)])
             return
         }
         let i = l.activeLineIndex(at: services.player.currentTime - Self.delay) ?? -1
-        let key = "\(i)|\(Self.delay)|\(Self.showControls)"
+        let key = "\(i)|\(Self.delay)|\(Self.showControls)|\(services.player.isPlaying)"
         guard key != shownKey else { return }
         shownKey = key
         // teleprompter: the current line first, then what's coming
@@ -80,9 +84,31 @@ final class CarPlayLyrics {
             }
             return item
         }
-        var sections = [CPListSection(items: items)]
-        if Self.showControls { sections.insert(CPListSection(items: [delayRow()]), at: 0) }
+        var top: [CPListTemplateItem] = [controlsRow()]
+        if Self.showControls { top.append(delayRow()) }
+        let sections = [CPListSection(items: top), CPListSection(items: items)]
         template.updateSections(sections)
+    }
+
+    /// ⏮ ⏯ ⏭ above the lyrics, so you don't have to go back to Now Playing to skip or pause.
+    private func controlsRow() -> CPListImageRowItem {
+        let player = services.player
+        let title = player.currentSong.map { "\($0.title) · \($0.displayArtist)" } ?? "Not playing"
+        let row = CPListImageRowItem(text: title,
+                                     images: [.carTile("backward.fill"), .carTile(player.isPlaying ? "pause.fill" : "play.fill"), .carTile("forward.fill")],
+                                     imageTitles: ["Previous", player.isPlaying ? "Pause" : "Play", "Next"])
+        row.listImageRowHandler = { [weak self] _, index, done in
+            guard let self else { done(); return }
+            let p = self.services.player
+            switch index {
+            case 0: p.previous()
+            case 1: p.togglePlayPause()
+            default: p.next()
+            }
+            self.shownKey = ""; self.render()
+            done()
+        }
+        return row
     }
 
     /// Lyrics delay −/+ and Hide, side by side above the lyrics. Once the delay is right, Hide removes the row;
