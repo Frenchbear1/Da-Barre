@@ -308,11 +308,13 @@ public final class LibraryStore {
 
         let cache = artwork
         var applied = 0
+        // Read what the task group needs up front: its closure isn't on the main actor.
+        let previousSongs: [SongID: Song] = Dictionary(uniqueKeysWithValues: todo.keys.compactMap { id in db.songs[id].map { (id, $0) } })
         await withTaskGroup(of: SongBuild?.self) { group in
             var it = todo.makeIterator()
             func addNext() -> Bool {
                 guard let (id, file) = it.next() else { return false }
-                let previous = db.songs[id]
+                let previous = previousSongs[id]
                 group.addTask { await SongBuild.make(id: id, rootID: rootID, file: file, previous: previous, artwork: cache) }
                 return true
             }
