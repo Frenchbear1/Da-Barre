@@ -22,7 +22,7 @@ h1{font-size:18px;margin:0 0 4px}p.sub{margin:0 0 14px;color:#8a8a94;text-align:
 .app{flex:1;display:flex;min-width:0;position:relative;overflow:hidden}
 .tabs{width:104px;background:#0a0a0c;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:8px 8px;flex:none;border-right:1px solid #18181b}
 .tab{display:flex;flex-direction:column;align-items:center;gap:4px;padding:11px 4px;border-radius:12px;color:#8e8e93;font-size:12px;font-weight:500;cursor:pointer;transition:background .15s}.tab:active{background:#2a2a2e}
-.tab .i{font-size:25px;line-height:1}.tab.on{background:#232327;color:#fff}.tab.on .i{color:var(--acc)}
+.tab{text-align:center}.tab .i{font-size:25px;line-height:1}.tab.on{background:#232327;color:#fff}.tab.on .i{color:var(--acc)}
 .main{flex:1;display:flex;flex-direction:column;min-width:0;background:#000}
 .main.push{animation:pushin .28s cubic-bezier(.2,.8,.2,1)}.main.pop{animation:popin .28s cubic-bezier(.2,.8,.2,1)}
 @keyframes pushin{from{transform:translateX(60px);opacity:0}}@keyframes popin{from{transform:translateX(-40px);opacity:0}}
@@ -141,17 +141,17 @@ function draw(){
   const np=st.queue.length?`<div class="np" data-do="np"><div class="eq"><i></i><i></i><i></i></div>Now Playing</div>`:'';
   main=`<div class="main ${st.anim}"><div class="nav">${root?'':`<span class="back" data-do="back">${BACK}Back</span>`}<h2>${esc(d.t)}</h2>${np}</div><div class="list ${d.cls||''}">${d.h||`<div class="empty"><b>Nothing here</b></div>`}</div>${d.foot?`<div class="dly">Lyrics delay <button data-do="dm">−</button><b style="color:#fff">${st.delay.toFixed(1)} s</b><button data-do="dp">+</button> set on the phone in Settings › CarPlay — makes lyrics match car audio lag</div>`:''}</div>`;
  }
- const tabs=['Recents|🕘','Playlists|♫','Library|▦'].map((x,i)=>{const[n,ic]=x.split('|');return `<div class="tab ${st.tab===i&&!(top&&top.v==='np')?'on':''}" data-do="tab" data-i="${i}"><div class="i">${ic}</div>${n}</div>`}).join('');
+ const tabs=['Recents|🕘','Playlists|♫','Library|▦','Now Playing|▶'].map((x,i)=>{const[n,ic]=x.split('|');const on=i===3?!!(top&&top.v==='np'):st.tab===i&&!(top&&top.v==='np');return `<div class="tab ${on?'on':''}" data-do="tab" data-i="${i}"><div class="i">${ic}</div>${n}</div>`}).join('');
  $('#car').innerHTML=dock+`<div class="app"><div class="tabs">${tabs}</div>${main}</div>`;st.anim='';
  fit();
- const notes={np:'System Now Playing template: shuffle, repeat, like, speed (cycles 1×→1.25→1.5→2→0.75) and the ❝ lyrics button. Up Next and the album button sit top right.',lyr:'Teleprompter: the line being sung is highlighted with the playing indicator; the next lines follow. Tap a line to jump. Delay comes from the iPhone setting.',default:'Tab bar: Recents | Playlists | Library. Lists are capped to what your car allows; long lists start with a Shuffle row. Tap anything.'};
+ const notes={np:'Apple's Now Playing screen: shuffle, repeat, like and the ❝ lyrics button, with Up Next top right. The Now Playing tab on the left opens it.',lyr:'Teleprompter: the line being sung is highlighted with the playing indicator; the next lines follow. Tap a line to jump. Delay comes from the iPhone setting.',default:'Tab bar: Recents | Playlists | Library. Lists are capped to what your car allows; long lists start with a Shuffle row. Tap anything.'};
  $('#note').textContent=top&&top.v==='np'?notes.np:top&&top.v==='lyr'?notes.lyr:notes.default;
 }
 document.addEventListener('click',e=>{const el=e.target.closest('[data-do]');if(!el)return;const a=el.dataset.do;
  if(a==='home'){st.home=true;st.dash=false}
  else if(a==='app'){st.home=false;st.dash=false}
  else if(a==='x'){return}
- else if(a==='tab'){st.tab=+el.dataset.i;st.stack=[];st.anim='pop'}
+ else if(a==='tab'){if(el.dataset.i==='3'){st.stack=[{v:'np'}];st.anim='push'}else{st.tab=+el.dataset.i;st.stack=[];st.anim='pop'}}
  else if(a==='back'){st.stack.pop();st.anim='pop'}
  else if(a==='go')push(JSON.parse(el.dataset.go));
  else if(a==='play1'){play(el.dataset.list.split(',').map(Number),0);return}

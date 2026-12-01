@@ -3,10 +3,11 @@ import PulseKit
 
 /// Builds and refreshes Pulse's CarPlay UI:
 ///
-///   Tab bar:  Recents | Playlists | Library   (CarPlay draws and positions the tab bar itself)
+///   Tab bar:  Recents | Playlists | Library | Now Playing   (CarPlay draws and positions the tab bar itself)
 ///   Now Playing: the system CPNowPlayingTemplate (shuffle, repeat, like, lyrics, Up Next),
-///                pushed whenever something starts playing. The car's own "Now Playing" button also
-///                opens it - CarPlay doesn't allow Now Playing as a tab.
+///                pushed whenever something starts playing. CarPlay doesn't allow that template as a
+///                tab, so the "Now Playing" tab is a list (current song + Up Next) that opens it as
+///                soon as the tab is picked.
 ///
 /// List sizes are capped at CPListTemplate.maximumItemCount (varies by car); long lists start with
 /// a "Shuffle all" row so everything is still one tap away.
@@ -18,6 +19,7 @@ final class CarPlayCoordinator: NSObject {
     private let recents = CPListTemplate(title: "Recents", sections: [])
     private let playlists = CPListTemplate(title: "Playlists", sections: [])
     private let browse = CPListTemplate(title: "Library", sections: [])
+    private let nowTab = CPListTemplate(title: "Now Playing", sections: [])
     private var refreshTask: Task<Void, Never>?
     private let lyricsScreen = CarPlayLyrics()
     /// Settings > CarPlay > Browse layout. "covers" shows playlists/albums as horizontal rows of cover art.
@@ -36,12 +38,16 @@ final class CarPlayCoordinator: NSObject {
         recents.tabTitle = "Recents"; recents.tabImage = UIImage(systemName: "clock.fill")
         playlists.tabTitle = "Playlists"; playlists.tabImage = UIImage(systemName: "music.note.list")
         browse.tabTitle = "Library"; browse.tabImage = UIImage(systemName: "square.stack.fill")
+        nowTab.tabTitle = "Now Playing"; nowTab.tabImage = UIImage(systemName: "play.circle.fill")
+        nowTab.emptyViewTitleVariants = ["Nothing playing"]
+        nowTab.emptyViewSubtitleVariants = ["Pick a song, playlist or album to start."]
         recents.emptyViewTitleVariants = ["Nothing played yet"]
         recents.emptyViewSubtitleVariants = ["Songs you play show up here."]
         playlists.emptyViewTitleVariants = ["No playlists yet"]
         playlists.emptyViewSubtitleVariants = ["Create playlists on your iPhone."]
 
-        let tabs = CPTabBarTemplate(templates: [recents, playlists, browse])
+        let tabs = CPTabBarTemplate(templates: [recents, playlists, browse, nowTab])
+        tabs.delegate = self
         ic.setRootTemplate(tabs, animated: false, completion: nil)
         configureNowPlaying()
         lyricsScreen.start()
@@ -75,6 +81,8 @@ final class CarPlayCoordinator: NSObject {
         if change == .track || change == .playState {
             updateNowPlayingButtons()
             scheduleRefresh()  // move the "now playing" indicator in lists
+        } else if change == .queue {
+            scheduleRefresh()  // Now Playing tab shows Up Next
         }
     }
 
@@ -92,6 +100,18 @@ final class CarPlayCoordinator: NSObject {
         recents.updateSections(recentsSections())
         playlists.updateSections(coversLayout ? playlistCoverSections() : [CPListSection(items: folderItems(in: nil))])
         browse.updateSections(browseSections())
+        nowTab.updateSections(nowTabSections())
+    }
+
+    /// Now Playing tab: the current song (tap to open the full player), then Up Next.
+    private func nowTabSections() -> [CPListSection] {
+        guard let s = player.currentSong else { return [] }
+        let cur = CPListItem(text: s.title, detailText: s.displayArtist, image: artwork(s.artworkKey))
+        cur.isPlaying = true
+        cur.playingIndicatorLocation = .trailing
+        cur.accessoryType = .disclosureIndicator
+        cur.handler = { [weak self] _, done in self?.showNowPlaying(animated: true); done() }
+        return [CPListSection(items: [cur], header: "Playing", sectionIndexTitle: nil)] + upNextSections()
     }
 
     // MARK: Tabs
@@ -355,6 +375,12 @@ final class CarPlayCoordinator: NSObject {
     }
 
     private func upNextTemplate() -> CPListTemplate {
+        let t = CPListTemplate(title: "Up Next", sections: upNextSections())
+        t.emptyViewTitleVariants = ["Nothing queued"]
+        return t
+    }
+
+    private func upNextSections() -> [CPListSection] {
         let q = player.queue
         let upNext = q.upNext.enumerated().compactMap { i, id -> CPListItem? in
             guard let s = library.song(id) else { return nil }
@@ -371,9 +397,7 @@ final class CarPlayCoordinator: NSObject {
         var sections: [CPListSection] = []
         if !upNext.isEmpty { sections.append(CPListSection(items: upNext, header: "Up Next", sectionIndexTitle: nil)) }
         if !rest.isEmpty { sections.append(CPListSection(items: rest, header: "Next from \(q.source?.label ?? "Library")", sectionIndexTitle: nil)) }
-        let t = CPListTemplate(title: "Up Next", sections: sections)
-        t.emptyViewTitleVariants = ["Nothing queued"]
-        return t
+        return sections
     }
 }
 
@@ -388,6 +412,16 @@ extension CarPlayCoordinator: CPNowPlayingTemplateObserver {
             interface?.pushTemplate(trackList(title: album.name, ids: album.songIDs,
                                               source: PlaybackSource(kind: .album, label: album.name, reference: album.id)),
                                     animated: true, completion: nil)
+        }
+    }
+}
+
+extension CarPlayCoordinator: CPTabBarTemplateDelegate {
+    /// Picking the Now Playing tab goes straight to the full player (Back returns to the tab's list).
+    nonisolated func tabBarTemplate(_ tabBarTemplate: CPTabBarTemplate, didSelect selectedTemplate: CPTemplate) {
+        MainActor.assumeIsolated {
+            guard selectedTemplate === nowTab, player.currentSongID != nil else { return }
+            showNowPlaying(animated: true)
         }
     }
 }
