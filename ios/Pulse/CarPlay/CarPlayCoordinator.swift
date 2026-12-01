@@ -203,7 +203,7 @@ final class CarPlayCoordinator: NSObject {
     /// One or more horizontal rows of covers under a title. CarPlay decides how many fit per row, so long
     /// lists are split into several rows.
     private func coverRows(_ title: String, _ covers: [Cover]) -> [CPListImageRowItem] {
-        let per = max(1, min(6, Int(CPListImageRowItem.maximumImageCount)))
+        let per = max(1, min(6, Int(CPMaximumNumberOfGridImages)))
         let covers = Array(covers.prefix(per * 10))   // keep artwork memory sane in the car
         return stride(from: 0, to: covers.count, by: per).map { start in
             let chunk = Array(covers[start..<min(covers.count, start + per)])
