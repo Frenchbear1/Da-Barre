@@ -1,1 +1,2 @@
-- New app icon
+- The playing playlist's cover shows a small visualizer inside it (same style as the full player)
+- Glow visualizer fades out smoothly; Aurora and Embers removed

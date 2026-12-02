@@ -1260,8 +1260,7 @@ body.side-narrow.side-drawer { --side-w: 250px; }
 body.lowmem [data-ai], body.lowmem .lyr-sync, body.lowmem .lyr-fix { display: none !important; }
 .pill.danger { background: rgba(229,72,77,.14); color: #ff6b6b; box-shadow: inset 0 0 0 1px rgba(229,72,77,.3); }
 .pill.danger:hover { background: #e5484d; color: #fff; }
-#viz[data-mode="glow"], #viz[data-mode="aurora"] { opacity: .85; }
-#viz[data-mode="embers"] { opacity: .9; }
+#viz[data-mode="glow"] { opacity: .85; height: 52%; -webkit-mask-image: linear-gradient(to top, #000 35%, transparent 100%); mask-image: linear-gradient(to top, #000 35%, transparent 100%); }
 #viz[data-mode="horizon"], #viz[data-mode="mirror"] { opacity: .6; }
 
 /* Standard Windows window: the system title bar handles move/resize/close, and the window is solid */
@@ -1310,3 +1309,10 @@ body.native-frame .tb-drag { cursor: default; }
 .cable-prog .bar { height: 6px; border-radius: 6px; background: rgba(255,255,255,.1); overflow: hidden; }
 .cable-prog .bar i { display: block; height: 100%; background: var(--acc); border-radius: 6px; transition: width .2s; }
 .cable-prog small { opacity: .7; }
+
+/* The playing playlist's cover shows a small copy of the visualizer, kept inside the cover's corners. */
+.sw .cov-viz { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border-radius: inherit;
+  background: linear-gradient(to bottom, rgba(0,0,0,0) 30%, rgba(0,0,0,.5)); }
+.sw .cov-eq { position: absolute; inset: auto 0 6px 0; justify-content: center; height: 16px; color: #fff; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
+.sw:has(.cov-eq)::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, transparent 35%, rgba(0,0,0,.5)); }
+.sw .cov-eq { z-index: 1; }

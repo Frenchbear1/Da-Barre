@@ -416,17 +416,24 @@ function wireNP() {
 }
 
 // ---------------- Visualizer ----------------
-export const VIZ = [['bars', 'Bars'], ['mirror', 'Mirror'], ['horizon', 'Horizon'], ['glow', 'Glow'], ['embers', 'Embers'], ['aurora', 'Aurora'], ['off', 'Off']];
+// One loop draws the chosen style on the full-screen player and, small, inside the cover of the
+// playlist that's playing (sidebar / library), so both always match.
+export const VIZ = [['bars', 'Bars'], ['mirror', 'Mirror'], ['horizon', 'Horizon'], ['glow', 'Glow'], ['off', 'Off']];
 const vizName = (k) => (VIZ.find((v) => v[0] === k) || VIZ[0])[1];
 function vizMenu(b) {
   menu([{ header: 'Visualizer' }, ...VIZ.map(([k, l]) => ({ label: l, checked: (app.S.viz || 'bars') === k, action: () => { app.S.viz = k; app.saveS(); if (!player.engineOn && k !== 'off') toast('Turn on the audio engine in Settings for the visualizer'); } }))], { el: b, up: true });
 }
 let vizRaf = 0;
+export function vizMode() {
+  const m = app.S.viz || 'bars';
+  if (m === 'wave') return 'bars';
+  if (m === 'orb' || m === 'embers' || m === 'aurora') return 'glow'; // retired styles
+  return m;
+}
 function startViz() {
-  const c = $('#viz'); const x = c.getContext('2d'); const an = player.analyser(); if (!an) return;
-  if (app.S.viz === 'wave') app.S.viz = 'bars'; if (app.S.viz === 'orb') app.S.viz = 'glow'; // retired / renamed styles
-  const buf = new Uint8Array(an.frequencyBinCount);
-  const smooth = new Float32Array(128); let acc = '', fr = 0, idle = false, t = 0, spawn = 0;
+  if (vizRaf) return;
+  let an = null, buf = null;
+  const smooth = new Float32Array(128); let acc = '', fr = 0, idle = false, t = 0, minis = [];
   // loudness of lows / mids / highs, each scaled to the song's own recent peak so quiet and loud songs both move,
   // with a fast attack and slower release, plus a short "kick" flash when the bass jumps
   const E = { bass: 0, mid: 0, high: 0, kick: 0, pk: [0.3, 0.3, 0.3] };
@@ -446,34 +453,29 @@ function startViz() {
       let s2 = 0; for (let k = lo; k < hi; k++) s2 += buf[k]; smooth[i] = smooth[i] * 0.6 + (s2 / (hi - lo) / 255) * 0.4;
     }
   };
-  const embers = [];
-  const loop = () => {
-    vizRaf = requestAnimationFrame(loop);
-    if (document.hidden) return;
-    const mode = app.S.viz || 'bars';
-    if (c.dataset.mode !== mode) c.dataset.mode = mode;
-    if (mode === 'off' || !player.playing && mode !== 'glow') { if (!idle) { x.clearRect(0, 0, c.width, c.height); idle = true; embers.length = 0; } return; } // nothing to draw: stay cheap
-    idle = false;
-    const dpr = Math.min(devicePixelRatio, 2); const W = c.clientWidth * dpr, H = c.clientHeight * dpr;
+  const N = { bars: 64, mirror: 40, horizon: 72 };
+  // a small canvas gets fewer, wider bands (averaged from the same spectrum)
+  const vals = (n, k) => { if (k >= n) return smooth.subarray(0, n); const o = new Float32Array(k); for (let i = 0; i < k; i++) { const a = Math.floor(i * n / k), b2 = Math.max(a + 1, Math.floor((i + 1) * n / k)); let s2 = 0; for (let j = a; j < b2; j++) s2 += smooth[j]; o[i] = s2 / (b2 - a); } return o; };
+  const draw = (c, mode, mini) => {
+    const x = c.getContext('2d');
+    const dpr = Math.min(devicePixelRatio, 2); const W = Math.round(c.clientWidth * dpr), H = Math.round(c.clientHeight * dpr);
+    if (!W || !H) return;
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     x.clearRect(0, 0, W, H);
-    if (!acc || ++fr % 60 === 0) acc = getComputedStyle(document.documentElement).getPropertyValue('--acc-rgb').trim() || '255,255,255'; // the accent follows the cover; re-read about once a second
-    if (player.playing) { an.getByteFrequencyData(buf); bands(); } else { E.bass *= 0.94; E.mid *= 0.94; E.high *= 0.94; E.kick *= 0.86; }
-    t += 0.006 + E.bass * 0.018;
     if (mode === 'bars') {
-      const n = 64; spectrum(n); const bw = W / n;
+      const v = vals(N.bars, mini ? 9 : N.bars), n = v.length, bw = W / n;
       for (let i = 0; i < n; i++) {
-        const bh = Math.pow(smooth[i], 1.4) * H;
-        const g = x.createLinearGradient(0, H - bh, 0, H); g.addColorStop(0, `rgba(${acc},.9)`); g.addColorStop(1, `rgba(${acc},0)`);
+        const bh = Math.max(mini ? 2 * dpr : 0, Math.pow(v[i], 1.4) * H * (mini ? 0.8 : 1));
+        const g = x.createLinearGradient(0, H - bh, 0, H); g.addColorStop(0, `rgba(${acc},.95)`); g.addColorStop(1, `rgba(${acc},${mini ? 0.35 : 0})`);
         x.fillStyle = g; const r = Math.min(bw * 0.35, 6); const bx = i * bw + bw * 0.18, bwid = bw * 0.64;
         x.beginPath(); x.roundRect ? x.roundRect(bx, H - bh, bwid, bh, [r, r, 0, 0]) : x.rect(bx, H - bh, bwid, bh); x.fill();
       }
     } else if (mode === 'mirror') {
       // lows in the middle, highs fanning out to both edges
-      const n = 40; spectrum(n); const bw = W / (n * 2), cx = W / 2;
-      const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, `rgba(${acc},.95)`); g.addColorStop(1, `rgba(${acc},.05)`); x.fillStyle = g;
+      const v = vals(N.mirror, mini ? 5 : N.mirror), n = v.length, bw = W / (n * 2), cx = W / 2;
+      const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, `rgba(${acc},.95)`); g.addColorStop(1, `rgba(${acc},${mini ? 0.3 : 0.05})`); x.fillStyle = g;
       for (let i = 0; i < n; i++) {
-        const bh = Math.max(2 * dpr, Math.pow(smooth[i], 1.3) * H * 0.95), w2 = bw * 0.55, r = Math.min(w2 / 2, 5);
+        const bh = Math.max(2 * dpr, Math.pow(v[i], 1.3) * H * (mini ? 0.75 : 0.95)), w2 = bw * 0.55, r = Math.min(w2 / 2, 5);
         for (const side of [-1, 1]) {
           const bx = cx + side * (i * bw + bw * 0.22) - (side < 0 ? w2 : 0);
           x.beginPath(); x.roundRect ? x.roundRect(bx, H - bh, w2, bh, [r, r, 0, 0]) : x.rect(bx, H - bh, w2, bh); x.fill();
@@ -481,63 +483,52 @@ function startViz() {
       }
     } else if (mode === 'horizon') {
       // the spectrum as a soft hill with a bright ridge line
-      const n = 72; spectrum(n);
-      const pts = []; for (let i = 0; i < n; i++) pts.push([(i / (n - 1)) * W, H - Math.pow(smooth[i], 1.25) * H * 0.92 - 2 * dpr]);
+      const v = vals(N.horizon, mini ? 14 : N.horizon), n = v.length;
+      const pts = []; for (let i = 0; i < n; i++) pts.push([(i / (n - 1)) * W, H - Math.pow(v[i], 1.25) * H * (mini ? 0.7 : 0.92) - 2 * dpr]);
       const path = () => { x.beginPath(); x.moveTo(0, pts[0][1]); for (let i = 1; i < n; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; x.quadraticCurveTo(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2); } x.lineTo(W, pts[n - 1][1]); };
       path(); x.lineTo(W, H); x.lineTo(0, H); x.closePath();
-      const g = x.createLinearGradient(0, H * 0.1, 0, H); g.addColorStop(0, `rgba(${acc},.55)`); g.addColorStop(1, `rgba(${acc},0)`); x.fillStyle = g; x.fill();
-      path(); x.lineJoin = 'round'; x.strokeStyle = `rgba(${acc},.35)`; x.lineWidth = 7 * dpr; x.stroke(); x.strokeStyle = `rgba(255,255,255,.85)`; x.lineWidth = 1.6 * dpr; x.stroke();
+      const g = x.createLinearGradient(0, H * 0.1, 0, H); g.addColorStop(0, `rgba(${acc},.6)`); g.addColorStop(1, `rgba(${acc},${mini ? 0.2 : 0})`); x.fillStyle = g; x.fill();
+      path(); x.lineJoin = 'round'; x.strokeStyle = `rgba(${acc},.35)`; x.lineWidth = (mini ? 3 : 7) * dpr; x.stroke(); x.strokeStyle = `rgba(255,255,255,.85)`; x.lineWidth = (mini ? 1.2 : 1.6) * dpr; x.stroke();
     } else if (mode === 'glow') {
-      // a light that breathes with the bass and flashes on the beat
-      const cx = W / 2, cy = H * 1.05, lv = E.bass, k = E.kick;
-      const R = Math.max(W * 0.55, H * 1.5) * (0.62 + lv * 0.42 + k * 0.12);
-      const halo = x.createRadialGradient(cx, cy, 0, cx, cy, R * 1.25);
-      halo.addColorStop(0, `rgba(${acc},${0.28 + lv * 0.32 + k * 0.12})`); halo.addColorStop(0.55, `rgba(${acc},${0.1 + lv * 0.14})`); halo.addColorStop(1, `rgba(${acc},0)`);
+      // a light that breathes with the bass and flashes on the beat; it fades out before the canvas edge
+      const cx = W / 2, cy = H * (mini ? 1 : 1.02), lv = E.bass, k = E.kick;
+      const R = Math.min(H * 0.98, Math.max(W * 0.5, H * 0.8) * (0.7 + lv * 0.3 + k * 0.08));
+      const halo = x.createRadialGradient(cx, cy, 0, cx, cy, R);
+      halo.addColorStop(0, `rgba(${acc},${0.3 + lv * 0.32 + k * 0.12})`); halo.addColorStop(0.5, `rgba(${acc},${0.1 + lv * 0.14})`); halo.addColorStop(1, `rgba(${acc},0)`);
       x.fillStyle = halo; x.fillRect(0, 0, W, H);
       const core = x.createRadialGradient(cx, cy, 0, cx, cy, R * 0.6);
       core.addColorStop(0, `rgba(255,255,255,${0.08 + lv * 0.2 + k * 0.22})`); core.addColorStop(0.4, `rgba(${acc},${0.25 + lv * 0.3 + k * 0.15})`); core.addColorStop(1, `rgba(${acc},0)`);
       x.fillStyle = core; x.fillRect(0, 0, W, H);
       // two soft side lobes drifting with the mids keep it alive between beats
       for (const s2 of [-1, 1]) {
-        const lx = cx + s2 * W * (0.26 + 0.06 * Math.sin(t * 2 + s2)), lr = R * (0.38 + E.mid * 0.25);
+        const lx = cx + s2 * W * (0.26 + 0.06 * Math.sin(t * 2 + s2)), lr = R * (0.4 + E.mid * 0.25);
         const lg = x.createRadialGradient(lx, cy, 0, lx, cy, lr); lg.addColorStop(0, `rgba(${acc},${0.1 + E.mid * 0.2})`); lg.addColorStop(1, `rgba(${acc},0)`);
         x.fillStyle = lg; x.fillRect(0, 0, W, H);
       }
-    } else if (mode === 'embers') {
-      // sparks rising from the bottom: more and faster with the bass, bigger with the highs
-      spawn += 0.25 + E.bass * 1.6 + E.kick * 4;
-      while (spawn >= 1 && embers.length < 90) { spawn--; embers.push({ x: Math.random() * W, y: H + 4 * dpr, vy: -(0.5 + Math.random() * 1.1 + E.mid * 1.6) * dpr, ph: Math.random() * 6.28, r: (1.2 + Math.random() * 2.2) * dpr, life: 1 }); }
-      spawn = Math.min(spawn, 3);
-      x.globalCompositeOperation = 'lighter';
-      for (let i = embers.length - 1; i >= 0; i--) {
-        const p = embers[i]; p.y += p.vy * (1 + E.bass * 1.5); p.x += Math.sin(t * 6 + p.ph) * 0.4 * dpr; p.life -= 0.006 + (1 - p.y / H) * 0.004;
-        if (p.life <= 0 || p.y < -10) { embers.splice(i, 1); continue; }
-        const rr = p.r * (1 + E.high * 0.8), a = Math.min(1, p.life * 1.2) * (0.5 + E.bass * 0.5);
-        const g = x.createRadialGradient(p.x, p.y, 0, p.x, p.y, rr * 3); g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(0.3, `rgba(${acc},${a * 0.8})`); g.addColorStop(1, `rgba(${acc},0)`);
-        x.fillStyle = g; x.fillRect(p.x - rr * 3, p.y - rr * 3, rr * 6, rr * 6);
-      }
-      x.globalCompositeOperation = 'source-over';
-    } else if (mode === 'aurora') {
-      // three slow ribbons of light; their swell follows the music
-      const steps = 48;
-      for (let j = 0; j < 3; j++) {
-        const base = H * (0.5 + j * 0.13), amp = H * (0.1 + E.mid * 0.2 + E.bass * 0.08), f = 2.2 + j * 0.9, sp = 0.9 + j * 0.35;
-        x.beginPath(); x.moveTo(0, H);
-        for (let i = 0; i <= steps; i++) {
-          const u = i / steps, px = u * W;
-          const py = base - Math.sin(u * f * Math.PI + t * sp * 3 + j * 1.7) * amp - Math.sin(u * 7.3 - t * 4.1 + j) * H * 0.035 * (1 + E.high * 2);
-          x.lineTo(px, py);
-        }
-        x.lineTo(W, H); x.closePath();
-        const g = x.createLinearGradient(0, base - amp * 1.4, 0, H);
-        g.addColorStop(0, `rgba(${acc},${0.32 + E.bass * 0.3 - j * 0.06})`); g.addColorStop(0.5, `rgba(${acc},${0.1 + E.bass * 0.1})`); g.addColorStop(1, `rgba(${acc},0)`);
-        x.fillStyle = g; x.fill();
-      }
     }
   };
-  cancelAnimationFrame(vizRaf); loop();
+  const loop = () => {
+    vizRaf = requestAnimationFrame(loop);
+    if (document.hidden) return;
+    if (++fr % 20 === 0 || fr === 1) minis = [...document.querySelectorAll('canvas.cov-viz')];
+    const targets = minis.filter((c) => c.isConnected);
+    const big = npOpen ? $('#viz') : null;
+    if (big) targets.push(big);
+    if (!targets.length) return;
+    if (!an) { an = player.analyser(); if (!an) return; buf = new Uint8Array(an.frequencyBinCount); }
+    const mode = vizMode();
+    for (const c of targets) if (c.dataset.mode !== mode) c.dataset.mode = mode;
+    if (mode === 'off' || !player.playing && mode !== 'glow') { if (!idle) { for (const c of targets) c.getContext('2d').clearRect(0, 0, c.width, c.height); idle = true; } return; } // nothing to draw: stay cheap
+    idle = false;
+    if (!acc || fr % 60 === 0) acc = getComputedStyle(document.documentElement).getPropertyValue('--acc-rgb').trim() || '255,255,255'; // the accent follows the cover; re-read about once a second
+    if (player.playing) { an.getByteFrequencyData(buf); bands(); } else { E.bass *= 0.94; E.mid *= 0.94; E.high *= 0.94; E.kick *= 0.86; }
+    t += 0.006 + E.bass * 0.018;
+    if (N[mode]) spectrum(N[mode]);
+    for (const c of targets) draw(c, mode, c !== big);
+  };
+  loop();
 }
-function stopViz() { cancelAnimationFrame(vizRaf); vizRaf = 0; }
+function stopViz() { /* the loop idles by itself when nothing is on screen */ }
 
 // ---------------- Sound panel ----------------
 export function soundPanel() {
@@ -773,7 +764,7 @@ function wireMiniHandle() {
   });
   mini.addEventListener('pointerleave', () => { mini.classList.remove('near'); hov.classList.remove('open'); });
 }
-export function initNP() { wireNP(); wireMiniHandle(); if (app.isDesktop) wireMini(); }
+export function initNP() { wireNP(); wireMiniHandle(); if (app.isDesktop) wireMini(); startViz(); }
 export function npTick() {
   if (npLyr?.sync) npLyr.sync(); if (panelLyrics?.sync) panelLyrics.sync();
 }

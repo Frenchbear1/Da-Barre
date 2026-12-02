@@ -605,9 +605,15 @@ function sortNodes(ids) {
 function nodeRow(n, depth) {
   const id = n.id; const ids = n.type === 'playlist' ? n.tracks : null; const isOpen = openState.has(id);
   const compact = layout() === 'compact';
-  const cover = compact ? (n.type === 'folder' ? `<span class="cfold">${ico('folder')}</span>` : '') : n.type === 'folder' && !n.cover ? `<span class="sw sw-folder">${ico('folder')}</span>` : `<span class="sw">${collectionCover(n, ids || lib.nodeTracks(id))}</span>`;
+  let cover = compact ? (n.type === 'folder' ? `<span class="cfold">${ico('folder')}</span>` : '') : n.type === 'folder' && !n.cover ? `<span class="sw sw-folder">${ico('folder')}</span>` : `<span class="sw">${collectionCover(n, ids || lib.nodeTracks(id))}</span>`;
   const playingHere = player.source?.type === 'node' && player.source.id === id;
-  return h(`<a class="tnode ${isOpen ? 'open' : ''} ${n.type}" data-id="${id}" draggable="true" style="padding-left:${8 + depth * (compact ? 14 : 18)}px">${cover}<span class="t"><b>${esc(n.name)}</b><small>${n.pinned ? `<svg class="pinned"><use href="#i-pin"/></svg>` : ''}${n.type === 'folder' ? `Folder • ${plural(n.children.length, 'item')}` : `Playlist • ${plural(n.tracks.length, 'song')}`}</small></span>${playingHere ? `<span class="eq-mini ${player.playing ? '' : 'paused'}"><i></i><i></i><i></i></span>` : ''}${n.type === 'folder' ? `<span class="caret" title="${isOpen ? 'Collapse' : 'Expand'}">${ico('fwd')}</span>` : ''}</a>`);
+  // Playing from here: a small visualizer (or bars) inside the cover, so the cover doesn't move.
+  const inCover = playingHere && cover;
+  if (inCover) {
+    const viz = player.engineOn && (app.S.viz || 'bars') !== 'off' ? '<canvas class="cov-viz"></canvas>' : `<span class="eq-mini cov-eq ${player.playing ? '' : 'paused'}"><i></i><i></i><i></i><i></i></span>`;
+    cover = cover.replace(/<\/span>$/, viz + '</span>');
+  }
+  return h(`<a class="tnode ${isOpen ? 'open' : ''} ${n.type}" data-id="${id}" draggable="true" style="padding-left:${8 + depth * (compact ? 14 : 18)}px">${cover}<span class="t"><b>${esc(n.name)}</b><small>${n.pinned ? `<svg class="pinned"><use href="#i-pin"/></svg>` : ''}${n.type === 'folder' ? `Folder • ${plural(n.children.length, 'item')}` : `Playlist • ${plural(n.tracks.length, 'song')}`}</small></span>${playingHere && !inCover ? `<span class="eq-mini ${player.playing ? '' : 'paused'}"><i></i><i></i><i></i></span>` : ''}${n.type === 'folder' ? `<span class="caret" title="${isOpen ? 'Collapse' : 'Expand'}">${ico('fwd')}</span>` : ''}</a>`);
 }
 function specialRows() {
   const L = layout(); const lk = likedIds().length;
