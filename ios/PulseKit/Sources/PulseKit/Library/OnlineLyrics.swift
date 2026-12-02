@@ -55,6 +55,13 @@ public enum OnlineLyrics {
         }
     }
 
+    /// Listened-to (timed by on-device recognition) already, with the current method.
+    public static func listened(_ song: Song) -> Bool { FileManager.default.fileExists(atPath: dir.appendingPathComponent(key(song) + ".heard2").path) }
+    public static func markListened(_ song: Song) { FileManager.default.createFile(atPath: dir.appendingPathComponent(key(song) + ".heard2").path, contents: Data()) }
+    /// The online words kept for timing by listening (what's shown may be replaced by the timed version).
+    public static func reference(for song: Song) -> String? { try? String(contentsOf: dir.appendingPathComponent(key(song) + ".ref"), encoding: .utf8) }
+    public static func storeReference(_ text: String, for song: Song) { try? text.write(to: dir.appendingPathComponent(key(song) + ".ref"), atomically: true, encoding: .utf8) }
+
     /// Searches every source (no cache read/write; LibraryStore does that).
     public static func search(for song: Song) async -> Found? {
         let titles = titleVariants(song.title)
@@ -115,7 +122,7 @@ public enum OnlineLyrics {
         guard h.instrumental != true else { return false }
         if synced {
             guard h.syncedLyrics?.nilIfBlank != nil else { return false }
-            return song.duration == 0 || h.duration == nil || abs((h.duration ?? 0) - song.duration) < 8
+            return song.duration == 0 || h.duration == nil || abs((h.duration ?? 0) - song.duration) < 4
         }
         return h.plainLyrics?.nilIfBlank != nil || h.syncedLyrics?.nilIfBlank != nil
     }

@@ -1,23 +1,74 @@
 #if os(iOS)
 import Foundation
 import Speech
+import AVFoundation
 
-/// Last resort when no lyrics exist anywhere online: listen to the song file on the iPhone
-/// (on-device speech recognition, nothing uploaded) and turn the words into time-synced lines.
-/// Singing over instruments is harder than speech, so the result is labelled as recognized.
+/// Listens to the song file on the iPhone (on-device speech recognition, nothing uploaded) and
+/// times every word. LyricsAligner then swaps in the real words from online lyrics where they match.
 public enum LyricsRecognizer {
+    /// Recognized lines as LRC (no reference lyrics).
     public static func transcribe(_ url: URL, duration: Double) async -> String? {
+        guard let words = await words(in: url) else { return nil }
+        return lrc(from: words)
+    }
+
+    /// Listens to the whole song, start to finish, in short overlapping pieces (each one timed from
+    /// its place in the song, so long and extended songs stay in step). `progress` 0...1.
+    public static func words(in url: URL, progress: (@Sendable (Double) -> Void)? = nil) async -> [(String, Double)]? {
         guard await authorized() else { return nil }
-        let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")) ?? SFSpeechRecognizer()
-        guard let recognizer, recognizer.isAvailable else { return nil }
-        let request = SFSpeechURLRecognitionRequest(url: url)
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")) ?? SFSpeechRecognizer(),
+              recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else { return nil }
+        guard let file = try? AVAudioFile(forReading: url) else { return nil }
+        let inFormat = file.processingFormat
+        guard let outFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false),
+              let converter = AVAudioConverter(from: inFormat, to: outFormat) else { return nil }
+        let rate = inFormat.sampleRate
+        let total = Double(file.length) / rate
+        let piece = 24.0, overlap = 2.0
+        var words: [(String, Double)] = []
+        var start = 0.0
+        while start < total {
+            if Task.isCancelled { return nil }
+            let from = max(0, start - overlap)
+            let to = min(total, start + piece)
+            guard let pcm = read(file, from: from, to: to, rate: rate, converter: converter, out: outFormat) else { break }
+            let heard = await recognize(pcm, with: recognizer)
+            // Keep each word once: this piece owns [start - 1, next start - 1).
+            let lo = start == 0 ? 0 : start - 1, hi = to >= total ? .infinity : to - 1
+            for (w, t) in heard { let at = from + t; if at >= lo && at < hi { words.append((w, at)) } }
+            start = to
+            progress?(min(1, start / max(1, total)))
+        }
+        return words
+    }
+
+    private static func read(_ file: AVAudioFile, from: Double, to: Double, rate: Double,
+                             converter: AVAudioConverter, out: AVAudioFormat) -> AVAudioPCMBuffer? {
+        let frames = AVAudioFrameCount((to - from) * rate)
+        guard frames > 0, let src = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames) else { return nil }
+        file.framePosition = AVAudioFramePosition(from * rate)
+        guard (try? file.read(into: src, frameCount: frames)) != nil, src.frameLength > 0 else { return nil }
+        let cap = AVAudioFrameCount(Double(src.frameLength) * out.sampleRate / rate) + 1024
+        guard let dst = AVAudioPCMBuffer(pcmFormat: out, frameCapacity: cap) else { return nil }
+        converter.reset()
+        var fed = false
+        var err: NSError?
+        converter.convert(to: dst, error: &err) { _, status in
+            if fed { status.pointee = .endOfStream; return nil }
+            fed = true; status.pointee = .haveData; return src
+        }
+        return err == nil && dst.frameLength > 0 ? dst : nil
+    }
+
+    private static func recognize(_ pcm: AVAudioPCMBuffer, with recognizer: SFSpeechRecognizer) async -> [(String, Double)] {
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
-        if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
-        else if duration > 60 { return nil }   // the server version stops after a minute
         request.taskHint = .dictation
         if #available(iOS 16, *) { request.addsPunctuation = false }
-
-        let words: [(String, Double)] = await withCheckedContinuation { cont in
+        request.append(pcm)
+        request.endAudio()
+        return await withCheckedContinuation { cont in
             let collector = Collector()
             var task: SFSpeechRecognitionTask?
             task = recognizer.recognitionTask(with: request) { result, error in
@@ -27,13 +78,11 @@ public enum LyricsRecognizer {
                     if collector.finish() { cont.resume(returning: collector.words) }
                 }
             }
-            // Safety net: never hang the lyrics screen forever.
-            DispatchQueue.global().asyncAfter(deadline: .now() + max(90, duration * 1.5)) {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 45) {
                 task?.cancel()
                 if collector.finish() { cont.resume(returning: collector.words) }
             }
         }
-        return lrc(from: words)
     }
 
     private static func authorized() async -> Bool {

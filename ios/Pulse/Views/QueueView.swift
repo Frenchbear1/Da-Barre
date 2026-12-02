@@ -155,7 +155,19 @@ struct LyricsView: View {
                     }
                 }
             } else if let plain = lyrics?.plain, !plain.isEmpty {
-                ScrollView { Text(plain).font(.title3.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 40) }
+                ScrollView {
+                    if let p = library.lyricsListening[song.id] {
+                        Label("Timing these to your version by listening… \(Int(p * 100))%", systemImage: "waveform")
+                            .font(.caption.weight(.semibold)).foregroundStyle(services.theme.accent).padding(.top, 20)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Text(plain).font(.title3.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 40) }
+            } else if let p = library.lyricsListening[song.id] {
+                VStack(spacing: 10) {
+                    ProgressView(value: p).tint(services.theme.accent).frame(maxWidth: 220)
+                    Text("Listening to the song to write and time its lyrics… \(Int(p * 100))%").font(.subheadline).multilineTextAlignment(.center).opacity(0.8)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if loaded {
                 ContentUnavailableView("No lyrics", systemImage: "quote.bubble",
                                        description: Text("Put a .lrc file with the same name next to the song for synced lyrics."))
@@ -163,8 +175,8 @@ struct LyricsView: View {
                 ProgressView()
             }
         }
-        .task(id: song.id) {
-            loaded = false
+        .task(id: "\(song.id)#\(library.lyricsRevision)") {
+            if lyrics == nil { loaded = false }
             lyrics = await library.lyrics(for: song)
             loaded = true
         }

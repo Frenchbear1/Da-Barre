@@ -52,3 +52,39 @@ final class ShareZipTests: XCTestCase {
     }
 }
 #endif
+
+final class LyricsAlignerTests: XCTestCase {
+    /// An extended version: the chorus is sung three times, recognition gets some words wrong,
+    /// and there's an extra spontaneous line the online lyrics don't have.
+    func testAlignsRepeatsAndKeepsExtraParts() {
+        let reference = """
+        [00:10.00] Amazing grace how sweet the sound
+        [00:15.00] That saved a wretch like me
+        [00:20.00] [Chorus]
+        [00:20.50] My chains are gone I've been set free
+        """
+        var heard: [LyricsAligner.Word] = []
+        func sing(_ text: String, at t: Double) {
+            for (i, w) in text.split(separator: " ").enumerated() { heard.append((String(w), t + Double(i) * 0.4)) }
+        }
+        sing("amazing grays how sweet the sound", at: 12)
+        sing("that save a wretch like me", at: 18)
+        sing("my chain is gone ive been set free", at: 30)
+        sing("my chains are gone ive been set free", at: 200)
+        sing("we lift our hands to you tonight", at: 260)
+        sing("my chains are gone i've been set free", at: 400)
+        let lrc = LyricsAligner.align(heard: heard, reference: reference)
+        let lines = LyricsParser.parse(lrc ?? "", source: "t").synced ?? []
+        XCTAssertEqual(lines.filter { $0.text == "My chains are gone I've been set free" }.count, 3)
+        XCTAssertEqual(lines.first?.text, "Amazing grace how sweet the sound")
+        XCTAssertEqual(lines.first?.time ?? 0, 12, accuracy: 0.01)
+        XCTAssertTrue(lines.contains { $0.text.lowercased().hasPrefix("we lift our hands") && abs($0.time - 260) < 0.01 })
+        XCTAssertEqual(lines.last?.time ?? 0, 400, accuracy: 0.01)
+    }
+
+    func testSameWord() {
+        XCTAssertTrue(LyricsAligner.same("grace", "grase"))
+        XCTAssertTrue(LyricsAligner.same("praise", "praises"))
+        XCTAssertFalse(LyricsAligner.same("love", "lift"))
+    }
+}

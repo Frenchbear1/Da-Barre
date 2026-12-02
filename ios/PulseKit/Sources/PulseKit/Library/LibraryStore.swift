@@ -439,26 +439,74 @@ public final class LibraryStore {
                 return LyricsParser.parse(text, source: "Synced lyrics (.lrc)")
             }
         }
-        if let text = db.lyrics[song.id] { return LyricsParser.parse(text, source: "Embedded lyrics") }
-        // Not in the file: search online, then listen to the song itself. Always automatic, cached.
-        if let c = OnlineLyrics.cached(for: song) { return c.map { LyricsParser.parse($0.text, source: $0.source) } }
-        let key = song.id
-        if let running = lyricsSearches[key] { return await running.value.map { LyricsParser.parse($0.text, source: $0.source) } }
-        let file = song.remoteURL == nil ? fileURL(for: song) : nil
-        let task = Task<OnlineLyrics.Found?, Never> {
-            if let found = await OnlineLyrics.search(for: song) { OnlineLyrics.store(found, for: song); return found }
-            if let file, let text = await LyricsRecognizer.transcribe(file, duration: song.duration) {
-                let found = OnlineLyrics.Found(text: text, source: "Recognized on your iPhone")
-                OnlineLyrics.store(found, for: song); return found
-            }
-            // Offline? Don't remember a miss we couldn't check.
-            if await Self.online() { OnlineLyrics.store(nil, for: song) }
-            return nil
+        if let text = db.lyrics[song.id] {
+            let parsed = LyricsParser.parse(text, source: "Embedded lyrics")
+            if parsed.synced == nil { listenIfNeeded(song, reference: text) }
+            return parsed
         }
-        lyricsSearches[key] = task
-        let found = await task.value
-        lyricsSearches[key] = nil
-        return found.map { LyricsParser.parse($0.text, source: $0.source) }
+        // Not in the file: online (cached on this device, so it works offline afterwards). When the
+        // online words aren't timed for this exact version, Da Barre listens to the song and times them.
+        if let c = OnlineLyrics.cached(for: song) {
+            let parsed = c.map { LyricsParser.parse($0.text, source: $0.source) }
+            let oldRecognizer = c?.source == "Recognized on your iPhone"
+            if parsed?.synced == nil || oldRecognizer { listenIfNeeded(song, reference: OnlineLyrics.reference(for: song) ?? (oldRecognizer ? nil : c?.text)) }
+            return parsed
+        }
+        let key = song.id
+        let found: OnlineLyrics.Found?
+        if let running = lyricsSearches[key] { found = await running.value }
+        else {
+            let task = Task<OnlineLyrics.Found?, Never> {
+                let found = await OnlineLyrics.search(for: song)
+                if let found { OnlineLyrics.store(found, for: song); OnlineLyrics.storeReference(found.text, for: song) }
+                else if await Self.online() { OnlineLyrics.store(nil, for: song) }   // offline? don't remember a miss we couldn't check
+                return found
+            }
+            lyricsSearches[key] = task
+            found = await task.value
+            lyricsSearches[key] = nil
+        }
+        let parsed = found.map { LyricsParser.parse($0.text, source: $0.source) }
+        if parsed?.synced == nil { listenIfNeeded(song, reference: found?.text) }
+        return parsed
+    }
+
+    /// Songs being listened to right now, 0...1 (the lyrics screen shows it).
+    public private(set) var lyricsListening: [SongID: Double] = [:]
+    /// Goes up whenever a song's lyrics got better in the background.
+    public private(set) var lyricsRevision = 0
+    /// Called with the song id when its lyrics were improved (widgets refresh).
+    @ObservationIgnored public var onLyricsImproved: ((SongID) -> Void)?
+    @ObservationIgnored private var listenChain: Task<Void, Never>?
+
+    /// Queue the song for listening (one at a time, in the order asked: the playing song first, then
+    /// what's next in the queue).
+    private func listenIfNeeded(_ song: Song, reference: String?) {
+        #if os(iOS)
+        guard song.remoteURL == nil, lyricsListening[song.id] == nil, !OnlineLyrics.listened(song),
+              let file = fileURL(for: song) else { return }
+        let id = song.id
+        lyricsListening[id] = 0
+        let previous = listenChain
+        listenChain = Task { [weak self] in
+            await previous?.value
+            let words = await LyricsRecognizer.words(in: file) { p in Task { @MainActor in self?.lyricsListening[id] = p } }
+            OnlineLyrics.markListened(song)
+            if let words, let text = await Task.detached(priority: .utility, operation: { LyricsAligner.align(heard: words, reference: reference) }).value {
+                let source = reference == nil ? "Recognized on your iPhone (heard the whole song)"
+                                               : "Timed by listening on your iPhone · words from online lyrics"
+                OnlineLyrics.store(OnlineLyrics.Found(text: text, source: source), for: song)
+                self?.lyricsRevision += 1
+                self?.onLyricsImproved?(id)
+            }
+            self?.lyricsListening[id] = nil
+        }
+        #endif
+    }
+
+    /// Looks up (and, if needed, times by listening) the lyrics of songs coming up, so they're ready.
+    public func prefetchLyrics(_ songs: [Song]) {
+        for s in songs { Task { _ = await self.lyrics(for: s) } }
     }
 
     nonisolated static func online() async -> Bool {

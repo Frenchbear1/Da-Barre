@@ -133,8 +133,16 @@ final class AppServices {
         let delay = UserDefaults.standard.double(forKey: "carplay.lyricsDelay")
         guard let song = player.currentSong else { widgets.publish(LyricsSnapshot(delay: delay)); return }
         let id = song.id
+        if library.onLyricsImproved == nil {
+            library.onLyricsImproved = { [weak self] improved in if self?.player.currentSongID == improved { self?.publishLyricsForWidget() } }
+        }
         lyricsTask = Task { [weak self] in
             let l = await self?.library.lyrics(for: song)
+            // Get the next songs' lyrics ready too (looked up, and timed by listening if needed).
+            if let self {
+                let next = (self.player.queue.upNext + self.player.queue.upcoming(max: 2).map(\.id)).prefix(2).compactMap { self.library.song($0) }
+                self.library.prefetchLyrics(Array(next))
+            }
             guard let self, !Task.isCancelled, self.player.currentSongID == id else { return }
             let lines = (l?.synced ?? []).map { LyricsSnapshot.Line(time: $0.time, text: $0.text) }
             let plain = l?.synced == nil ? (l?.plain ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.prefix(8).map { String($0) } : []
