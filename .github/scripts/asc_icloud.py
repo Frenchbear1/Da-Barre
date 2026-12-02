@@ -32,3 +32,19 @@ except urllib.error.HTTPError as e:
     print("ICLOUD FAIL", e.code, e.read().decode()[:500])
 except Exception as e:
     print("ICLOUD FAIL", e)
+# Sign in with Apple (Da Barre accounts). Same idea: turn it on, or the build drops the entitlement.
+try:
+    ids = call("GET", f"/v1/bundleIds?filter[identifier]={bundle}&limit=5")["data"]
+    bid = next(x["id"] for x in ids if x["attributes"]["identifier"] == bundle)
+    caps = call("GET", f"/v1/bundleIds/{bid}/bundleIdCapabilities")["data"]
+    if any(c["attributes"]["capabilityType"] == "APPLE_ID_AUTH" for c in caps):
+        print("APPLE_ID_AUTH already on"); print("SIWA_OK")
+    else:
+        call("POST", "/v1/bundleIdCapabilities", {"data": {"type": "bundleIdCapabilities", "attributes": {
+            "capabilityType": "APPLE_ID_AUTH", "settings": [{"key": "APPLE_ID_AUTH_APP_CONSENT", "options": [{"key": "PRIMARY_APP_CONSENT"}]}]},
+            "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bid}}}}})
+        print("APPLE_ID_AUTH turned on"); print("SIWA_OK")
+except urllib.error.HTTPError as e:
+    print("APPLE_ID_AUTH FAIL", e.code, e.read().decode()[:500])
+except Exception as e:
+    print("APPLE_ID_AUTH FAIL", e)

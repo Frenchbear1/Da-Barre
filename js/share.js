@@ -3,6 +3,7 @@
 // duplicated. On Windows, "Send to phone" serves the file on your Wi-Fi behind a one-time link + QR code.
 import { app, lib, toast, modal, closeLayer, ico, collectionCover, hydrate } from './core.js';
 import * as usb from './usbphone.js';
+import { cloud } from './cloud.js';
 import { esc, h, hashStr, norm } from './util.js';
 
 const N = () => window.Neutralino;
@@ -119,13 +120,15 @@ export function planShare(nodeIds, opt) {
     }
     tracks[key] = meta;
   }
-  const folders = opt.folders ? foldersOf(nodeIds, pls).map((f) => ({ name: f.name, path: pathOf(f.id), cover: cover(f.cover), desc: f.desc || '' })) : [];
+  const lists = opt.lists !== false;
+  const folders = lists && opt.folders ? foldersOf(nodeIds, pls).map((f) => ({ name: f.name, path: pathOf(f.id), cover: cover(f.cover), desc: f.desc || '' })) : [];
   const manifest = {
     pulse: 2, created: Date.now(), from: 'Windows',
     folders,
-    playlists: pls.map((p) => ({ name: p.name, desc: p.desc || '', path: opt.folders ? pathOf(p.id) : [], cover: cover(p.cover), tracks: p.tracks.map((id) => keys.get(id)).filter(Boolean) })),
+    // Signed in on both ends: the account already carries playlists, likes and settings, so only songs (and covers) travel.
+    playlists: lists ? pls.map((p) => ({ name: p.name, desc: p.desc || '', path: opt.folders ? pathOf(p.id) : [], cover: cover(p.cover), tracks: p.tracks.map((id) => keys.get(id)).filter(Boolean) })) : [],
     tracks,
-    settings: opt.settings ? soundSettings() : undefined
+    settings: lists && opt.settings ? soundSettings() : undefined
   };
   return { manifest, files, covers, pls, ids: [...keys.keys()] };
 }
@@ -299,6 +302,7 @@ export function shareDialog(preselect = []) {
     <div class="sh-list">${rows.join('') || '<div class="tree-empty">Make a playlist first.</div>'}</div>
     <div class="sh-opts">
       <label><input type="checkbox" data-o="audio" checked> Include the song files</label>
+      ${cloud.user ? `<label title="Playlists, folders, likes and settings already sync through your account"><input type="checkbox" data-o="lists"> Playlists &amp; settings too <small style="opacity:.6">(already synced by your account)</small></label>` : '<input type="checkbox" data-o="lists" checked hidden>'}
       <label><input type="checkbox" data-o="lyrics" checked> Lyrics</label>
       <label><input type="checkbox" data-o="likes" checked> Liked songs</label>
       <label><input type="checkbox" data-o="folders" checked> Keep folders</label>

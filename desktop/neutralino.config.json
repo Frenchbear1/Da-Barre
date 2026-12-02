@@ -4,7 +4,7 @@
   "applicationName": "Da Barre",
   "author": "David LaBarre",
   "description": "Da Barre",
-  "version": "1.9.6",
+  "version": "1.9.7",
   "defaultMode": "window",
   "port": 41730,
   "documentRoot": "/resources/",

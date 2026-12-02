@@ -37,6 +37,7 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var services = services
         Form { Group {
+            AccountSection()
             Section {
                 ForEach(library.db.roots) { root in
                     HStack {
@@ -244,6 +245,60 @@ extension SettingsView {
                 Button("Open Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
                     .font(.caption.weight(.semibold))
             }
+        }
+    }
+}
+
+
+/// Settings › Account: sign in (Apple, Google, email) to sync with Windows and your other devices.
+struct AccountSection: View {
+    @Environment(AppServices.self) private var services
+    @State private var account = Account.shared
+    @State private var sync = CloudSync.shared
+    @State private var email = ""
+    @State private var password = ""
+    @State private var showEmail = false
+
+    var body: some View {
+        if account.configured {
+            Section {
+                if account.signedIn {
+                    LabeledContent("Signed in", value: account.email.isEmpty ? "Your account" : account.email)
+                    Toggle("Sync with my account", isOn: $sync.accountSync)
+                    if let r = account.remoteNow {
+                        Button {
+                            if !account.continueHere(services) { account.message = "That song isn’t on this device." }
+                        } label: {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Continue here")
+                                    Text("Playing on \(r.deviceName ?? "your other device"): \(r.title)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            } icon: { Image(systemName: "play.circle.fill") }
+                        }
+                    }
+                    Button("Sync now") { sync.sync() }
+                    Button("Sign out", role: .destructive) { Task { await account.signOut() } }
+                } else {
+                    Text("Sign in to keep playlists, folders, likes, play counts, settings and what’s playing in step with Da Barre on Windows and your other devices. Songs stay on each device.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button { Task { await account.signInWithApple() } } label: { Label("Sign in with Apple", systemImage: "apple.logo") }
+                    Button { Task { await account.signIn(provider: "google") } } label: { Label("Continue with Google", systemImage: "globe") }
+                    DisclosureGroup("Email and password", isExpanded: $showEmail) {
+                        TextField("Email", text: $email).textContentType(.emailAddress).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        SecureField("Password (8+ characters)", text: $password).textContentType(.password)
+                        HStack {
+                            Button("Sign in") { Task { await account.signIn(email: email, password: password) } }
+                            Spacer()
+                            Button("Create account") { Task { await account.signUp(email: email, password: password) } }
+                        }
+                        .buttonStyle(.borderless).disabled(email.isEmpty || password.count < 8)
+                        Button("Forgot password?") { Task { await account.resetPassword(email: email) } }.font(.footnote).disabled(email.isEmpty)
+                    }
+                }
+                if account.busy { ProgressView() }
+                if let m = account.message { Text(m).font(.footnote).foregroundStyle(.secondary) }
+            } header: { Text("Account") }
         }
     }
 }

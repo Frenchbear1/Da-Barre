@@ -1335,3 +1335,12 @@ body.desktop.os-round:not(.native-frame):not(.maxed) { --win-r: 8px; }
 body.desktop.os-round:not(.native-frame) #mini { --mini-r: 8px !important; }
 body.desktop:not(.native-frame):not(.os-round) #mini { --mini-r: 0px !important; }
 body.desktop:not(.native-frame) #app { box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); }
+
+.acct-why { margin: 2px 4px 12px; opacity: .75; line-height: 1.5; }
+.acct-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.acct-btns a { cursor: pointer; opacity: .7; text-decoration: underline; font-size: 12.5px; margin-left: 4px; }
+.acct-mail { display: grid; gap: 8px; margin-top: 14px; max-width: 420px; }
+.acct-mail input { padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.05); }
+.acct-msg { color: #ff8a8a; margin: 8px 4px 0; min-height: 1em; }
+.continue-bar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; margin: 0 0 14px; border-radius: 14px; background: rgba(var(--acc-rgb), .14); border: 1px solid rgba(var(--acc-rgb), .3); }
+.continue-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

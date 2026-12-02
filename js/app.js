@@ -55,6 +55,11 @@ async function boot() {
   if (app.S.panelOpen !== false && !app.isMobile) NP.openPanel(app.S.panel || 'info');
   requestAnimationFrame(() => document.body.classList.remove('booting'));
   import('./shortcuts.js').then((m) => m.handleLaunchShortcut());
+  // Account sync (playlists, likes, plays, settings, now playing) when signed in
+  if (!isCompanion) import('./cloud.js').then((m) => {
+    app.onSyncedSettings = () => { applyTheme(); try { player.applyEQ(); player.applyLeveler(); } catch {} refresh(); };
+    m.initCloud(app);
+  });
   if (lib.readOnly) setTimeout(() => toast("Couldn't read your library, so nothing will be saved this session (your data is untouched). Restart Da Barre to try again.", 9000), 600);
 
   // desktop: background rescan + folder watching

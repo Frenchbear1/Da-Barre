@@ -39,11 +39,17 @@ final class CloudSync {
     /// Playlists known to iCloud (from any device), for the picker.
     private(set) var cloudPlaylists: [(id: String, name: String, songs: Int)] = []
 
+    /// Sync through your Da Barre account too (Windows, other Apple IDs). Each device chooses.
+    var accountSync: Bool = UserDefaults.standard.object(forKey: "account.sync") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(accountSync, forKey: "account.sync"); if accountSync { sync() } }
+    }
+    var deviceID: String { me }
+
     private(set) var lastSync: Date? = UserDefaults.standard.object(forKey: "icloud.lastSync") as? Date
     private(set) var problem: String?
 
     var statusText: String {
-        if !enabled { return "Off" }
+        if !enabled && !(Account.shared.signedIn && accountSync) { return "Off" }
         if let problem { return problem }
         if let lastSync { return "Up to date · " + lastSync.formatted(.relative(presentation: .named)) }
         return "Waiting for iCloud"
@@ -114,15 +120,47 @@ final class CloudSync {
 
     // MARK: Sync
 
-    func sync() {
-        guard enabled, let services, !services.library.db.songs.isEmpty || !services.library.db.playlists.isEmpty else { return }
-        guard FileManager.default.ubiquityIdentityToken != nil else { problem = "Sign in to iCloud in the Settings app"; return }
+    func sync() { Task { await syncNow() } }
+
+    func accountSignedOut() { remoteAccountKnown = false }
+    @ObservationIgnored private var syncing = false
+    @ObservationIgnored private var remoteAccountKnown = false
+
+    /// One round: read iCloud and/or your account, merge with this device, write back what changed.
+    func syncNow() async {
+        guard !syncing, let services, !services.library.db.songs.isEmpty || !services.library.db.playlists.isEmpty else { return }
+        let useICloud = enabled && FileManager.default.ubiquityIdentityToken != nil
+        let useAccount = Account.shared.signedIn && accountSync
+        guard useICloud || useAccount else {
+            if enabled && FileManager.default.ubiquityIdentityToken == nil { problem = "Sign in to iCloud in the Settings app" }
+            return
+        }
+        syncing = true
+        defer { syncing = false }
         problem = nil
+
+        // Your account (Windows and other devices)
+        var accountState: State?
+        if useAccount {
+            do {
+                let rows = try await Account.shared.rows()
+                if let v = rows["state"]?.value, let d = try? JSONSerialization.data(withJSONObject: v) {
+                    accountState = try? JSONDecoder().decode(State.self, from: d)
+                }
+                accountState = accountState ?? State()
+                if let r = rows["nowplaying"], r.device != me, let d = try? JSONSerialization.data(withJSONObject: r.value),
+                   let np = try? JSONDecoder().decode(Account.NowPlayingRow.self, from: d) {
+                    Account.shared.remoteNow = Date().timeIntervalSince1970 - np.at < 6 * 3600 ? np : nil
+                } else { Account.shared.remoteNow = nil }
+            } catch { problem = "Account: " + ((error as? AccountError)?.text ?? error.localizedDescription) }
+        }
+
         let library = services.library
+        if let accountState { linkByName(accountState) }
         let shadow = (try? JSONDecoder().decode(State.self, from: Data(contentsOf: Self.shadowURL))) ?? State()
         var applied = (try? JSONDecoder().decode([String: Int].self, from: Data(contentsOf: Self.appliedURL))) ?? [:]
-        let remote = kvs.data(forKey: remoteKey).flatMap { try? ($0 as NSData).decompressed(using: .zlib) as Data }
-            .flatMap { try? JSONDecoder().decode(State.self, from: $0) }
+        let kvsState = useICloud ? kvs.data(forKey: remoteKey).flatMap { try? ($0 as NSData).decompressed(using: .zlib) as Data }
+            .flatMap { try? JSONDecoder().decode(State.self, from: $0) } : nil
 
         // Index songs by fingerprint.
         var byFP: [String: [SongID]] = [:]
@@ -133,7 +171,8 @@ final class CloudSync {
         }
 
         let local = snapshot(library.db, shadow: shadow, byFP: byFP, fpOf: fpOf, applied: applied)
-        let merged = Self.merge(local: local, remote: remote ?? State(), me: me)
+        var merged = Self.merge(local: local, remote: kvsState ?? State(), me: me)
+        if let accountState { merged = Self.merge(local: merged, remote: accountState, me: me) }
         if merged != local || merged.settings != local.settings { apply(merged, byFP: byFP, applied: &applied) }
 
         cloudPlaylists = merged.items.filter { !$0.value.deleted && !$0.value.folder }
@@ -141,13 +180,56 @@ final class CloudSync {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         try? JSONEncoder().encode(merged).write(to: Self.shadowURL)
         try? JSONEncoder().encode(applied).write(to: Self.appliedURL)
-        if merged != remote, let json = try? JSONEncoder().encode(merged),
+        if useICloud, merged != kvsState, let json = try? JSONEncoder().encode(merged),
            let packed = try? (json as NSData).compressed(using: .zlib) as Data {
-            if packed.count > 1_000_000 { problem = "Your library is too big for iCloud sync"; return }
-            kvs.set(packed, forKey: remoteKey)
+            if packed.count > 1_000_000 { problem = "Your library is too big for iCloud sync" }
+            else { kvs.set(packed, forKey: remoteKey) }
+        }
+        if useAccount, accountState != nil, merged != accountState, let json = try? JSONEncoder().encode(merged),
+           let obj = try? JSONSerialization.jsonObject(with: json) {
+            do { try await Account.shared.put("state", json: obj) }
+            catch { problem = "Account: " + ((error as? AccountError)?.text ?? error.localizedDescription) }
         }
         lastSync = Date()
         UserDefaults.standard.set(lastSync, forKey: "icloud.lastSync")
+    }
+
+    /// The same playlist or folder made on two devices before they were linked (say on Windows and here):
+    /// give this one the account's id so they're one item, instead of showing up twice.
+    private func linkByName(_ remote: State) {
+        guard let services else { return }
+        let fold: (String) -> String = { TextNormalizer.norm($0) }
+        func depth(_ id: String) -> Int { var d = 0; var p = remote.items[id]?.parent; while let x = p, d < 20 { d += 1; p = remote.items[x]?.parent }; return d }
+        let items = remote.items.filter { !$0.value.deleted }.sorted { depth($0.key) < depth($1.key) }
+        let db = services.library.db
+        var renames: [(old: String, new: String, folder: Bool)] = []
+        var taken = Set<String>()
+        for (rid, it) in items {
+            if db.playlists[rid] != nil || db.folders[rid] != nil { continue }
+            let parent = it.parent.map { p in renames.first(where: { $0.new == p })?.new ?? p }
+            let parentLocal = parent.flatMap { p in renames.first(where: { $0.new == p })?.old ?? p }
+            let siblings: [LibraryItemID] = parentLocal.flatMap { db.folders[$0]?.children } ?? (parent == nil ? db.rootItems : [])
+            let match = siblings.first { sib in
+                let name = sib.isFolder ? db.folders[sib.rawID]?.name : db.playlists[sib.rawID]?.name
+                return sib.isFolder == it.folder && name.map(fold) == fold(it.name) && remote.items[sib.rawID] == nil && !taken.contains(sib.rawID)
+            }
+            if let m = match { renames.append((m.rawID, rid, it.folder)); taken.insert(m.rawID) }
+        }
+        guard !renames.isEmpty else { return }
+        services.library.mutate(reindex: true) { db in
+            for r in renames {
+                let swap: (LibraryItemID) -> LibraryItemID = { $0.rawID == r.old ? (r.folder ? .folder(r.new) : .playlist(r.new)) : $0 }
+                if r.folder, var f = db.folders.removeValue(forKey: r.old) { f.id = r.new; db.folders[r.new] = f }
+                if !r.folder, var p = db.playlists.removeValue(forKey: r.old) { p.id = r.new; db.playlists[r.new] = p }
+                db.rootItems = db.rootItems.map(swap)
+                for k in Array(db.folders.keys) {
+                    db.folders[k]?.children = db.folders[k]?.children.map(swap) ?? []
+                    if db.folders[k]?.parentID == r.old { db.folders[k]?.parentID = r.new }
+                }
+                for k in Array(db.playlists.keys) where db.playlists[k]?.parentID == r.old { db.playlists[k]?.parentID = r.new }
+            }
+            db.repairTree()
+        }
     }
 
     static func fingerprint(_ s: Song) -> String {
@@ -225,6 +307,11 @@ final class CloudSync {
 
         // Settings
         s.settings = shadow.settings
+        // The Freesound key, in a form Windows reads too.
+        if c.settings, let k = UserDefaults.standard.string(forKey: Freesound.keyDefaultsKey), !k.isEmpty,
+           let data = try? JSONEncoder().encode(k), shadow.settings["shared.freesoundKey"]?.value != data {
+            s.settings["shared.freesoundKey"] = .init(value: data, at: now)
+        }
         for (defaults, key) in settingKeys where c.settings {
             guard let obj = defaults.object(forKey: key),
                   let data = (obj as? Data) ?? (try? PropertyListSerialization.data(fromPropertyList: obj, format: .binary, options: 0)) else { continue }
@@ -342,6 +429,10 @@ final class CloudSync {
 
         // Settings
         var reload = false
+        if c.settings, let st = m.settings["shared.freesoundKey"], let k = try? JSONDecoder().decode(String.self, from: st.value),
+           k != UserDefaults.standard.string(forKey: Freesound.keyDefaultsKey) {
+            UserDefaults.standard.set(k, forKey: Freesound.keyDefaultsKey); reload = true
+        }
         for (defaults, key) in settingKeys where c.settings {
             guard let st = m.settings[key] else { continue }
             let current = defaults.object(forKey: key)

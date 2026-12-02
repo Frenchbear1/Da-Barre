@@ -1,3 +1,2 @@
-- No Windows title bar: Da Barre's own buttons and a rounded outline again (Windows 11 rounds the window itself)
-- Mini player has no square background corners
-- Settings > Window > Window frame switches back to the Windows title bar if you prefer
+- Ready for Da Barre accounts (sign in with Apple, Google or email to sync playlists, likes, plays, settings and now playing with your iPhone)
+- Tray and web icons use the new app icon

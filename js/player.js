@@ -165,7 +165,7 @@ export const player = {
     if (this.shuffle && opts.randomStart && startIndex === 0) startIndex = Math.floor(Math.random() * ids.length);
     this.buildOrder(startIndex);
     this.pos = this.shuffle ? 0 : startIndex;
-    this.load(this.ctxList[this.order[this.pos]], true);
+    this.load(this.ctxList[this.order[this.pos]], true, opts.startAt || 0);
     this.emit('queue'); this.emit('mode');
   },
   buildOrder(startIdx) {

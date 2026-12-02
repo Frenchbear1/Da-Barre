@@ -57,11 +57,14 @@ jobs:
           openssl pkey -in $F -noout && echo "p8 parses OK" || echo "p8 does NOT parse"
           python3 .github/scripts/asc_check.py "${{ secrets.ASC_KEY_ID }}" "${{ secrets.ASC_ISSUER_ID }}" $F
           # iCloud sync (iPhone <-> iPad) needs the iCloud capability on the App ID; drop the entitlement if it can't be set.
-          if ! python3 .github/scripts/asc_icloud.py "${{ secrets.ASC_KEY_ID }}" "${{ secrets.ASC_ISSUER_ID }}" $F "$BUNDLE" | tee /dev/stderr | grep -q ICLOUD_OK; then
+          python3 .github/scripts/asc_icloud.py "${{ secrets.ASC_KEY_ID }}" "${{ secrets.ASC_ISSUER_ID }}" $F "$BUNDLE" | tee $RUNNER_TEMP/caps.txt
+          if ! grep -q ICLOUD_OK $RUNNER_TEMP/caps.txt; then
             for k in ubiquity-kvstore-identifier icloud-container-identifiers icloud-services ubiquity-container-identifiers; do
               /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.$k" ios/Pulse/Pulse.entitlements || true
             done
           fi
+          # Sign in with Apple (accounts)
+          grep -q SIWA_OK $RUNNER_TEMP/caps.txt || /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.applesignin" ios/Pulse/Pulse.entitlements || true
 
       # Archive unsigned: signing at archive time with an API key makes Xcode ask for a development
       # profile, which Apple refuses for API keys. Export below signs for App Store with the key.

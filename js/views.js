@@ -8,6 +8,7 @@ const R = app.renderers;
 import { renderListen, homeSoundsRow } from './listen.js';
 import { renderStats, mixesRow, mixByKey, mixCover } from './smart.js';
 import { renderVideos } from './video.js';
+import { cloud, signInWith, signInEmail, signUpEmail, signOut, resetPassword, continueHere, canContinue } from './cloud.js';
 R.listen = renderListen;
 R.videos = renderVideos;
 R.stats = renderStats;
@@ -359,6 +360,12 @@ R.home = () => {
   if (!Object.keys(lib.db.tracks).length && !lib.scanning) { el.appendChild(emptyLibrary()); el.appendChild(homeSoundsRow()); return el; }
   const hr = new Date().getHours(); const greet = hr < 5 ? 'Up late' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
   el.appendChild(h(`<div class="greet"><span>${greet}</span></div>`));
+  if (canContinue()) {
+    const r = cloud.remoteNow;
+    const bar = h(`<div class="continue-bar">${ico('play')}<span>Playing on ${esc(r.deviceName || 'your other device')}: <b>${esc(r.title)}</b> · ${esc(r.artist || '')}</span><button class="pill sm solid">Continue here</button></div>`);
+    bar.querySelector('button').onclick = () => { if (continueHere()) bar.remove(); else toast('That song isn’t in this library'); };
+    el.appendChild(bar);
+  }
   // quick tiles: liked + recent playlists/albums
   const tiles = [`<a class="tile" data-go="liked" style="--i:0"><span class="sw liked">${ico('heart-f')}</span><b>Liked Songs</b><span class="fab" data-play>${ico('play')}</span></a>`];
   const recentNodes = Object.values(lib.db.nodes).filter((n) => n.type === 'playlist').sort((a, b) => (b.updated || b.created) - (a.updated || a.created)).slice(0, 4);
@@ -869,6 +876,7 @@ const THEME_KEYS = ['theme', 'accentMode', 'accent', 'accent2', 'bgMode', 'blur'
 R.settings = () => {
   const S = app.S; const el = h('<div class="page settings"></div>');
   el.appendChild(h(`<div class="page-h"><h1>Settings</h1></div>`));
+  el.appendChild(accountSection());
   // Library
   const roots = lib.db.roots;
   const total = Object.keys(lib.db.tracks).length;
@@ -1051,3 +1059,55 @@ R.settings = () => {
   if (!app.isDesktop) app.P.storageInfo().then((i) => { const s = el.querySelector('#storageInfo'); if (s) s.textContent = i ? `Using ${fmtBytes(i.usage)} of ${fmtBytes(i.quota)} available` : 'Stored privately inside Da Barre'; });
   return el;
 };
+
+
+// ---------------- Account (sign in; keeps playlists, likes, plays, settings and now playing in step) ----------------
+function accountSection() {
+  const box = h('<div class="acct-wrap"></div>');
+  const draw = () => {
+    const u = cloud.user;
+    if (!cloud.configured) { box.innerHTML = ''; return; }
+    if (!u) {
+      box.innerHTML = `<h3>Account</h3><div class="set-group acct">
+        <p class="acct-why">Sign in to keep your playlists, folders, likes, play counts, settings and what’s playing in step on Windows, iPhone and iPad. Your songs stay on your devices.</p>
+        <div class="acct-btns"><button class="pill solid" data-acct="apple">${ico('apple')}Sign in with Apple</button><button class="pill" data-acct="google">${ico('globe')}Continue with Google</button></div>
+        <form class="acct-mail" data-mail><input type="email" name="email" placeholder="Email" autocomplete="email" required><input type="password" name="pw" placeholder="Password (8+ characters)" minlength="8" autocomplete="current-password" required>
+          <div class="acct-btns"><button class="pill" type="submit" data-mode="in">Sign in</button><button class="pill" type="submit" data-mode="up">Create account</button><a data-forgot>Forgot password?</a></div></form>
+        <p class="acct-msg">${esc(cloud.status || '')}</p></div>`;
+      return;
+    }
+    const when = cloud.lastSync ? new Date(cloud.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'not yet';
+    const rn = canContinue() ? cloud.remoteNow : null;
+    box.innerHTML = `<h3>Account</h3><div class="set-group">
+      ${opt(esc(u.email || 'Signed in'), cloud.busy ? 'Syncing…' : cloud.status ? 'Problem: ' + esc(cloud.status) : `Up to date · last sync ${when}`, `<button class="pill" data-sync>${ico('refresh')}Sync now</button><button class="pill" data-signout>Sign out</button>`)}
+      ${opt('Sync with my account', 'Playlists and folders, likes, play counts, settings, Freesound key, now playing', `<div class="tog ${cloud.enabled ? 'on' : ''}" data-cloudon></div>`)}
+      ${rn ? opt(`Playing on ${esc(rn.deviceName || 'another device')}`, `${esc(rn.title)} · ${esc(rn.artist || '')}`, `<button class="pill solid" data-continue>${ico('play')}Continue here</button>`) : ''}
+    </div>`;
+  };
+  draw();
+  const off = cloud.on(() => { if (!box.isConnected) { off(); return; } if (!box.contains(document.activeElement)) draw(); });
+  box.addEventListener('click', async (e) => {
+    const t = e.target;
+    const a = t.closest('[data-acct]');
+    if (a) { a.disabled = true; try { await signInWith(a.dataset.acct); toast('Signed in'); } catch (err) { cloud.status = err.message; } a.disabled = false; draw(); return; }
+    if (t.closest('[data-signout]')) { await signOut(); toast('Signed out'); draw(); return; }
+    if (t.closest('[data-sync]')) { cloud.sync(); return; }
+    if (t.closest('[data-continue]')) { if (!continueHere()) toast('That song isn’t in this library'); return; }
+    if (t.closest('[data-cloudon]')) { cloud.enabled = !cloud.enabled; draw(); return; }
+    if (t.closest('[data-forgot]')) {
+      const email = box.querySelector('[name=email]')?.value.trim(); if (!email) { toast('Type your email first'); return; }
+      try { await resetPassword(email); toast('Check your email for a reset link'); } catch (err) { toast(err.message); }
+    }
+  });
+  box.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target, mode = e.submitter?.dataset.mode || 'in';
+    const email = f.email.value.trim(), pw = f.pw.value;
+    try {
+      if (mode === 'up') { const r = await signUpEmail(email, pw); toast(r === 'confirm' ? 'Check your email to confirm, then sign in' : 'Account created'); }
+      else { await signInEmail(email, pw); toast('Signed in'); }
+    } catch (err) { cloud.status = err.message; }
+    draw();
+  });
+  return box;
+}

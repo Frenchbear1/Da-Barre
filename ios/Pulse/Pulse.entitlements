@@ -27,6 +27,10 @@
 	<key>com.apple.developer.ubiquity-kvstore-identifier</key>
 	<string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>
 
+	<!-- Sign in with Apple: Da Barre accounts (sync with Windows). -->
+	<key>com.apple.developer.applesignin</key>
+	<array><string>Default</string></array>
+
 	<key>com.apple.developer.carplay-audio</key>
 	<true/>
 </dict>

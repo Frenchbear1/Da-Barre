@@ -127,6 +127,7 @@ final class AppServices {
             widgets.publish(snap)
             watch.sendNowPlaying(snap)
             if change == .track { publishLyricsForWidget() }
+            if change != .queue { Account.shared.publishNowPlaying(player, force: true) }
         case .position:
             // Seeks: widgets/Live Activity extrapolate from the new timestamp.
             let snap = player.snapshot(artworkFile: player.currentSong?.artworkKey.flatMap { library.artwork.exportWidgetThumbnail($0) })

@@ -50,6 +50,11 @@
 			<string>Any</string>
 		</dict>
 	</dict>
+	<!-- Da Barre accounts (Supabase › Project Settings › API): public values, filled in once the project exists. -->
+	<key>DaBarreSupabaseURL</key>
+	<string></string>
+	<key>DaBarreSupabaseKey</key>
+	<string></string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the code on your PC to get playlists over Wi-Fi.</string>
 	<key>NSLocalNetworkUsageDescription</key>

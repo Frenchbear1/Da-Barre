@@ -206,7 +206,7 @@ extension LibraryStore {
         // Keep the share's description too: Da Barre › Imports.
         let imports = Self.documentsURL.appendingPathComponent("Imports", isDirectory: true)
         try? FileManager.default.createDirectory(at: imports, withIntermediateDirectories: true)
-        let stamp = Date().formatted(.iso8601.year().month().day()) + " " + ShareImporter.safe(m.playlists.count == 1 ? m.playlists[0].name : "\(m.playlists.count) playlists")
+        let stamp = Date().formatted(.iso8601.year().month().day()) + " " + ShareImporter.safe(m.playlists.count == 1 ? m.playlists[0].name : m.playlists.isEmpty ? "songs" : "\(m.playlists.count) playlists")
         try? mdata.write(to: imports.appendingPathComponent(stamp + ".json"))
         var copied = 0
         for (n, (_, t)) in m.tracks.sorted(by: { $0.key < $1.key }).enumerated() {
