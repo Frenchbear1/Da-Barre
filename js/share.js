@@ -223,15 +223,18 @@ export function shareDialog(preselect = []) {
     }
   };
   const { onPhone, songKey, phoneSongs } = usb;
-  const refreshPhone = async () => {
+  const refreshPhone = async (asked) => {
     if (!app.isDesktop) { badges(); return; }
     phoneLine.innerHTML = '<span class="spin"></span> Checking what’s on your iPhone…';
-    have = localStorage.getItem('pulse.cableReady') ? await phoneSongs() : null;
+    let why = '';
+    if (asked) { const r = await usb.phoneStatus().catch((e) => ({ reason: e.message })); have = r.have || null; why = r.reason || ''; }
+    else have = localStorage.getItem('pulse.cableReady') ? await phoneSongs() : null;
     phoneLine.innerHTML = have ? `Checked ${esc(have.device || 'your iPhone')} over the cable: badges show what it already has. <a data-recheck>Check again</a>`
+      : why ? `${esc(why)} <a data-recheck>Check again</a>`
       : `Plug in your iPhone to check what it already has (or it goes by what you've sent before). <a data-recheck>Check now</a>`;
     badges();
   };
-  phoneLine.addEventListener('click', (e) => { if (e.target.closest('[data-recheck]')) refreshPhone(); });
+  phoneLine.addEventListener('click', (e) => { if (e.target.closest('[data-recheck]')) refreshPhone(true); });
   refreshPhone();
   const st = m.querySelector('.sh-status');
   const chosen = () => [...m.querySelectorAll('[data-n]:checked')].map((x) => x.dataset.n);
@@ -242,10 +245,12 @@ export function shareDialog(preselect = []) {
     const pls = collect(ids); const name = shareName(pls); m.querySelectorAll('.row button').forEach((b) => (b.disabled = true));
     if (cable) {
       // Walk through Apple Devices / plug in / Trust / app first; continues by itself once everything is ticked off.
-      let ready = null;
+      let ready = null; m.classList.add('cabling');
       try { ready = await (await import('./usbphone.js')).cableReady(st, () => !m.isConnected); }
       catch (e) { st.innerHTML = `<b>Couldn’t set up the cable.</b> ${esc(e.message || String(e))}`; m.querySelectorAll('.row button').forEach((b) => (b.disabled = false)); return; }
-      if (!ready) return;
+      m.classList.remove('cabling');
+      if (!ready) { m.querySelectorAll('.row button').forEach((b) => (b.disabled = false)); return; }
+      refreshPhone();
     }
     try {
       if (app.isDesktop) {

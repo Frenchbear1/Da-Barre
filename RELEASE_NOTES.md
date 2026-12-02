@@ -1,2 +1,3 @@
-- The playing playlist's cover shows a small visualizer inside it (same style as the full player)
-- Glow visualizer fades out smoothly; Aurora and Embers removed
+- Devices button in the full-screen player opens the device list
+- Send by cable finds Apple Devices more reliably, has a Cancel button, and no longer overlaps the buttons
+- Check now tells you exactly what's missing

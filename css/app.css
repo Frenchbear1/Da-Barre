@@ -1316,3 +1316,10 @@ body.native-frame .tb-drag { cursor: default; }
 .sw .cov-eq { position: absolute; inset: auto 0 6px 0; justify-content: center; height: 16px; color: #fff; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
 .sw:has(.cov-eq)::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, transparent 35%, rgba(0,0,0,.5)); }
 .sw .cov-eq { z-index: 1; }
+
+.np-right .devs { padding: 40px 6px 20px; color: #fff; } .np-right .devs small, .np-right .dev-note, .np-right .dev-h { color: rgba(255,255,255,.65); }
+
+.share-modal { overflow-y: auto; }
+.share-modal > :not(.sh-list) { flex: none; }
+.share-modal.cabling .sh-list { max-height: 150px !important; min-height: 0; }
+.cable-steps .cs-foot { display: flex; justify-content: flex-end; }

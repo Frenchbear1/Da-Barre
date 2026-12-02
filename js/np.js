@@ -392,7 +392,7 @@ function wireNP() {
   $('#npMore').onclick = (e) => { const t = player.track; if (t) trackMenu([t.id], { el: e.currentTarget, right: true }); };
   $$('[data-np]').forEach((b) => b.addEventListener('click', (e) => {
     const k = b.dataset.np;
-    if (k === 'lyrics' || k === 'queue') npRight(k);
+    if (k === 'lyrics' || k === 'queue' || k === 'devices') npRight(k);
     else if (k === 'viz') vizMenu(b);
     else if (k === 'sound') soundPanel();
     else if (k === 'sleep') sleepMenu({ el: b, up: true });

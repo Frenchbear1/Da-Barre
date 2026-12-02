@@ -73,11 +73,53 @@ export function explain(out) {
 const STORE_APP = 'ms-windows-store://pdp/?productid=9NP83LWLPZ9K';
 const STORE_WEB = 'https://apps.microsoft.com/detail/9np83lwlpz9k';
 
+/**
+ * Is Apple's iPhone USB service there and answering? Checked several ways, because it differs between
+ * Apple Devices (Microsoft Store), iTunes and older installs:
+ *   - the service answers on its port (127.0.0.1:27015) -> ready
+ *   - otherwise ask Windows about any Apple Mobile Device service and the Apple Devices / iTunes apps
+ * Returns 'running' | 'stopped' (installed, not answering) | 'missing'.
+ */
 async function driverInstalled() {
   try {
-    const r = await N().os.execCommand('sc query "Apple Mobile Device Service"');
-    return /STATE\s*:\s*\d+\s+RUNNING/i.test(r.stdOut || '') ? 'running' : /STATE/i.test(r.stdOut || '') ? 'stopped' : 'missing';
-  } catch { return 'missing'; }
+    const r = await N().os.execCommand('netstat -an -p TCP');
+    if (/127\.0\.0\.1:27015\s+\S+\s+LISTENING/i.test(r.stdOut || '') || /0\.0\.0\.0:27015\s+\S+\s+LISTENING/i.test(r.stdOut || '')) return 'running';
+  } catch {}
+  try {
+    // libimobiledevice itself: if it can list devices, the service is up
+    const l = await run('idevice_id.exe', '-l');
+    if (l.ok && !/usbmuxd|unable to retrieve/i.test(l.out)) return 'running';
+  } catch {}
+  try {
+    const ps = [
+      "$s = Get-Service | Where-Object { $_.Name -like '*Apple*Mobile*' -or $_.DisplayName -like '*Apple Mobile Device*' } | Select-Object -First 1",
+      "$a = Get-AppxPackage -Name '*AppleDevices*' -ErrorAction SilentlyContinue | Select-Object -First 1",
+      "$i = (Test-Path (Join-Path $env:ProgramFiles 'Common Files\\Apple\\Mobile Device Support'))",
+      "$st = if ($s) { $s.Status } else { 'none' }; $ap = if ($a) { 'yes' } else { 'no' }",
+      "Write-Output \"SVC=$st APP=$ap AMDS=$i\""
+    ].join('; ');
+    const b64 = btoa(String.fromCharCode(...new Uint8Array(new Uint16Array([...ps].map((c) => c.charCodeAt(0))).buffer)));
+    const r = await N().os.execCommand(`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${b64}`);
+    const o = r.stdOut || '';
+    if (/SVC=Running/i.test(o)) return 'running';
+    if (/SVC=(Stopped|StartPending|Paused)/i.test(o) || /APP=yes/i.test(o) || /AMDS=True/i.test(o)) return 'stopped';
+  } catch {}
+  return 'missing';
+}
+
+/** What a plugged-in iPhone looks like right now, in plain words (for "Check now"). */
+export async function phoneStatus() {
+  const drv = await driverInstalled();
+  if (drv === 'missing') return { reason: 'Apple’s iPhone USB driver isn’t installed. Click Send by cable for the quick setup.' };
+  if (drv === 'stopped') return { reason: 'Apple Devices is installed but its iPhone service isn’t running. Open Apple Devices once, then check again.' };
+  const { devices } = await findDevices().catch(() => ({ devices: [] }));
+  if (!devices.length) return { reason: 'No iPhone found. Plug it in with a cable and unlock it.' };
+  const v = await run('idevicepair.exe', `-u ${devices[0].id} validate`).catch(() => ({ ok: false, out: '' }));
+  if (!(v.ok && /success/i.test(v.out))) { run('idevicepair.exe', `-u ${devices[0].id} pair`).catch(() => {}); return { reason: `Unlock ${devices[0].name} and tap Trust, then check again.` }; }
+  const have = await phoneSongs(devices[0]);
+  if (!have) return { reason: `Couldn’t read Da Barre on ${devices[0].name}. Open Da Barre on the iPhone once (update it if it’s old), then check again.` };
+  localStorage.setItem('pulse.cableReady', '1');
+  return { have };
 }
 
 /**
@@ -103,19 +145,21 @@ export async function cableReady(box, cancelled = () => false) {
       const st = state[x.k], cur = st !== 'ok' && steps.slice(0, i).every((y) => state[y.k] === 'ok');
       const icon = st === 'ok' ? '<span class="cs-ok">✓</span>' : cur ? '<span class="spin"></span>' : `<span class="cs-n">${i + 1}</span>`;
       return `<div class="cs ${st === 'ok' ? 'done' : cur ? 'cur' : ''}">${icon}<div><b>${x.t}</b>${cur ? `<p>${x.d}</p>${x.act || ''}` : ''}</div></div>`;
-    }).join('')}${note ? `<p class="cs-note">${note}</p>` : ''}</div>`;
+    }).join('')}${note ? `<p class="cs-note">${note}</p>` : ''}<div class="cs-foot"><button class="pill sm" data-cs-cancel>Cancel</button></div></div>`;
   };
+  let stop = false;
   box.onclick = (e) => {
     if (e.target.closest('[data-store]')) { N().os.open(STORE_APP).catch(() => N().os.open(STORE_WEB)); }
+    if (e.target.closest('[data-cs-cancel]')) stop = true;
   };
   draw();
   let paired = false, asked = false;
-  while (!cancelled()) {
+  while (!cancelled() && !stop) {
     note = '';
     // 1. driver
     const drv = await driverInstalled();
     state.driver = drv === 'missing' ? 'wait' : 'ok';
-    if (drv === 'stopped') note = 'Apple’s iPhone service is installed but not running. Open Apple Devices once and it starts.';
+    if (drv === 'stopped') { state.driver = 'wait'; note = 'Apple Devices is installed, but its iPhone service isn’t answering yet. Open Apple Devices once (and plug in your iPhone); this ticks itself off when it starts. If it stays stuck, restart the PC.'; }
     // 2. device
     let dev = null;
     if (state.driver === 'ok') {
@@ -139,6 +183,7 @@ export async function cableReady(box, cancelled = () => false) {
     draw();
     await new Promise((r) => setTimeout(r, 2000));
   }
+  box.innerHTML = '';
   return null;
 }
 

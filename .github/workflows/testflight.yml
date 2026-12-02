@@ -74,6 +74,56 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             | tee $RUNNER_TEMP/build.log | grep -E "error:|warning: .*deprecated|ARCHIVE" ; exit ${PIPESTATUS[0]}
 
+      # The archive is unsigned, so its binaries carry no entitlements and export would sign without
+      # iCloud / app group. Ad-hoc sign each bundle with its (expanded) entitlements first; export keeps them.
+      - name: Carry entitlements into the archive
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID || 'N24CJAPYYP' }}
+          BUNDLE: ${{ vars.IOS_BUNDLE_ID || 'com.davidlabarre.dabarre' }}
+        run: |
+          set -e
+          APPS=$RUNNER_TEMP/DaBarre.xcarchive/Products/Applications
+          ent_for() {
+            case "$1" in
+              *.watchkitapp.widgets) echo ios/PulseWatchComplication/PulseWatchComplication.entitlements ;;
+              *.watchkitapp) echo ios/PulseWatch/PulseWatch.entitlements ;;
+              *.widgets) echo ios/PulseWidgets/PulseWidgets.entitlements ;;
+              *) echo ios/Pulse/Pulse.entitlements ;;
+            esac
+          }
+          # deepest bundles first, the app itself last
+          find "$APPS" \( -name "*.appex" -o -name "*.app" -o -name "*.framework" -o -name "*.dylib" \) -print | awk '{ print length, $0 }' | sort -rn | cut -d' ' -f2- | while read -r b; do
+            case "$b" in
+              *.framework|*.dylib) codesign -f -s - "$b" ;;
+              *)
+                id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$b/Info.plist")
+                src=$(ent_for "$id")
+                sed -e "s/\$(CFBundleIdentifier)/$id/g" -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/$id/g" \
+                    -e "s/\$(TeamIdentifierPrefix)/$TEAM./g" -e "s/\$(AppIdentifierPrefix)/$TEAM./g" "$src" > "$RUNNER_TEMP/ent.plist"
+                echo "== $id  <-  $src"; plutil -p "$RUNNER_TEMP/ent.plist"
+                codesign -f -s - --entitlements "$RUNNER_TEMP/ent.plist" "$b" ;;
+            esac
+          done
+
+      - name: Check signed entitlements
+        continue-on-error: true
+        run: |
+          cat > $RUNNER_TEMP/export-local.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>teamID</key><string>${{ secrets.APPLE_TEAM_ID || 'N24CJAPYYP' }}</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath $RUNNER_TEMP/DaBarre.xcarchive -exportOptionsPlist $RUNNER_TEMP/export-local.plist \
+            -exportPath $RUNNER_TEMP/local -allowProvisioningUpdates \
+            -authenticationKeyPath ~/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8 \
+            -authenticationKeyID ${{ secrets.ASC_KEY_ID }} -authenticationKeyIssuerID ${{ secrets.ASC_ISSUER_ID }} | tail -3
+          cd $RUNNER_TEMP/local && unzip -oq *.ipa && for a in Payload/*.app; do echo "== $a"; codesign -d --entitlements - --xml "$a" 2>/dev/null | plutil -p - ; done
+
       - name: Upload to TestFlight
         run: |
           cat > $RUNNER_TEMP/export.plist <<EOF
