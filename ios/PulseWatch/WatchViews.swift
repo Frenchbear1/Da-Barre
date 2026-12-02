@@ -99,13 +99,10 @@ struct NowPlayingPage: View {
         .focusable()
         .digitalCrownRotation($volume, from: 0, through: 1, by: 0.02, sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
         .onChange(of: volume) { _, v in
-            guard session.prefs.crownVolume else { return }
-            if player.isActive { player.setVolume(Float(v)); return }
-            volumeTask?.cancel()
-            volumeTask = Task {
-                try? await Task.sleep(for: .milliseconds(150))
-                if !Task.isCancelled { session.send(.setVolume, value: v) }
-            }
+            // The crown only changes the watch's own player. It never touches Da Barre's volume on the
+            // iPhone, which stays where you set it (it used to drift down to 0 from crown turns).
+            guard session.prefs.crownVolume, player.isActive else { return }
+            player.setVolume(Float(v))
         }
     }
 

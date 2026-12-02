@@ -52,6 +52,11 @@ final class AppServices {
     private func boot() async {
         await library.load()
         library.loadExtras()
+        // One-time: earlier versions let the watch crown / iCloud drag Da Barre's volume down. Back to 100%.
+        if !UserDefaults.standard.bool(forKey: "volume.reset.v2") {
+            player.settings.volume = 1; player.settings.muted = false
+            UserDefaults.standard.set(true, forKey: "volume.reset.v2")
+        }
         liveActivity.endAll()
         player.attach(library: library)
         player.onStateChange = { [weak self] change in self?.playerChanged(change) }
@@ -67,7 +72,10 @@ final class AppServices {
     /// Settings changed on another device (iCloud sync): pick them up live.
     func reloadSyncedSettings() {
         appearance = SettingsStore<AppearanceSettings>(key: "pulse.appearance").load(or: appearance)
-        player.settings = SettingsStore<PlaybackSettings>(key: "pulse.playback").load(or: player.settings)
+        var synced = SettingsStore<PlaybackSettings>(key: "pulse.playback").load(or: player.settings)
+        synced.volume = player.settings.volume   // volume is per device, never synced
+        synced.muted = player.settings.muted
+        player.settings = synced
         watch.reloadPrefs()
     }
 

@@ -167,9 +167,8 @@ struct NowPlayingView: View {
 
     private var transport: some View {
         HStack {
-            Button { player.toggleShuffle() } label: {
-                Image(systemName: "shuffle").foregroundStyle(player.settings.shuffle ? AnyShapeStyle(.tint) : AnyShapeStyle(.white.opacity(0.7)))
-            }
+            Button { player.toggleShuffle() } label: { modeIcon("shuffle", on: player.settings.shuffle) }
+            .sensoryFeedback(.selection, trigger: player.settings.shuffle)
             .accessibilityLabel(player.settings.shuffle ? "Shuffle on" : "Shuffle off")
             Spacer()
             Button { player.previous() } label: { Image(systemName: "backward.fill").font(.title) }
@@ -193,9 +192,9 @@ struct NowPlayingView: View {
                 .accessibilityLabel("Next")
             Spacer()
             Button { player.cycleRepeat() } label: {
-                Image(systemName: player.settings.repeatMode == .one ? "repeat.1" : "repeat")
-                    .foregroundStyle(player.settings.repeatMode == .off ? AnyShapeStyle(.white.opacity(0.7)) : AnyShapeStyle(.tint))
+                modeIcon(player.settings.repeatMode == .one ? "repeat.1" : "repeat", on: player.settings.repeatMode != .off)
             }
+            .sensoryFeedback(.selection, trigger: player.settings.repeatMode)
             .accessibilityLabel("Repeat \(player.settings.repeatMode.rawValue)")
         }
         .font(.title3)
@@ -207,11 +206,30 @@ struct NowPlayingView: View {
             barButton("list.bullet", "Queue") { panel = .queue }
             barButton("slider.vertical.3", "Sound") { panel = .sound }
             SleepMenu().frame(maxWidth: .infinity)
-            barButton(abIcon, "A-B loop") { player.cycleABLoop() }
+            barButton(abIcon, "A-B loop") {
+                player.cycleABLoop()
+                // Three taps: mark the start, mark the end, turn it off. Say which, since the icon alone doesn't.
+                if let l = player.abLoop { ui.toast = l.end == nil ? "Loop start set. Tap again where it should end." : "Looping that part. Tap again to stop." }
+                else { ui.toast = "Loop off" }
+            }
+            .foregroundStyle(player.abLoop != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
             AirPlayButton().frame(width: 44, height: 44).frame(maxWidth: .infinity)
         }
         .padding(.vertical, 6)
         .glass(radius: 18)
+    }
+
+    /// Shuffle / repeat: dim when off; accent colour, a soft accent disc and a dot underneath when on.
+    private func modeIcon(_ symbol: String, on: Bool) -> some View {
+        Image(systemName: symbol)
+            .font(.title3.weight(on ? .bold : .regular))
+            .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.white.opacity(0.55)))
+            .frame(width: 42, height: 42)
+            .background(Circle().fill(.tint.opacity(on ? 0.22 : 0)))
+            .overlay(alignment: .bottom) {
+                Circle().fill(.tint).frame(width: 5, height: 5).offset(y: 7).opacity(on ? 1 : 0)
+            }
+            .animation(.easeOut(duration: 0.15), value: on)
     }
 
     private var abIcon: String {

@@ -143,7 +143,7 @@ final class PhoneWatchSession: NSObject {
         case .next: player.next()
         case .previous: player.previous()
         case .toggleLike: _ = player.toggleLikeCurrent()
-        case .setVolume: if let v = message[WatchKeys.value] as? Double { player.setVolume(Float(v)) }
+        case .setVolume: break   // Da Barre's own volume only changes when you move it on the iPhone
         case .playPlaylist: if let id = message[WatchKeys.value] as? String { _ = player.playLibraryItem(id: id, shuffle: false) }
         case .listPlaylists:
             let list = services.library.makeSnapshot().playlists.filter { !$0.isFolder }
