@@ -46,7 +46,11 @@ final class WatchStorage {
 
     // MARK: Changes (called by WatchSessionManager / UI)
 
+    /// Songs of playlists removed while they may still be on their way from the phone.
+    private var recentlyRemoved: Set<SongID> = []
+
     func upsert(_ manifest: WatchSyncManifest) {
+        recentlyRemoved.subtract(manifest.items.map(\.id))   // asked for again: welcome back
         var dropped: Set<SongID> = []
         if let i = manifests.firstIndex(where: { $0.id == manifest.id }) {
             dropped = Set(manifests[i].items.map(\.id))
@@ -61,19 +65,27 @@ final class WatchStorage {
     func remove(playlistID: String) {
         let dropped = Set(manifests.first { $0.id == playlistID }?.items.map(\.id) ?? [])
         manifests.removeAll { $0.id == playlistID }
+        recentlyRemoved.formUnion(dropped)
         save()
         deleteFiles(dropped)
+        WatchSessionManager.shared.cancelSync(playlistID)
     }
 
     func removeAll() {
         let all = Set(manifests.flatMap { $0.items.map(\.id) })
         manifests = []
+        recentlyRemoved.formUnion(all)
         save()
         deleteFiles(all.union(files.keys))
+        WatchSessionManager.shared.cancelSync("*")
     }
 
     /// A file finished arriving and was already moved into `directory` (see WatchSessionManager).
     func fileArrived(songID: SongID, at url: URL) {
+        // A song from a playlist that was removed while it was on its way: don't keep it.
+        if recentlyRemoved.contains(songID), !manifests.contains(where: { m in m.items.contains { $0.id == songID } }) {
+            try? FileManager.default.removeItem(at: url); return
+        }
         files[songID] = url
     }
 

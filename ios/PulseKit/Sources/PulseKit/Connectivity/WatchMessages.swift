@@ -96,6 +96,8 @@ public enum WatchCommand: String, Codable, Sendable {
     /// value: song id - like/unlike any song (e.g. one playing from the watch's downloads).
     case toggleLikeSong
     case toggleShuffle, cycleRepeat
+    /// value: playlist id, or "*" for everything - the watch removed it, so stop sending its songs.
+    case cancelSync
 }
 
 /// One playlist copied to the watch for offline playback.

@@ -45,6 +45,17 @@ final class WatchSessionManager: NSObject {
         }
     }
 
+    /// Tell the phone to stop sending a playlist we removed ("*" = everything). Queued for later
+    /// delivery when the phone is out of reach.
+    func cancelSync(_ playlistID: String) {
+        requestedSyncs.remove(playlistID)
+        if playlistID == "*" { requestedSyncs = [] }
+        guard WCSession.default.activationState == .activated else { return }
+        let msg: [String: Any] = [WatchKeys.command: WatchCommand.cancelSync.rawValue, WatchKeys.value: playlistID]
+        if WCSession.default.isReachable { WCSession.default.sendMessage(msg, replyHandler: nil) { _ in WCSession.default.transferUserInfo(msg) } }
+        else { WCSession.default.transferUserInfo(msg) }
+    }
+
     func loadTracks(_ playlistID: String) { if isReachable { send(.playlistTracks, value: playlistID) } }
 
     /// Play a playlist on the phone (optionally shuffled, optionally from a song).

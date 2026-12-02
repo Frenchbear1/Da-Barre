@@ -10,8 +10,30 @@ final class PhoneWatchSession: NSObject {
     private(set) var isPaired = false
     private(set) var isWatchAppInstalled = false
     private(set) var isReachable = false
-    /// Songs still queued for transfer to the watch.
+    /// Songs still on their way to the watch (being prepared + queued with WatchConnectivity).
+    /// Recounted from the real queue on every change, so it can't drift.
     private(set) var pendingTransfers = 0
+    /// Songs per playlist still being prepared (transcoded) before they're handed to WatchConnectivity.
+    @ObservationIgnored private var preparing: [String: Int] = [:]
+    /// Playlists the watch removed while their songs were still being prepared.
+    @ObservationIgnored private var cancelled: Set<String> = []
+
+    private func recount(excluding finished: WCSessionFileTransfer? = nil) {
+        let queued = session?.outstandingFileTransfers.filter { $0 !== finished && !$0.progress.isCancelled }.count ?? 0
+        pendingTransfers = preparing.values.reduce(0, +) + queued
+    }
+
+    /// The watch removed a download: cancel whatever of it is still being prepared or sent.
+    func cancelSync(_ playlistID: String) {
+        guard let s = session else { return }
+        let all = playlistID == "*"
+        if all { cancelled.formUnion(preparing.keys); preparing = [:] }
+        else { cancelled.insert(playlistID); preparing[playlistID] = nil }
+        for t in s.outstandingFileTransfers where all || (t.file.metadata?[WatchKeys.filePlaylistID] as? String) == playlistID {
+            t.cancel()
+        }
+        recount()
+    }
 
     @ObservationIgnored private weak var services: AppServices?
     @ObservationIgnored private var lastSent: NowPlayingSnapshot?
@@ -90,14 +112,20 @@ final class PhoneWatchSession: NSObject {
         if let data = WatchCoding.encode(manifest) { s.transferUserInfo([WatchKeys.manifest: data]) }
 
         services.ui.toast = "Sending “\(name)” to Apple Watch"
-        pendingTransfers += songs.count
         let files = songs.compactMap { song in library.fileURL(for: song).map { (song.id, $0) } }
+        cancelled.remove(playlistID)
+        preparing[playlistID, default: 0] += files.count
+        recount()
         Task.detached(priority: .utility) {
             for (id, url) in files {
+                if await MainActor.run(body: { self.cancelled.contains(playlistID) }) { break }
                 let out = await WatchTranscoder.prepare(url, songID: id)
                 await MainActor.run {
-                    guard let out else { self.pendingTransfers = max(0, self.pendingTransfers - 1); return }
-                    s.transferFile(out, metadata: [WatchKeys.fileSongID: id, WatchKeys.filePlaylistID: playlistID])
+                    guard !self.cancelled.contains(playlistID) else { return }
+                    self.preparing[playlistID] = max(0, (self.preparing[playlistID] ?? 1) - 1)
+                    if self.preparing[playlistID] == 0 { self.preparing[playlistID] = nil }
+                    if let out { s.transferFile(out, metadata: [WatchKeys.fileSongID: id, WatchKeys.filePlaylistID: playlistID]) }
+                    self.recount()
                 }
             }
         }
@@ -152,6 +180,7 @@ final class PhoneWatchSession: NSObject {
             }
             return [WatchKeys.covers: out]
         case .toggleLikeSong: if let id = message[WatchKeys.value] as? String { services.library.toggleLike(id) }
+        case .cancelSync: if let id = message[WatchKeys.value] as? String { cancelSync(id) }
         case .toggleShuffle: player.toggleShuffle()
         case .cycleRepeat: player.cycleRepeat()
         }
@@ -215,7 +244,14 @@ extension PhoneWatchSession: WCSessionDelegate {
         // Temporary transcodes are ours to clean up.
         let url = fileTransfer.file.fileURL
         if url.path.hasPrefix(FileManager.default.temporaryDirectory.path) { try? FileManager.default.removeItem(at: url) }
-        Task { @MainActor in self.pendingTransfers = max(0, self.pendingTransfers - 1) }
+        let box = UncheckedSendable(fileTransfer)
+        Task { @MainActor in self.recount(excluding: box.value) }
+    }
+
+    /// Commands the watch queued while the phone was out of reach (e.g. removing a download).
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        let box = UncheckedSendable(userInfo)
+        Task { @MainActor in _ = self.handle(box.value) }
     }
 }
 
