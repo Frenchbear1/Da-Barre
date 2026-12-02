@@ -280,10 +280,12 @@ final class CloudSync {
             }
             // Items that exist here but not in the merged state (shouldn't happen) stay at the end.
             let known = Set(live.keys)
-            db.rootItems = children(of: nil) + db.rootItems.filter { !known.contains($0.rawID) }
+            let rootOrder = children(of: nil) + db.rootItems.filter { !known.contains($0.rawID) }
+            db.rootItems = rootOrder
             for fid in Array(db.folders.keys) {
                 let extra = db.folders[fid]?.children.filter { !known.contains($0.rawID) } ?? []
-                db.folders[fid]?.children = children(of: fid) + extra
+                let order = children(of: fid) + extra
+                db.folders[fid]?.children = order
             }
             db.repairTree()
         }
