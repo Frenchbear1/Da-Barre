@@ -1,2 +1,1 @@
-- Sounds page walks you through getting your free Freesound key, with copy buttons for every field
-- New download page with setup help: frenchbear1.github.io/Da-Barre/get
+- Freesound setup is now a step-by-step walkthrough with links and a Copy button for every field (Sounds page or Settings › Online)
