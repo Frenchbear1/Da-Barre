@@ -442,7 +442,6 @@ struct SongBuild: Sendable {
         return SongBuild(song: song, artwork: art, lyrics: meta.lyrics)
     }
 }
-#endif
 
 // MARK: - Genres from the internet (songs with no genre tag, e.g. imported from Spotify)
 
@@ -516,3 +515,4 @@ extension LibraryStore {
     /// Stores cover art for an extra song and returns its artwork key.
     public func storeArtwork(_ data: Data) -> String? { artwork.store(data, keyPrefix: "x")?.key }
 }
+#endif
