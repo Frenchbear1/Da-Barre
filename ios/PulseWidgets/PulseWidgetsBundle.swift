@@ -9,7 +9,6 @@ struct PulseWidgetsBundle: WidgetBundle {
         LyricsWidget()
         UpNextWidget()
         NowPlayingAccessoryWidget()
-        NowPlayingLiveActivity()
         if #available(iOS 18.0, *) {
             PlayPauseControl()
             NextSongControl()

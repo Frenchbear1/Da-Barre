@@ -41,6 +41,9 @@ public struct Song: Codable, Hashable, Identifiable, Sendable {
     public var fileSize: Int64
     public var modified: Date?
     public var added: Date
+    /// Songs that aren't in your folders (free music, generated sounds): where to fetch the file
+    /// the first time it plays. nil for library songs and for sounds made on the device.
+    public var remoteURL: URL?
 
     public init(id: SongID, rootID: String, relativePath: String, fileName: String, directories: [String],
                 title: String, artist: String = "", albumArtist: String = "", album: String = "",

@@ -15,6 +15,7 @@ struct SettingsView: View {
     /// Car stereos play a little behind the phone; CarPlay lyrics are shown this much later.
     @AppStorage("carplay.lyricsDelay") private var carLyricsDelay: Double = 0
     @AppStorage("carplay.layout") private var carLayout: String = "list"
+    @AppStorage("lyrics.online") private var lyricsOnline = true
     @AppStorage("carplay.lyricsDelayControls") private var carDelayControls = true
 
     enum Importer {
@@ -101,9 +102,9 @@ struct SettingsView: View {
 
             Section("Playback") {
                 Button { showSound = true } label: { Label("Sound: EQ, speed, crossfade…", systemImage: "slider.vertical.3") }
-                Toggle(isOn: $services.appearance.showsExtraLiveActivity) {
-                    Text("Extra Live Activity")
-                    Text("iPhone already shows Da Barre in the Dynamic Island and Lock Screen. This adds a second one with a like button.")
+                Toggle(isOn: $lyricsOnline) {
+                    Text("Find lyrics online")
+                    Text("When a song has no lyrics of its own, look them up on LRCLIB (free, most are time-synced).")
                 }
             }
 

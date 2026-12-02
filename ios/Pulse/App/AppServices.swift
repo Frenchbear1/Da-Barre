@@ -36,8 +36,7 @@ final class AppServices {
             MainActor.assumeIsolated {
                 let s = AppServices.shared
                 s.player.shutdown()
-                s.liveActivity.end()
-                Activity<NowPlayingActivityAttributes>.activities.forEach { a in Task { await a.end(nil, dismissalPolicy: .immediate) } }
+                s.liveActivity.endAll()
             }
         }
     }
@@ -52,7 +51,8 @@ final class AppServices {
 
     private func boot() async {
         await library.load()
-        liveActivity.endStale()
+        library.loadExtras()
+        liveActivity.endAll()
         player.attach(library: library)
         player.onStateChange = { [weak self] change in self?.playerChanged(change) }
         library.onDidChange = { [weak self] in self?.libraryChanged() }
@@ -60,7 +60,7 @@ final class AppServices {
         libraryChanged()
         playerChanged(.track)
         // Pick up files dropped into Pulse's folder in Files, and changes in linked folders.
-        Task { await library.rescanAll(); await VideoLibrary.shared.rescan() }
+        Task { await library.rescanAll(); await VideoLibrary.shared.rescan(); await library.fillMissingGenres() }
     }
 
     // MARK: - Fan-out of state changes
@@ -71,7 +71,6 @@ final class AppServices {
             let art = player.currentSong?.artworkKey.flatMap { library.artwork.exportWidgetThumbnail($0) }
             let snap = player.snapshot(artworkFile: art)
             widgets.publish(snap)
-            liveActivity.update(with: snap, enabled: appearance.showsExtraLiveActivity)
             watch.sendNowPlaying(snap)
             if change == .track { publishLyricsForWidget() }
         case .position:
@@ -79,7 +78,6 @@ final class AppServices {
             let snap = player.snapshot(artworkFile: player.currentSong?.artworkKey.flatMap { library.artwork.exportWidgetThumbnail($0) })
             widgets.publish(snap, reloadTimelines: false)
             widgets.nudgeLyrics()
-            liveActivity.update(with: snap, enabled: appearance.showsExtraLiveActivity)
         }
         CarPlayCoordinator.shared.playerChanged(change)
     }

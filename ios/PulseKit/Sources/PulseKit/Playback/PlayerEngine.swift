@@ -196,6 +196,27 @@ public final class PlayerEngine {
         if let id = currentSongID { load(id, autoplay: wasPlaying, startAt: currentTime) }
     }
 
+    // MARK: - Downloading free songs
+
+    /// True while a free song is downloading before it can start.
+    public private(set) var isBuffering = false
+
+    nonisolated static func download(_ remote: URL, to dest: URL) async -> Bool {
+        guard let (tmp, resp) = try? await URLSession.shared.download(from: remote),
+              let code = (resp as? HTTPURLResponse)?.statusCode, (200..<300).contains(code) else { return false }
+        try? FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: dest)
+        return (try? FileManager.default.moveItem(at: tmp, to: dest)) != nil
+    }
+
+    /// Fetch the next free song in the background so it starts without a wait.
+    private func prefetchNextExtra(after id: SongID) {
+        guard let library, let nextID = queue.peekNext(current: id), let next = library.song(nextID),
+              let remote = next.remoteURL, let url = library.fileURL(for: next),
+              !FileManager.default.fileExists(atPath: url.path) else { return }
+        Task.detached(priority: .utility) { _ = await Self.download(remote, to: url) }
+    }
+
     // MARK: - App closing
 
     /// The app was swiped away: stop, and take Da Barre out of the Dynamic Island / Lock Screen
@@ -291,6 +312,25 @@ public final class PlayerEngine {
             lastError = "That song's file isn't available."
             return
         }
+        // Free music: fetch the file the first time it plays, then carry on.
+        if !FileManager.default.fileExists(atPath: url.path), let remote = song.remoteURL {
+            currentSongID = id
+            isBuffering = true
+            onStateChange?(.track)
+            Task { [weak self] in
+                let ok = await Self.download(remote, to: url)
+                guard let self, self.currentSongID == id else { return }
+                self.isBuffering = false
+                if ok { self.load(id, autoplay: autoplay, startAt: startAt) }
+                else {
+                    self.lastError = "Couldn't download “\(song.title)”. Check your connection."
+                    if autoplay { self.next() }
+                }
+            }
+            return
+        }
+        isBuffering = false
+        prefetchNextExtra(after: id)
         let file: AVAudioFile
         do { file = try AVAudioFile(forReading: url) } catch {
             lastError = "Couldn't open \(song.fileName)."

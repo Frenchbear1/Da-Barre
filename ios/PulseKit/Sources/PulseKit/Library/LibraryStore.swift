@@ -38,6 +38,9 @@ public final class LibraryStore {
     @ObservationIgnored private var rescanQueue: [String] = []
     @ObservationIgnored public let artwork = ArtworkCache.shared
 
+    /// Free songs and sounds (see `addExtras`). Not part of `db`, so they never appear in the library.
+    public internal(set) var extraSongs: [SongID: Song] = [:]
+
     public init() {}
 
     // MARK: - Loading & saving
@@ -96,7 +99,7 @@ public final class LibraryStore {
 
     // MARK: - Convenience mutations used across the app
 
-    public func song(_ id: SongID?) -> Song? { id.flatMap { db.songs[$0] } }
+    public func song(_ id: SongID?) -> Song? { id.flatMap { db.songs[$0] ?? extraSongs[$0] } }
     public func isLiked(_ id: SongID?) -> Bool { id.map(db.isLiked) ?? false }
     public func toggleLike(_ id: SongID) { mutate { $0.setLiked(id, !$0.isLiked(id)) } }
     public func setLiked(_ id: SongID, _ v: Bool) { mutate { $0.setLiked(id, v) } }
@@ -232,6 +235,7 @@ public final class LibraryStore {
 
     /// File URL for playback / sharing / watch sync.
     public func fileURL(for song: Song) -> URL? {
+        if song.rootID == Self.extraRootID { return Self.extraDir.appendingPathComponent(song.relativePath) }
         guard let root = db.roots.first(where: { $0.id == song.rootID }), let base = url(for: root) else { return nil }
         return base.appendingPathComponent(song.relativePath)
     }
@@ -330,7 +334,7 @@ public final class LibraryStore {
         if let i = db.roots.firstIndex(where: { $0.id == rootID }) { db.roots[i].lastScan = Date() }
         // Read the song list first: pruning inside db while the closure reads db is an exclusivity
         // violation (crashed every launch once a saved session existed).
-        let songIDs = Set(db.songs.keys)
+        let songIDs = Set(db.songs.keys).union(extraSongs.keys)
         db.session?.queue.prune { songIDs.contains($0) }
         reindex()
         scheduleSave()
@@ -361,6 +365,9 @@ public final class LibraryStore {
             }
         }
         if let text = db.lyrics[song.id] { return LyricsParser.parse(text, source: "Embedded lyrics") }
+        // Not in the file: look it up online (LRCLIB), cached after the first time.
+        guard UserDefaults.standard.object(forKey: "lyrics.online") as? Bool ?? true else { return nil }
+        if let text = await OnlineLyrics.fetch(for: song) { return LyricsParser.parse(text, source: "LRCLIB") }
         return nil
     }
 
@@ -436,3 +443,76 @@ struct SongBuild: Sendable {
     }
 }
 #endif
+
+// MARK: - Genres from the internet (songs with no genre tag, e.g. imported from Spotify)
+
+extension LibraryStore {
+    /// Looks up each artist once on the iTunes Search API and gives their genre to every song of
+    /// theirs that has none. Gentle pacing (Apple allows ~20 lookups a minute); results are cached.
+    public func fillMissingGenres() async {
+        guard UserDefaults.standard.object(forKey: "genres.online") as? Bool ?? true else { return }
+        let cacheKey = "genres.byArtist"
+        var cache = (UserDefaults.standard.dictionary(forKey: cacheKey) as? [String: String]) ?? [:]
+        var byArtist: [String: [SongID]] = [:]
+        for s in db.songs.values where s.genre.isEmpty {
+            let a = TextNormalizer.primaryArtist(s.displayArtist)
+            if !a.isEmpty { byArtist[a, default: []].append(s.id) }
+        }
+        // Most songs first, so the Genres page fills up quickly.
+        for (artist, ids) in byArtist.sorted(by: { $0.value.count > $1.value.count }) {
+            if Task.isCancelled { return }
+            let k = TextNormalizer.norm(artist)
+            var genre = cache[k]
+            if genre == nil {
+                genre = await Self.lookupGenre(artist: artist) ?? ""
+                cache[k] = genre
+                UserDefaults.standard.set(cache, forKey: cacheKey)
+                try? await Task.sleep(for: .seconds(3.2))
+            }
+            guard let g = genre, !g.isEmpty else { continue }
+            mutate(reindex: true) { db in for id in ids where db.songs[id]?.genre.isEmpty == true { db.songs[id]?.genre = g } }
+        }
+    }
+
+    nonisolated private static func lookupGenre(artist: String) async -> String? {
+        var c = URLComponents(string: "https://itunes.apple.com/search")!
+        c.queryItems = [.init(name: "term", value: artist), .init(name: "entity", value: "musicArtist"), .init(name: "limit", value: "5")]
+        guard let url = c.url, let (data, resp) = try? await URLSession.shared.data(from: url),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let results = j["results"] as? [[String: Any]] else { return nil }
+        let want = TextNormalizer.norm(artist)
+        let hit = results.first { TextNormalizer.norm($0["artistName"] as? String ?? "") == want } ?? results.first
+        return (hit?["primaryGenreName"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+}
+
+
+// MARK: - Songs from outside the library (Free music, Sounds)
+
+extension LibraryStore {
+    public static let extraRootID = "extra"
+    /// Caches/Extra: downloaded free songs and generated sounds. iOS may clear it when space is low;
+    /// they're fetched / made again on the next play.
+    public static var extraDir: URL {
+        let u = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Extra", isDirectory: true)
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }
+    private static var extrasIndex: URL { extraDir.appendingPathComponent("songs.json") }
+
+    /// Registers songs that play like library songs but don't show in the library.
+    public func addExtras(_ songs: [Song]) {
+        if extraSongs.isEmpty, let saved = JSONFile.read([SongID: Song].self, from: Self.extrasIndex) { extraSongs = saved }
+        for s in songs { extraSongs[s.id] = s }
+        try? JSONFile.write(extraSongs, to: Self.extrasIndex)
+    }
+
+    /// Loads songs registered earlier (so a restored queue can still play them).
+    public func loadExtras() {
+        if let saved = JSONFile.read([SongID: Song].self, from: Self.extrasIndex) { extraSongs.merge(saved) { a, _ in a } }
+    }
+
+    /// Stores cover art for an extra song and returns its artwork key.
+    public func storeArtwork(_ data: Data) -> String? { artwork.store(data, keyPrefix: "x")?.key }
+}
