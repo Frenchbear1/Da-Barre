@@ -4,7 +4,7 @@
   "applicationName": "Da Barre",
   "author": "David LaBarre",
   "description": "Da Barre",
-  "version": "1.9.2",
+  "version": "1.9.3",
   "defaultMode": "window",
   "port": 41730,
   "documentRoot": "/resources/",
@@ -28,7 +28,8 @@
     "storage.*",
     "clipboard.*",
     "computer.*",
-    "net.*"
+    "net.*",
+    "resources.*"
   ],
   "modes": {
     "window": {

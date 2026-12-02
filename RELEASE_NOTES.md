@@ -1,3 +1,1 @@
-- Devices button in the full-screen player opens the device list
-- Send by cable finds Apple Devices more reliably, has a Cancel button, and no longer overlaps the buttons
-- Check now tells you exactly what's missing
+- Send by cable: fixed the cable tools not unpacking (they were blocked by a permission)

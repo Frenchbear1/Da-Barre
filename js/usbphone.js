@@ -17,7 +17,16 @@ async function tools() {
   if (have.trim() !== String(window.NL_APPVERSION || '')) {
     try { await N().filesystem.createDirectory(dir); } catch {}
     try { await N().resources.extractDirectory('/resources/usbtools/', dir); }
-    catch (e) { throw new Error('The cable tools aren’t in this version of Da Barre. Update from the Download page, or use Wi-Fi.'); }
+    catch (e) {
+      // older runtimes: copy them one by one
+      try {
+        const files = (await N().resources.getFiles()).filter((f) => f.startsWith('/resources/usbtools/'));
+        if (!files.length) throw e;
+        for (const f of files) await N().resources.extractFile(f, dir + '/' + f.split('/').pop());
+      } catch (e2) {
+        throw new Error('Couldn’t unpack the cable tools (' + (e2?.code || e2?.message || e?.code || 'unknown') + '). Update Da Barre from the Download page, or use Wi-Fi.');
+      }
+    }
     try { await N().filesystem.writeFile(marker, String(window.NL_APPVERSION || '')); } catch {}
   }
   return (toolsDir = dir);
