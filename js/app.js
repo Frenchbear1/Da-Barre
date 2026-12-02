@@ -297,7 +297,7 @@ function wireShell() {
   if (isDesktop) {
     const W = app.P.win;
     document.body.classList.toggle('native-frame', !!app.P.nativeFrame);
-    if (app.P.nativeFrame) { /* Windows draws the title bar, moves and resizes the window */ } else {
+    if (app.P.nativeFrame) { wireGrips(); /* Windows frames the main window; the frameless mini player resizes with our edge grips */ } else {
     $('#wMin').onclick = W.minimize; $('#wMax').onclick = () => W.toggleMax(); $('#wClose').onclick = W.close;
     const dragAreas = ['#dragZone', '.tb-drag', '#titlebar', '.np-top'];
     document.addEventListener('pointerdown', async (e) => {

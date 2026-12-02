@@ -624,6 +624,7 @@ export async function enterMini() {
   W._min = MINI_MIN; // let Windows shrink the window to any size (the main window keeps its 720×480 minimum)
   const [w, h] = miniSize(app.S.mini, app.S.mini.layout);
   document.body.classList.add('mini'); applyMini(w, h); updateMini(true);
+  if (app.P.nativeFrame) await W.setFrame?.(false);   // no title bar on the mini player; drag it anywhere, resize at the edges
   await W.setSize(w, h);
   if (app.S.mini.x != null) await W.move(app.S.mini.x, app.S.mini.y);
   W.onTop(app.S.mini.onTop); keepOnScreen();
@@ -635,6 +636,7 @@ export async function exitMini() {
   if (app.S.mini.desktopBlur) app.P.fixFrame?.(false);
   try { const p = await W.getPos(); app.S.mini.x = p.x; app.S.mini.y = p.y; const s = await W.getSize(); (app.S.mini.w ||= {})[app.S.mini.layout] = s.width; (app.S.mini.h ||= {})[app.S.mini.layout] = s.height; app.saveS(); } catch {}
   document.body.classList.remove('mini'); W.onTop(false); W._min = null;
+  if (app.P.nativeFrame) await W.setFrame?.(true);
   if (saved) { await W.setSize(saved.size.width, saved.size.height); W.move(saved.pos.x, saved.pos.y); if (saved.max) W.toggleMax(); }
 }
 export function applyMini(w, h) {

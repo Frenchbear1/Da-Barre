@@ -1257,6 +1257,7 @@ body.lowmem [data-ai], body.lowmem .lyr-sync, body.lowmem .lyr-fix { display: no
 html:has(body.native-frame), body.native-frame { background: #08080a; }
 body.native-frame #app { border-radius: 0 !important; }
 body.native-frame .winbtns, body.native-frame #grips { display: none !important; }
+body.native-frame.mini #grips { display: block !important; }   /* mini player is frameless: our own resize edges */
 body.native-frame .tb-drag { cursor: default; }
 
 /* Freesound setup (Sounds page card + step-by-step walkthrough) */

@@ -359,6 +359,8 @@ public static class PulseWin {
         el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
       },
       onTop: (v) => N().window.setAlwaysOnTop(!!v),
+      // The mini player has no Windows title bar: the frame comes off while it's open and back on after.
+      setFrame: async (native) => { try { await N().window.setBorderless(!native); } catch (e) { console.warn('setBorderless', e); } },
       isMax: async () => { try { p.win._max = await N().window.isMaximized(); } catch {} return p.win._max; },
       unmax: () => p.win.restore(),
       hide: () => N().window.hide(),
