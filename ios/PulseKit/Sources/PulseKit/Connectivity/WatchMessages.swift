@@ -41,10 +41,6 @@ public struct WatchPrefs: Codable, Sendable, Equatable {
             switch self { case .blurredCover: "Blurred cover"; case .cover: "Full cover"; case .color: "Cover color"; case .black: "Black" }
         }
     }
-    public enum NowLayout: String, Codable, CaseIterable, Sendable {
-        case cover, centered
-        public var label: String { self == .cover ? "Full cover (like Spotify)" : "Centered cover" }
-    }
     public enum StartPage: String, Codable, CaseIterable, Sendable {
         case automatic, nowPlaying, library
         public var label: String { switch self { case .automatic: "Automatic"; case .nowPlaying: "Now Playing"; case .library: "Library" } }
@@ -56,9 +52,7 @@ public struct WatchPrefs: Codable, Sendable, Equatable {
 
     public var layout: Layout = .list
     public var gridColumns: Int = 2
-    public var nowLayout: NowLayout = .cover
     public var background: Background = .cover
-    public var showCover = false
     public var startPage: StartPage = .automatic
     public var sort: Sort = .phone
     public var downloadedOnly = false
@@ -73,9 +67,7 @@ public struct WatchPrefs: Codable, Sendable, Equatable {
         let d = WatchPrefs()
         layout = (try? c.decode(Layout.self, forKey: .layout)) ?? d.layout
         gridColumns = (try? c.decode(Int.self, forKey: .gridColumns)) ?? d.gridColumns
-        nowLayout = (try? c.decode(NowLayout.self, forKey: .nowLayout)) ?? d.nowLayout
         background = (try? c.decode(Background.self, forKey: .background)) ?? d.background
-        showCover = (try? c.decode(Bool.self, forKey: .showCover)) ?? d.showCover
         startPage = (try? c.decode(StartPage.self, forKey: .startPage)) ?? d.startPage
         sort = (try? c.decode(Sort.self, forKey: .sort)) ?? d.sort
         downloadedOnly = (try? c.decode(Bool.self, forKey: .downloadedOnly)) ?? d.downloadedOnly

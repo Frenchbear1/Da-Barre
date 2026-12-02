@@ -280,6 +280,7 @@ struct FreesoundSetupSheet: View {
     static let fields: [(String, String)] = [
         ("Name", "Da Barre"),
         ("URL", "https://frenchbear1.github.io/Da-Barre/get/"),
+        ("Callback URL", "https://freesound.org/home/app_permissions/permission_granted/"),
         ("Description", "Personal use in the Da Barre music player: I search Freesound for Creative Commons 0 (public domain) sleep and focus sounds like rain, ocean waves and campfires, and stream or save them for my own listening. Search only, no uploads."),
     ]
 
@@ -316,7 +317,6 @@ struct FreesoundSetupSheet: View {
                         }
                         .padding(.vertical, 2)
                     }
-                    Text("**Callback URL:** leave it empty.").foregroundStyle(.secondary)
                 }
                 step(4, "Accept and request") {
                     Text("Tick **Check this box to accept the terms of use of the Freesound API**, then tap **Request new access credentials**.").foregroundStyle(.secondary)

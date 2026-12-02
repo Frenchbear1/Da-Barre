@@ -30,7 +30,6 @@ final class OnlineInfoTests: XCTestCase {
         XCTAssertEqual(p.layout, .grid)
         XCTAssertEqual(p.gridColumns, 2)
         XCTAssertEqual(p.background, .cover)
-        XCTAssertEqual(p.nowLayout, .cover)
     }
 }
 

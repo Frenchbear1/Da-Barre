@@ -934,11 +934,12 @@ R.settings = () => {
       ${opt('Keep lyrics in time with your recording (AI)', 'Online lyrics are timed to the studio version. When your file is a different cut (music video, radio edit), the AI listens and re-times the lines so they don’t run ahead', ot('checkLyrics'))}
       ${opt('Song & artist info', 'Genre, release year and album from iTunes; artist photo and bio from Wikipedia', ot('info'))}
       ${opt('Find missing covers', 'From iTunes and the Cover Art Archive, only for songs without art', ot('covers'))}
-      ${opt('Freesound key', 'Free API key for the Sounds page (rain, ocean, campfire… public-domain only). Get one at freesound.org/apiv2/apply' + (app.isDesktop ? ', or set the FREESOUND_API_KEY environment variable' : ''), `<input class="inp" type="password" data-fskey placeholder="Paste key" value="${esc(S.freesoundKey || '')}" style="width:220px;height:36px">`)}
+      ${opt('Freesound key', 'Your own free key for the Sounds page (rain, ocean, campfire… public-domain only).' + (app.isDesktop ? ' Or set the FREESOUND_API_KEY environment variable.' : ''), `<div style="display:flex;gap:6px;align-items:center"><input class="inp" type="password" data-fskey placeholder="Paste key" value="${esc(S.freesoundKey || '')}" style="width:180px;height:36px"><button class="pill" data-fssetup>${S.freesoundKey ? 'Redo setup' : 'Set up step by step'}</button></div>`)}
       ${opt('Download sounds when added', 'Adding a Freesound sound to your library (or a playlist) saves the file' + (app.isDesktop ? ' to Music › Da Barre Downloads' : ' on this device') + '. Off: it streams instead', ot('autoDownload'))}
       <p class="set-note">Only the song title and artist are sent, and results are saved on this device. Covers and info also come from MusicBrainz and the Cover Art Archive. Noise works offline.</p>
     </div></div>`));
-    el.querySelector('[data-fskey]').addEventListener('change', (e) => { S.freesoundKey = e.target.value.trim(); app.saveS(); toast(S.freesoundKey ? 'Freesound key saved' : 'Freesound key removed'); }); }
+    el.querySelector('[data-fskey]').addEventListener('change', (e) => { S.freesoundKey = e.target.value.trim(); app.saveS(); toast(S.freesoundKey ? 'Freesound key saved' : 'Freesound key removed'); });
+    el.querySelector('[data-fssetup]').addEventListener('click', async () => { (await import('./fssetup.js')).freesoundSetup(() => { const i = el.querySelector('[data-fskey]'); if (i) i.value = S.freesoundKey; }); }); }
   // share & transfer
   el.appendChild(h(`<div><h3>Share & transfer</h3><div class="set-group">
     ${opt('Share playlists', 'Pick playlists or folders and make one file with the songs, folders, likes and lyrics' + (app.isDesktop ? ' — or send it straight to your phone on the same Wi-Fi' : ''), `<button class="pill" data-share>${ico('download')}Share…</button>`)}

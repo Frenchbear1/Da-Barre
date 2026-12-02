@@ -8,6 +8,11 @@ import PulseKit
 // Swipe between them. The device button picks iPhone or this watch; the queue button shows
 // shuffle, repeat and Up Next.
 
+/// Da Barre's accent (the colour of what's playing, or your theme colour) for buttons and highlights.
+@MainActor var watchAccent: Color {
+    accent(WatchPlayer.shared.current != nil ? WatchPlayer.shared.accentHex : WatchSessionManager.shared.phoneNowPlaying.accentHex)
+}
+
 func accent(_ hex: String) -> Color {
     let c = AccentPalette.tuned(hex)
     return Color(red: c.r, green: c.g, blue: c.b)
@@ -70,9 +75,12 @@ struct NowPlayingPage: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let s = NowState.current(session, player, likes: watchLikes, at: ctx.date)
-            content(s)
-                .containerBackground(for: .navigation) { backdrop(s) }
-                .containerBackground(for: .tabView) { backdrop(s) }
+            ZStack {
+                // The cover is its own full-screen layer (edge to edge, behind the clock and page dots).
+                backdrop(s).ignoresSafeArea()
+                content(s)
+            }
+            .containerBackground(for: .navigation) { backdrop(s) }
         }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -109,95 +117,67 @@ struct NowPlayingPage: View {
                 Text("Swipe right for your library.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 if let err = session.lastError { Text(err).font(.caption2).foregroundStyle(.orange) }
             }
-        } else if session.prefs.nowLayout == .centered {
-            GeometryReader { g in
-                // One cover, centred in the top half; everything else stacked below it.
-                let cover = max(48, min(g.size.width * 0.62, g.size.height - 118))
-                VStack(spacing: 0) {
-                    Cover(image: s.art, hex: s.accentHex, size: cover)
-                        .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
-                        .frame(maxWidth: .infinity)
-                    Spacer(minLength: 4)
-                    titleRow(s, thumbnail: false)
-                    progressRow(s).padding(.top, 5)
-                    Spacer(minLength: 2)
-                    transport(s)
-                }
-                .frame(width: g.size.width, height: g.size.height)
-            }
-            .padding(.horizontal, 4)
-            .padding(.bottom, 12)   // room for the page dots
         } else {
-            // Spotify-style: the cover fills the screen; text and controls sit low over it.
+            // Laid out like Spotify's watch player: title block, a thin bar with time left, then the
+            // three big controls just above the page dots. Colours come from Da Barre's accent.
+            let tint = accent(s.accentHex)
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
-                titleRow(s, thumbnail: session.prefs.showCover)
-                progressRow(s).padding(.top, 6)
-                transport(s).padding(.top, 6)
-            }
-            .padding(.horizontal, 4)
-            .padding(.bottom, 12)   // room for the page dots
-        }
-    }
-
-    private func titleRow(_ s: NowState, thumbnail: Bool) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            if thumbnail { Cover(image: s.art, hex: s.accentHex, size: 36) }
-            VStack(alignment: .leading, spacing: 0) {
-                Text(s.title).font(.system(size: 17, weight: .bold, design: .rounded)).lineLimit(1)
-                Text(s.artist).font(.system(size: 14)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .shadow(color: .black.opacity(0.5), radius: 3)
-            Button(action: toggleLike) {
-                ZStack {
-                    if s.isLiked {
-                        Circle().fill(Color.green)
-                        Image(systemName: "checkmark").font(.system(size: 15, weight: .heavy)).foregroundStyle(.black)
-                    } else {
-                        Image(systemName: "plus.circle").font(.system(size: 26))
+                HStack(alignment: .center, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(s.title).font(.system(size: 18, weight: .bold)).lineLimit(1)
+                        Text(s.artist).font(.system(size: 15)).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(action: toggleLike) {
+                        Image(systemName: s.isLiked ? "heart.fill" : "heart")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(s.isLiked ? tint : .white)
+                            .frame(width: 34, height: 34)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(s.isLiked ? "Remove from Liked Songs" : "Add to Liked Songs")
                 }
-                .frame(width: 30, height: 30)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(s.isLiked ? "Remove from Liked Songs" : "Add to Liked Songs")
-        }
-    }
-
-    private func progressRow(_ s: NowState) -> some View {
-        HStack(spacing: 6) {
-            ProgressBar(value: s.duration > 0 ? min(1, s.elapsed / s.duration) : 0)
-            Text("-" + clock(max(0, s.duration - s.elapsed)))
-                .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.85))
-        }
-        .shadow(color: .black.opacity(0.5), radius: 3)
-    }
-
-    private func transport(_ s: NowState) -> some View {
-        HStack(spacing: 0) {
-            Button(action: previous) { Image(systemName: "backward.end.fill").font(.system(size: 22)).frame(maxWidth: .infinity, minHeight: 46) }
-            Button(action: togglePlay) {
-                ZStack {
-                    Circle().fill(.white)
-                    Image(systemName: "pause.fill").opacity(s.isPlaying ? 1 : 0)
-                    Image(systemName: "play.fill").offset(x: 2).opacity(s.isPlaying ? 0 : 1)
+                HStack(spacing: 6) {
+                    ProgressBar(value: s.duration > 0 ? min(1, s.elapsed / s.duration) : 0, tint: tint)
+                    Text("-" + clock(max(0, s.duration - s.elapsed)))
+                        .font(.system(size: 13, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.85))
                 }
-                .font(.system(size: 24, weight: .bold)).foregroundStyle(.black)
-                .frame(width: 52, height: 52)
-                .frame(maxWidth: .infinity)
+                .padding(.top, 8)
+                HStack(spacing: 0) {
+                    Button(action: previous) { Image(systemName: "backward.end.fill").font(.system(size: 24)).frame(maxWidth: .infinity, minHeight: 48) }
+                    Button(action: togglePlay) {
+                        ZStack {
+                            Circle().fill(tint)
+                            Image(systemName: "pause.fill").opacity(s.isPlaying ? 1 : 0)
+                            Image(systemName: "play.fill").offset(x: 2).opacity(s.isPlaying ? 0 : 1)
+                        }
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(inkOn(s.accentHex))
+                        .frame(width: 48, height: 48)
+                        .frame(maxWidth: .infinity)
+                    }
+                    Button(action: next) { Image(systemName: "forward.end.fill").font(.system(size: 24)).frame(maxWidth: .infinity, minHeight: 48) }
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 10)
             }
-            Button(action: next) { Image(systemName: "forward.end.fill").font(.system(size: 22)).frame(maxWidth: .infinity, minHeight: 46) }
+            .shadow(color: .black.opacity(0.45), radius: 3)
+            .padding(.horizontal, 6)
+            .padding(.bottom, 16)          // controls sit just above the page dots
+            .ignoresSafeArea(edges: .bottom)
         }
-        .buttonStyle(.plain)
-        .shadow(color: .black.opacity(0.4), radius: 4)
     }
 
-    /// With the centered layout a full sharp cover behind would double the picture, so it blurs.
+    /// Black or white, whichever reads on the accent.
+    private func inkOn(_ hex: String) -> Color {
+        AccentPalette.tuned(hex).luminance > 0.6 ? .black : .white
+    }
+
     private func backdrop(_ s: NowState) -> some View {
-        let style = session.prefs.nowLayout == .centered && session.prefs.background == .cover ? .blurredCover : session.prefs.background
-        return Backdrop(art: s.art, hex: s.accentHex, style: style)
+        Backdrop(art: s.art, hex: s.accentHex, style: session.prefs.background)
     }
 
     private func togglePlay() { player.isActive ? player.togglePlayPause() : session.send(.togglePlayPause) }
@@ -230,7 +210,7 @@ struct Backdrop: View {
             case .cover:
                 Color.black
                 if let art {
-                    Image(uiImage: art).resizable().scaledToFill()
+                    Color.clear.overlay { Image(uiImage: art).resizable().scaledToFill() }.clipped()
                     LinearGradient(stops: [.init(color: .black.opacity(0.25), location: 0), .init(color: .clear, location: 0.3),
                                            .init(color: .black.opacity(0.35), location: 0.6), .init(color: .black.opacity(0.75), location: 1)],
                                    startPoint: .top, endPoint: .bottom)
@@ -238,22 +218,24 @@ struct Backdrop: View {
             case .blurredCover:
                 Color.black
                 if let art {
-                    Image(uiImage: art).resizable().scaledToFill().blur(radius: 22).opacity(0.75)
+                    Color.clear.overlay { Image(uiImage: art).resizable().scaledToFill().blur(radius: 22) }.clipped().opacity(0.75)
                 } else { Rectangle().fill(accent(hex).gradient).opacity(0.5) }
                 LinearGradient(colors: [.black.opacity(0.3), .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
     }
 }
 
 struct ProgressBar: View {
     let value: Double
+    var tint: Color = .white
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.25))
-                Capsule().fill(.white).frame(width: max(3, g.size.width * value))
+                Capsule().fill(.white.opacity(0.3))
+                Capsule().fill(tint).frame(width: max(3, g.size.width * value))
             }
         }
         .frame(height: 3)
@@ -319,7 +301,7 @@ struct Tile: View {
                 Text(label).font(.system(size: 11, weight: .medium))
             }
             .frame(maxWidth: .infinity, minHeight: 50)
-            .foregroundStyle(on ? Color.green : .white)
+            .foregroundStyle(on ? watchAccent : .white)
             .background(.white.opacity(on ? 0.16 : 0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -332,9 +314,9 @@ struct SongRow: View {
     var playing = false
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(title).font(.footnote.weight(.medium)).lineLimit(1).foregroundStyle(playing ? Color.green : .white)
+            Text(title).font(.footnote.weight(.medium)).lineLimit(1).foregroundStyle(playing ? watchAccent : .white)
             HStack(spacing: 3) {
-                if downloaded { Image(systemName: "arrow.down.circle.fill").font(.system(size: 9)).foregroundStyle(.green) }
+                if downloaded { Image(systemName: "arrow.down.circle.fill").font(.system(size: 9)).foregroundStyle(watchAccent) }
                 Text(artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
         }
@@ -375,13 +357,13 @@ struct DeviceSheet: View {
 
     private func device(_ name: String, _ symbol: String, on: Bool, note: String) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: symbol).font(.title3).foregroundStyle(on ? Color.green : .white).frame(width: 26)
+            Image(systemName: symbol).font(.title3).foregroundStyle(on ? watchAccent : .white).frame(width: 26)
             VStack(alignment: .leading, spacing: 1) {
-                Text(name).foregroundStyle(on ? Color.green : .white)
+                Text(name).foregroundStyle(on ? watchAccent : .white)
                 Text(note).font(.caption2).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            if on { Image(systemName: "speaker.wave.2.fill").foregroundStyle(.green).font(.caption) }
+            if on { Image(systemName: "speaker.wave.2.fill").foregroundStyle(watchAccent).font(.caption) }
         }
     }
 }
@@ -439,7 +421,7 @@ struct LibraryView: View {
         Button { player.playAllDownloads(); WatchRouter.shared.page = .nowPlaying } label: {
             HStack(spacing: 8) {
                 Image(systemName: "shuffle").font(.system(size: 14, weight: .bold)).foregroundStyle(.black)
-                    .frame(width: 30, height: 30).background(.green, in: Circle())
+                    .frame(width: 30, height: 30).background(watchAccent, in: Circle())
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Shuffle downloads").font(.system(size: 14, weight: .semibold)).lineLimit(1)
                     Text("\(storage.files.count) songs").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
@@ -512,7 +494,7 @@ struct GridTile: View {
                 ZStack(alignment: .bottomTrailing) {
                     PlaylistCover(id: entry.id, hex: entry.accentHex, size: g.size.width)
                     if storage.manifests.contains(where: { $0.id == entry.id }) {
-                        Image(systemName: "arrow.down.circle.fill").font(.system(size: 13)).foregroundStyle(.green)
+                        Image(systemName: "arrow.down.circle.fill").font(.system(size: 13)).foregroundStyle(watchAccent)
                             .background(Circle().fill(.black)).padding(3)
                     }
                 }
@@ -591,7 +573,7 @@ struct LibraryRow: View {
                 Text(entry.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                 if showCount || status != nil {
                     HStack(spacing: 3) {
-                        if let st = status { Image(systemName: st).font(.system(size: 10)).foregroundStyle(.green) }
+                        if let st = status { Image(systemName: st).font(.system(size: 10)).foregroundStyle(watchAccent) }
                         if showCount { Text("\(entry.count) songs").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1) }
                     }
                 }
@@ -665,7 +647,7 @@ struct PlaylistPage: View {
                         .frame(maxWidth: .infinity)
                     Button { play(shuffle: false) } label: {
                         Image(systemName: "play.fill").font(.title3).foregroundStyle(.black)
-                            .frame(width: 44, height: 44).background(.green, in: Circle())
+                            .frame(width: 44, height: 44).background(watchAccent, in: Circle())
                     }
                     .buttonStyle(.plain)
                     .offset(x: -2, y: 14)
@@ -685,7 +667,7 @@ struct PlaylistPage: View {
             if let m = manifest, storage.progress(of: m).done < m.items.count {
                 let p = storage.progress(of: m)
                 VStack(alignment: .leading, spacing: 3) {
-                    ProgressView(value: Double(p.done), total: Double(max(1, p.total))).tint(.green)
+                    ProgressView(value: Double(p.done), total: Double(max(1, p.total))).tint(watchAccent)
                     Text("Downloading \(p.done) of \(p.total)… keep your iPhone nearby").font(.caption2).foregroundStyle(.secondary)
                 }
                 .listRowBackground(Color.clear)
