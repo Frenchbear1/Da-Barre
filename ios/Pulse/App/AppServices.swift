@@ -150,10 +150,10 @@ final class AppServices {
         inventoryTask?.cancel()
         let songs = library.db.songs.values.filter { $0.remoteURL == nil && $0.rootID != LibraryStore.extraRootID }
             .map { ["t": $0.title, "a": $0.displayArtist, "d": Int($0.duration.rounded())] as [String: Any] }
+        let dir = LibraryStore.documentsURL.appendingPathComponent(".dabarre", isDirectory: true)
         inventoryTask = Task.detached(priority: .utility) {
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled else { return }
-            let dir = LibraryStore.documentsURL.appendingPathComponent(".dabarre", isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let body: [String: Any] = ["version": 1, "updated": Date().timeIntervalSince1970, "songs": songs]
             if let data = try? JSONSerialization.data(withJSONObject: body) {
