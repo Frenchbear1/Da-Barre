@@ -1,2 +1,4 @@
-- The Windows title bar now matches the app background, and long playlist titles are no longer clipped at the bottom
-- The "From Spotify" bar is gone from playlists: use ⋯ › Spotify to see missing songs or review matches
+- New **Sounds** page: rain, thunderstorms, ocean waves, campfire and more from Freesound (public domain only), streamed or downloaded through the ⋯ menu. Add your free Freesound key in Settings › Online, or set FREESOUND_API_KEY
+- White, pink and brown noise are now generated live, sample by sample
+- The free-music page is gone
+- Cover lookups use MusicBrainz at its one-request-a-second pace, with full-size covers from the Cover Art Archive

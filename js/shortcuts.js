@@ -1,6 +1,6 @@
 // Shortcut links: start playing anything from a link — iPhone Shortcuts ("Open URLs"), a bookmark, Siri, or on Windows
 // a desktop shortcut / Win+R:  Da Barre.exe --play="playlist:Worship"
-//   ?play=playlist:<name>  folder:<name>  album:<name>  artist:<name>  sound:<id>  genre:<name>  free:<genre>  liked  all  recent
+//   ?play=playlist:<name>  folder:<name>  album:<name>  artist:<name>  sound:<id>  genre:<name>  free:<sound category, e.g. rain>  liked  all  recent
 //   &shuffle=1 to shuffle
 import { app, lib, player, toast, copyText } from './core.js';
 import { norm, h } from './util.js';
@@ -31,7 +31,7 @@ async function resolve(spec) {
   if (type === 'artist') { const r = byName(lib.idx.artists); return r && { ids: [...r[1].tracks], source: { type: 'artist', id: r[0], label: r[1].name }, label: r[1].name, shuffle: true }; }
   if (type === 'genre') { const r = byName(lib.idx.genres); return r && { ids: r[1].tracks, source: { type: 'genre', id: r[0], label: r[1].name }, label: r[1].name, shuffle: true }; }
   if (type === 'sound') { const { SOUNDS } = await import('./ambient.js'); const s = SOUNDS.find((x) => x.id === nv || norm(x.name) === nv || norm(x.name).includes(nv)); if (!s) return null; return { run: async () => (await import('./listen.js')).playSound(s.id), label: s.name }; }
-  if (type === 'free') { const { freeSongs } = await import('./online.js'); const list = await freeSongs({ tag: v || 'chill' }); if (!list.length) return null; return { run: async () => (await import('./listen.js')).playFree(list, 0, v + ' • free music'), label: (v || 'chill') + ' free music' }; }
+  if (type === 'free') { const { CATEGORIES, searchSounds } = await import('./freesound.js'); const c = CATEGORIES.find((x) => x.id === nv || norm(x.name).includes(nv)) || CATEGORIES[0]; return { run: async () => { const list = await searchSounds(c.q, { sort: 'downloads_desc', min: 30 }).catch(() => []); if (list.length) (await import('./listen.js')).playFreesound(list[0], c); }, label: c.name }; }
   return null;
 }
 

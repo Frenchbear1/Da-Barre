@@ -85,7 +85,7 @@ export async function downloadFree(v) {
   n?.task(key, `Downloading “${v.title}”`, 0, 1);
   try {
     const ext = (v.url.match(/\.(mp3|ogg|m4a|flac|wav|opus)(?:$|\?)/i)?.[1] || 'mp3').toLowerCase();
-    const id = await saveFile(`${safe(v.artist)} - ${safe(v.title)}.${ext}`, 'Free music', { url: v.url });
+    const id = await saveFile(`${safe(v.artist)} - ${safe(v.title)}.${ext}`, String(v.id).startsWith('v:fs:') ? 'Sounds' : 'Free music', { url: v.url });
     if (!id) throw new Error('file not found after download');
     fillMeta(id, v, { license: v.license, link: v.link });
     if (!lib.db.tracks[id].cover && v.cover) { const k = await coverKey(v.cover); if (k) lib.db.tracks[id].cover = k; }

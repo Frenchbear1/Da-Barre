@@ -934,10 +934,11 @@ R.settings = () => {
       ${opt('Keep lyrics in time with your recording (AI)', 'Online lyrics are timed to the studio version. When your file is a different cut (music video, radio edit), the AI listens and re-times the lines so they don’t run ahead', ot('checkLyrics'))}
       ${opt('Song & artist info', 'Genre, release year and album from iTunes; artist photo and bio from Wikipedia', ot('info'))}
       ${opt('Find missing covers', 'From iTunes and the Cover Art Archive, only for songs without art', ot('covers'))}
-      ${opt('Free music', 'Ad-free Creative Commons music from Openverse and the Internet Archive', ot('freemusic'))}
-      ${opt('Download free music when added', 'Adding a free song to your library (or a playlist) saves the file' + (app.isDesktop ? ' to Music › Da Barre Downloads' : ' on this device') + '. Off: it streams instead', ot('autoDownload'))}
-      <p class="set-note">No accounts or keys. Only the song title and artist are sent, and results are saved on this device. Endless sounds work offline.</p>
-    </div></div>`)); }
+      ${opt('Freesound key', 'Free API key for the Sounds page (rain, ocean, campfire… public-domain only). Get one at freesound.org/apiv2/apply' + (app.isDesktop ? ', or set the FREESOUND_API_KEY environment variable' : ''), `<input class="inp" type="password" data-fskey placeholder="Paste key" value="${esc(S.freesoundKey || '')}" style="width:220px;height:36px">`)}
+      ${opt('Download sounds when added', 'Adding a Freesound sound to your library (or a playlist) saves the file' + (app.isDesktop ? ' to Music › Da Barre Downloads' : ' on this device') + '. Off: it streams instead', ot('autoDownload'))}
+      <p class="set-note">Only the song title and artist are sent, and results are saved on this device. Covers and info also come from MusicBrainz and the Cover Art Archive. Noise works offline.</p>
+    </div></div>`));
+    el.querySelector('[data-fskey]').addEventListener('change', (e) => { S.freesoundKey = e.target.value.trim(); app.saveS(); toast(S.freesoundKey ? 'Freesound key saved' : 'Freesound key removed'); }); }
   // share & transfer
   el.appendChild(h(`<div><h3>Share & transfer</h3><div class="set-group">
     ${opt('Share playlists', 'Pick playlists or folders and make one file with the songs, folders, likes and lyrics' + (app.isDesktop ? ' — or send it straight to your phone on the same Wi-Fi' : ''), `<button class="pill" data-share>${ico('download')}Share…</button>`)}
@@ -1000,6 +1001,7 @@ R.settings = () => {
   el.addEventListener('click', async (e) => {
     const t = e.target;
     if (t.closest('[data-wipe]')) { import('./reset.js').then((R) => R.resetConfirm(app.P)); return; }
+    if (t.matches?.('[data-fskey]')) return;
     const on = t.closest('[data-online]'); if (on) { const k = on.dataset.online; S.online ||= {}; S.online[k] = S.online[k] === false; on.classList.toggle('on', S.online[k] !== false); app.saveS(); return; }
     if (t.closest('[data-share]')) { import('./share.js').then((m) => m.shareDialog()); return; }
     if (t.closest('[data-import-share]')) { import('./share.js').then((m) => m.importDialog()); return; }

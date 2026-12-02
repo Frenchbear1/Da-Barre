@@ -2,11 +2,11 @@
 //   Lyrics ........ LRCLIB (lrclib.net) — free, open, synced (time-stamped) lyrics
 //   Song info ..... iTunes Search API (genre, release date, album) + Wikipedia (artist photo & bio)
 //   Cover art ..... iTunes artwork, then MusicBrainz + Cover Art Archive
-//   Free music .... Openverse (Creative Commons: Jamendo, ccMixter…) + Internet Archive netlabels — no ads
+//   Sounds ........ Freesound (CC0 only) — see freesound.js
 import { app, lib } from './core.js';
 import { hashStr, norm, debounce } from './util.js';
 
-const UA = 'Da Barre/1.5 (+https://github.com/Frenchbear1/Pulse)';
+const UA = 'DaBarre/1.9 ( https://github.com/Frenchbear1/Da-Barre )';
 const N = () => window.Neutralino;
 export const onlineOn = (k) => app.S.online?.[k] !== false;
 
@@ -93,6 +93,14 @@ export function fillFromInfo(t, info) {
   return ch;
 }
 
+// ---------------- MusicBrainz: fmt=json, descriptive User-Agent (desktop), never more than 1 request a second ----------------
+let mbNext = 0;
+export async function mbGet(url) {
+  const slot = Math.max(Date.now(), mbNext); mbNext = slot + 1050;
+  if (slot > Date.now()) await new Promise((r) => setTimeout(r, slot - Date.now()));
+  return getJSON(url).catch(() => null);
+}
+
 // ---------------- Cover art ----------------
 async function imageBytes(url) {
   const r = await fetch(url, { mode: 'cors' }); if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -105,8 +113,8 @@ export async function findCover(t) {
   const urls = [];
   const info = await songInfo(t).catch(() => null); if (info?.art) urls.push(info.art);
   if (t.album && !t.albumGuess) {
-    const mb = await getJSON(`https://musicbrainz.org/ws/2/release/?fmt=json&limit=3&query=${enc(`release:"${t.album}" AND artist:"${artist}"`)}`).catch(() => null);
-    for (const r of mb?.releases || []) urls.push(`https://coverartarchive.org/release/${r.id}/front-500`);
+    const mb = await mbGet(`https://musicbrainz.org/ws/2/release/?fmt=json&limit=3&query=${enc(`release:"${t.album}" AND artist:"${artist}"`)}`);
+    for (const r of mb?.releases || []) urls.push(`https://coverartarchive.org/release/${r.id}/front`);
   }
   for (const u of urls) {
     try {
@@ -120,42 +128,6 @@ export async function findCover(t) {
     } catch { /* try next source */ }
   }
   return null;
-}
-
-// ---------------- Free music (no ads, free to stream) ----------------
-//   Openverse (openverse.org, by WordPress) — searches Creative Commons music from Jamendo, ccMixter and more
-//   Internet Archive netlabels — thousands of full, free albums
-export async function freeSongs({ q = '', tag = '', page = 1 } = {}) {
-  // A genre chip filters by genre *tag* (Jamendo's tags), not by the word appearing in the title.
-  const TAG = { chill: 'chillout', 'hip hop': 'hiphop', worship: 'christian' };
-  const qs = (q ? `q=${enc(q)}` : `tags=${enc(TAG[tag] || tag || 'music')}`) + `&source=jamendo&category=music&page_size=30&page=${page}&mature=false`;
-  return cached('ov:' + qs, 3, async () => {
-    const j = await getJSON(`https://api.openverse.org/v1/audio/?${qs}`).catch(() => null);
-    return (j?.results || []).filter((x) => x.url && /^https:/.test(x.url) && (!x.duration || x.duration > 60000)).map((x) => ({
-      id: x.id, title: (x.title || 'Untitled').replace(/\.(mp3|ogg|wav)$/i, ''), artist: x.creator || 'Unknown artist', album: x.audio_set?.title || x.source || '',
-      duration: x.duration ? x.duration / 1000 : 0, url: x.url, cover: x.audio_set?.thumbnail || x.thumbnail || '', license: [x.license, x.license_version].filter(Boolean).join(' ').toUpperCase(), link: x.foreign_landing_url || '', genre: (x.genres || [])[0] || ''
-    }));
-  });
-}
-export async function freeAlbums({ q = '', tag = '' } = {}) {
-  const term = (q || tag || '').replace(/[^\w\s-]/g, ' ').trim();
-  const query = `collection:(netlabels) AND mediatype:(audio)${q ? ` AND (title:(${term}) OR creator:(${term}))` : term ? ` AND subject:(${term})` : ''}`;
-  const url = `https://archive.org/advancedsearch.php?q=${enc(query)}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=downloads&sort[]=downloads+desc&rows=24&output=json`;
-  return cached('ia:' + url, 3, async () => {
-    const j = await getJSON(url).catch(() => null);
-    return (j?.response?.docs || []).map((d) => ({ id: d.identifier, title: d.title || d.identifier, artist: [].concat(d.creator || 'Various artists')[0], cover: `https://archive.org/services/img/${enc(d.identifier)}` }));
-  });
-}
-export async function albumTracks(id) {
-  return cached('iaa:' + id, 14, async () => {
-    const j = await getJSON(`https://archive.org/metadata/${enc(id)}`).catch(() => null); if (!j?.files) return [];
-    const mp3 = j.files.filter((f) => /mp3/i.test(f.format || '') && !/_64kb|sample/i.test(f.name));
-    const best = mp3.some((f) => /VBR/i.test(f.format)) ? mp3.filter((f) => /VBR/i.test(f.format)) : mp3;
-    return best.sort((a, b) => (parseInt(a.track) || 0) - (parseInt(b.track) || 0) || a.name.localeCompare(b.name)).map((f, i) => ({
-      id: id + '/' + f.name, title: f.title || f.name.replace(/\.mp3$/i, '').replace(/^\d+[\s._-]*/, ''), artist: f.artist || f.creator || [].concat(j.metadata?.creator || '')[0] || '', album: j.metadata?.title || id,
-      duration: parseFloat(f.length) || (/:/.test(f.length || '') ? f.length.split(':').reduce((a, x) => a * 60 + +x, 0) : 0), url: `https://archive.org/download/${enc(id)}/${f.name.split('/').map(enc).join('/')}`, cover: `https://archive.org/services/img/${enc(id)}`, license: j.metadata?.licenseurl ? 'CC' : '', link: `https://archive.org/details/${enc(id)}`
-    }));
-  });
 }
 
 // Settings → "Find missing covers": one lookup per album, gently paced (MusicBrainz asks for ≤1 request/second)
