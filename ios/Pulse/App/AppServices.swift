@@ -63,10 +63,38 @@ final class AppServices {
         library.onDidChange = { [weak self] in self?.libraryChanged() }
         watch.activate(services: self)
         CloudSync.shared.start(services: self)
+        checkIncoming()
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { AppServices.shared.checkIncoming() }
+        }
         libraryChanged()
         playerChanged(.track)
         // Pick up files dropped into Pulse's folder in Files, and changes in linked folders.
         Task { await library.rescanAll(); Task { await library.connectICloudDrive() }; await VideoLibrary.shared.rescan(); _ = await library.enrichFromMusicBrainz(); await library.fillMissingGenres() }
+    }
+
+    /// Shares that arrived by cable (Windows "Send by cable", or dragged into Apple Devices › Files ›
+    /// Da Barre): Documents/Incoming/*.zip and Da Barre share zips at the top of Documents. Imported
+    /// one at a time, then removed.
+    func checkIncoming() {
+        guard ui.receive == nil else { return }
+        let fm = FileManager.default, docs = LibraryStore.documentsURL
+        let incoming = docs.appendingPathComponent("Incoming", isDirectory: true)
+        var zips = ((try? fm.contentsOfDirectory(at: incoming, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension.lowercased() == "zip" }
+        zips += ((try? fm.contentsOfDirectory(at: docs, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension.lowercased() == "zip" }
+        // Still being copied in (changed in the last few seconds)? Look again shortly.
+        let settled = zips.filter { u in
+            let d = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            return Date().timeIntervalSince(d) > 4
+        }
+        if settled.count < zips.count {
+            Task { try? await Task.sleep(for: .seconds(4)); self.checkIncoming() }
+        }
+        guard let next = settled.filter({ ShareImporter.isShare($0) }).sorted(by: { $0.lastPathComponent < $1.lastPathComponent }).first else { return }
+        ui.showNowPlaying = false
+        ui.receive = ReceiveRequest(file: next, deleteAfter: true)
     }
 
     /// Settings changed on another device (iCloud sync): pick them up live.

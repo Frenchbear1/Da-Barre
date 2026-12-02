@@ -8,7 +8,33 @@ on:
 permissions:
   contents: write
 jobs:
+  # iPhone-over-USB tools (libimobiledevice from MSYS2): lets "Send by cable" copy straight into
+  # On My iPhone > Da Barre. Bundled inside the app; needs Apple's iPhone USB driver (Apple Devices / iTunes).
+  usbtools:
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-libimobiledevice
+      - name: Collect tools and their DLLs
+        shell: msys2 {0}
+        run: |
+          mkdir -p out
+          for t in afcclient idevice_id ideviceinfo idevicepair; do cp "/ucrt64/bin/$t.exe" out/ 2>/dev/null || echo "missing $t"; done
+          for f in out/*.exe; do ldd "$f"; done | awk '$3 ~ /^\/ucrt64\/bin\// {print $3}' | sort -u | while read d; do cp "$d" out/; done
+          ls -la out
+          ./out/afcclient.exe --help | head -20 || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: usbtools
+          path: out
+
   build:
+    needs: usbtools
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,6 +51,12 @@ jobs:
           VER=$(node -p "require('./neutralino.config.json').cli.binaryVersion")
           curl -sSL -o n.zip "https://github.com/neutralinojs/neutralinojs/releases/download/v$VER/neutralinojs-v$VER.zip"
           mkdir -p bin && unzip -oq n.zip -d bin && rm n.zip
+      - name: iPhone USB tools
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: usbtools
+          path: desktop/usbtools
       - name: Build
         run: |
           chmod +x build.sh && ./build.sh

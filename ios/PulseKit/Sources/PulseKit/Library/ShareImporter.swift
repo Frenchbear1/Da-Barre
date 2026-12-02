@@ -78,6 +78,12 @@ public enum ShareImporter {
         }
     }
 
+    /// True for a Da Barre share (.zip with a manifest), e.g. one copied in over the cable.
+    public static func isShare(_ url: URL) -> Bool {
+        guard url.pathExtension.lowercased() == "zip", let z = try? Zip(url) else { return false }
+        return z.entries["manifest.json"] != nil
+    }
+
     static func fingerprint(_ title: String, _ artist: String) -> String {
         TextNormalizer.norm(OnlineLyrics.titleVariants(title).last ?? title) + "|" + TextNormalizer.norm(TextNormalizer.primaryArtist(artist))
     }

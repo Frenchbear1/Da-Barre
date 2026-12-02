@@ -8,6 +8,8 @@ struct ReceiveRequest: Identifiable {
     let id = UUID()
     var link: URL?
     var file: URL?
+    /// Came in by cable (On My iPhone › Da Barre): delete the share file once it's imported.
+    var deleteAfter = false
 }
 
 /// Get playlists from your PC: on the PC choose Share playlists > Send to phone, then scan its code here.
@@ -129,7 +131,12 @@ struct ReceiveView: View {
         busy = true; error = nil; status = "Reading the share…"
         do {
             done = try await library.importShare(url) { s in status = s }
-        } catch { self.error = error.localizedDescription }
+            if request.deleteAfter { try? FileManager.default.removeItem(at: url) }
+        } catch {
+            self.error = error.localizedDescription
+            // Don't offer the same broken file again on every launch.
+            if request.deleteAfter { try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("failed")) }
+        }
         busy = false
     }
 }

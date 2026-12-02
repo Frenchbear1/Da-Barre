@@ -202,22 +202,32 @@ export function shareDialog(preselect = []) {
       <label><input type="checkbox" data-o="folders" checked> Keep folders</label>
     </div>
     <div class="sh-status"></div>
-    <div class="row">${app.isDesktop ? `<button class="pill" data-wifi>${ico('devices')}Send to phone (Wi-Fi)</button>` : ''}<button class="pill solid" data-save>${ico('download')}${app.isDesktop ? 'Save file' : 'Share file'}</button></div>`);
+    <div class="row">${app.isDesktop ? `<button class="pill solid" data-cable title="Fastest: straight into On My iPhone › Da Barre">${ico('laptop')}Send by cable</button><button class="pill" data-wifi>${ico('devices')}Wi-Fi</button>` : ''}<button class="pill${app.isDesktop ? '' : ' solid'}" data-save>${ico('download')}${app.isDesktop ? 'Save file' : 'Share file'}</button></div>`);
   m.style.width = 'min(560px, calc(100vw - 28px))';
   const st = m.querySelector('.sh-status');
   const chosen = () => [...m.querySelectorAll('[data-n]:checked')].map((x) => x.dataset.n);
   const opts = () => Object.fromEntries([...m.querySelectorAll('[data-o]')].map((x) => [x.dataset.o, x.checked]));
   const prog = (i, n, title) => { st.textContent = n ? `Packing ${i} of ${n}${title ? ` — ${title}` : ''}…` : ''; };
-  const run = async (wifi) => {
+  const run = async (wifi, cable = false) => {
     const ids = chosen(); if (!ids.length) { toast('Pick at least one playlist'); return; }
     const pls = collect(ids); const name = shareName(pls); m.querySelectorAll('.row button').forEach((b) => (b.disabled = true));
     try {
       if (app.isDesktop) {
         let path;
-        if (wifi) { try { await N().filesystem.createDirectory(app.P.dataDir + '/share'); } catch {} path = app.P.dataDir + '/share/' + name; }
+        if (wifi || cable) { try { await N().filesystem.createDirectory(app.P.dataDir + '/share'); } catch {} path = app.P.dataDir + '/share/' + name; }
         else { path = await N().os.showSaveDialog('Save Da Barre share', { defaultPath: name, filters: [{ name: 'Da Barre share', extensions: ['zip'] }] }); if (!path) return; path = path.replace(/\\/g, '/'); if (!/\.zip$/i.test(path)) path += '.zip'; }
         const r = await buildShare(ids, opts(), await fileSink(path), prog);
-        if (!wifi) { st.textContent = `Saved ${r.playlists} playlist${r.playlists === 1 ? '' : 's'} (${r.songs} songs). Send the file any way you like, then open it from Da Barre on your phone: Settings → Import.`; return; }
+        if (cable) {
+          const { sendByCable } = await import('./usbphone.js');
+          try {
+            const d = await sendByCable(path, name, (t) => { st.innerHTML = `<span class="spin"></span> ${esc(t)}`; });
+            st.innerHTML = `<b>Sent to ${esc(d.name)} ✓</b> Open Da Barre on the iPhone and it adds ${r.playlists} playlist${r.playlists === 1 ? '' : 's'} (${r.songs} songs) by itself.`;
+            toast('Sent over the cable');
+          } catch (e) { st.innerHTML = `<b>Couldn’t send by cable.</b> ${esc(e.message || String(e))}`; }
+          finally { N().filesystem.remove(path).catch(() => {}); }
+          return;
+        }
+        if (!wifi) { st.textContent = `Saved ${r.playlists} playlist${r.playlists === 1 ? '' : 's'} (${r.songs} songs). Send the file any way you like, then open it from Da Barre on your phone. Or by cable: in Apple Devices › your iPhone › Files › Da Barre, drag the file in and Da Barre imports it by itself.`; return; }
         st.innerHTML = '<span class="spin"></span> Starting the share on your Wi-Fi…';
         await serveOnWifi(path, name, async (ev) => {
           if (ev.type === 'ready') {
@@ -238,6 +248,7 @@ export function shareDialog(preselect = []) {
   };
   m.querySelector('[data-save]').onclick = () => run(false);
   m.querySelector('[data-wifi]')?.addEventListener('click', () => run(true));
+  m.querySelector('[data-cable]')?.addEventListener('click', () => run(false, true));
   m.addEventListener('change', (e) => { const c = e.target.closest('[data-n]'); if (!c) return; const n = lib.node(c.dataset.n); if (n?.type === 'folder') { const all = []; const w = (x) => { all.push(x.id); x.children?.forEach((k) => w(lib.node(k))); }; w(n); all.forEach((id) => { const b = m.querySelector(`[data-n="${id}"]`); if (b) b.checked = c.checked; }); } });
 }
 export function importDialog() {

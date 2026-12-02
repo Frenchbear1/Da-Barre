@@ -67,7 +67,8 @@ struct GlobalPresentations: ViewModifier {
                                  set: { ui.addToPlaylist = $0?.ids })) { list in
                 AddToPlaylistSheet(songIDs: list.ids)
             }
-            .sheet(item: Binding(get: { ui.topLayer == layer ? ui.receive : nil }, set: { ui.receive = $0 })) { r in
+            .sheet(item: Binding(get: { ui.topLayer == layer ? ui.receive : nil }, set: { ui.receive = $0 }),
+                   onDismiss: { AppServices.shared.checkIncoming() }) { r in
                 ReceiveView(request: r)
             }
     }

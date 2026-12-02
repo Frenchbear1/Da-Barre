@@ -11,6 +11,8 @@ cd "$ROOT/desktop"
 rm -rf resources dist && mkdir resources
 cp -r "$ROOT/index.html" "$ROOT/css" "$ROOT/js" "$ROOT/icons" resources/
 cp neutralino.js resources/js/neutralino.js
+# iPhone-over-USB tools (from the release workflow), extracted next to the app on first use
+if [ -d usbtools ] && ls usbtools/*.exe >/dev/null 2>&1; then mkdir -p resources/usbtools && cp usbtools/* resources/usbtools/; echo "Bundled iPhone USB tools"; fi
 node -e "
 const fs=require('fs');const p='resources/index.html';let s=fs.readFileSync(p,'utf8');
 s=s.replace('<!--DESKTOP-->','<script>window.PULSE_DESKTOP=true</script>\n<script src=\"js/neutralino.js\"></script>');
