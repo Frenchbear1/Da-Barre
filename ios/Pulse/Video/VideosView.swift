@@ -14,11 +14,15 @@ struct VideosView: View {
     @State private var playing: VideoItem?
     @State private var picks: [PhotosPickerItem] = []
     @State private var importing = 0
+    @State private var showPhotos = false
+    @State private var fileMode: FileMode?
+
+    enum FileMode: Identifiable { case files, folder; var id: Self { self } }
 
     private var tileWidth: CGFloat { [120, 165, 230][max(0, min(2, Int(size.rounded())))] }
 
     private var shown: [VideoItem] {
-        var list = videos.items
+        var list = videos.visible
         if !query.isEmpty { list = list.filter { $0.name.localizedCaseInsensitiveContains(query) || $0.folder.localizedCaseInsensitiveContains(query) } }
         switch sort {
         case "name": list.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -36,8 +40,8 @@ struct VideosView: View {
                 ContentUnavailableView {
                     Label(videos.isScanning ? "Looking for videos…" : "No videos yet", systemImage: "film.stack")
                 } description: {
-                    Text("Videos in your linked folders show up here (MP4, MOV, M4V). You can also add them from Photos.")
-                } actions: { photosButton(label: "Add from Photos") }
+                    Text("Videos in your linked folders show up here (MP4, MOV, M4V). Add them from Photos, Files, or a whole folder.")
+                } actions: { addMenu(label: "Add Videos") }
                 .padding(.top, 60)
             } else if layout == "folders" {
                 LazyVStack(alignment: .leading, spacing: 22) {
@@ -66,7 +70,7 @@ struct VideosView: View {
         .searchable(text: $query, prompt: "Search videos")
         .refreshable { await videos.rescan() }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { photosButton(label: nil) }
+            ToolbarItem(placement: .topBarTrailing) { addMenu(label: nil) }
             ToolbarItem(placement: .topBarTrailing) { viewMenu }
         }
         .overlay(alignment: .bottom) {
@@ -76,6 +80,25 @@ struct VideosView: View {
             }
         }
         .onChange(of: picks) { _, new in importPicks(new) }
+        .photosPicker(isPresented: $showPhotos, selection: $picks, maxSelectionCount: 50, matching: .videos, preferredItemEncoding: .current)
+        .fileImporter(isPresented: Binding(get: { fileMode != nil }, set: { if !$0 { fileMode = nil } }),
+                      allowedContentTypes: fileMode == .folder ? [.folder] : [.movie, .video, .mpeg4Movie, .quickTimeMovie],
+                      allowsMultipleSelection: true) { result in
+            let mode = fileMode
+            guard case .success(let urls) = result, !urls.isEmpty else { return }
+            if mode == .folder {
+                let lib = VideoLibrary.shared; Task { for u in urls { await lib.addFolder(u) } }
+            } else {
+                importing += urls.count
+                let lib = VideoLibrary.shared
+                Task {
+                    await withTaskGroup(of: Void.self) { g in
+                        for u in urls { g.addTask { await lib.add(fileAt: u, suggestedName: u.deletingPathExtension().lastPathComponent, move: false) } }
+                        for await _ in g { importing -= 1 }
+                    }
+                }
+            }
+        }
         .task { await videos.rescan() }
         .fullScreenCover(item: $playing) { v in
             if let u = videos.url(for: v) {
@@ -140,22 +163,32 @@ struct VideosView: View {
         } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
     }
 
-    private func photosButton(label: String?) -> some View {
-        PhotosPicker(selection: $picks, maxSelectionCount: 20, matching: .videos, preferredItemEncoding: .current) {
-            if let label { Label(label, systemImage: "photo.on.rectangle") } else { Image(systemName: "plus") }
+    private func addMenu(label: String?) -> some View {
+        Menu {
+            Button { showPhotos = true } label: { Label("From Photos", systemImage: "photo.on.rectangle") }
+            Button { fileMode = .files } label: { Label("From Files", systemImage: "doc") }
+            Button { fileMode = .folder } label: { Label("Link a Folder", systemImage: "folder.badge.plus") }
+        } label: {
+            if let label { Label(label, systemImage: "plus") } else { Image(systemName: "plus") }
         }
     }
 
+    /// Several at a time; each shows up as soon as it's in.
     private func importPicks(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
         picks = []
         importing += items.count
+        let lib = VideoLibrary.shared
         Task {
-            for item in items {
-                if let movie = try? await item.loadTransferable(type: PickedMovie.self) {
-                    await videos.add(fileAt: movie.url, suggestedName: nil)
+            await withTaskGroup(of: Void.self) { g in
+                for item in items {
+                    g.addTask {
+                        if let movie = try? await item.loadTransferable(type: PickedMovie.self) {
+                            await lib.add(fileAt: movie.url, suggestedName: nil)
+                        }
+                    }
                 }
-                importing -= 1
+                for await _ in g { importing -= 1 }
             }
         }
     }
@@ -187,7 +220,8 @@ struct PickedMovie: Transferable {
         FileRepresentation(contentType: .movie) { SentTransferredFile($0.url) } importing: { received in
             let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                 .appendingPathExtension(received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension)
-            try FileManager.default.copyItem(at: received.file, to: dest)
+            // Moving is instant; fall back to a copy if the system file can't be moved.
+            do { try FileManager.default.moveItem(at: received.file, to: dest) } catch { try FileManager.default.copyItem(at: received.file, to: dest) }
             return PickedMovie(url: dest)
         }
     }

@@ -251,7 +251,7 @@ public final class LibraryStore {
     /// The picker hands us a security-scoped URL; we turn it into a bookmark so access survives
     /// relaunches (iOS has no `.withSecurityScope` option - plain bookmark data from a scoped URL
     /// carries the scope on iOS).
-    public func addFolder(_ url: URL) async {
+    public func addFolder(_ url: URL, waitForScan: Bool = true) async {
         let didStart = url.startAccessingSecurityScopedResource()
         do {
             let bookmark = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
@@ -263,7 +263,7 @@ public final class LibraryStore {
             }
             openRoots[id] = url
             scheduleSave()
-            await rescan(rootID: id)
+            if waitForScan { await rescan(rootID: id) } else { Task { await self.rescan(rootID: id) } }
         } catch {
             if didStart { url.stopAccessingSecurityScopedResource() }
             lastError = "Couldn't add \(url.lastPathComponent): \(error.localizedDescription)"

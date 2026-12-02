@@ -164,8 +164,8 @@ final class CarPlayCoordinator: NSObject {
             }
         ]
         var sections = [CPListSection(items: rows)]
-        if videoCapable, !VideoLibrary.shared.items.isEmpty {
-            let v = navRow("Videos", "\(VideoLibrary.shared.items.count) · plays while parked", symbol: "film.stack") { [weak self] in self?.videosList() }
+        if videoCapable, !VideoLibrary.shared.visible.isEmpty {
+            let v = navRow("Videos", "\(VideoLibrary.shared.visible.count) · plays while parked", symbol: "film.stack") { [weak self] in self?.videosList() }
             sections.append(CPListSection(items: [v]))
         }
         return sections
@@ -332,7 +332,7 @@ final class CarPlayCoordinator: NSObject {
 
     private func videosList() -> CPListTemplate {
         let lib = VideoLibrary.shared
-        let vids = capped(lib.items.sorted { $0.modified > $1.modified })
+        let vids = capped(lib.visible.sorted { $0.modified > $1.modified })
         let rows = vids.map { v -> CPListItem in
             let mins = Int(v.duration / 60)
             let r = listItem(text: v.name, detailText: v.duration > 0 ? "\(mins) min" : nil, image: UIImage(systemName: "film"))

@@ -53,36 +53,70 @@ final class VideoLibrary {
 
     // MARK: Scanning
 
-    /// Walks every library folder for videos. Cheap: file listing off the main thread, then the
-    /// duration/size of new files only. Music-only .mp4 / .m4v files (no picture) are skipped.
+    /// Walks every library folder for videos. Like songs: the file listing shows right away, then
+    /// length / size / "is it really a video" fill in behind it, several at a time.
+    /// Music-only .mp4 / .m4v files (no picture) are remembered and hidden (duration -1).
     func rescan() async {
-        guard !isScanning else { return }
+        guard !isScanning else { rescanAgain = true; return }
         isScanning = true
         defer { isScanning = false }
-        let roots: [(String, URL)] = library.db.roots.compactMap { r in library.url(for: r).map { (r.id, $0) } }
-        let known = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let found = await Task.detached(priority: .utility) { () -> [VideoItem] in
-            var out: [VideoItem] = []
-            for (rootID, base) in roots { out += Self.walk(rootID: rootID, base: base, known: known) }
-            return out
-        }.value
-        var result: [VideoItem] = []
-        for var v in found {
-            if v.duration == 0, let u = urlFor(rootID: v.rootID, rel: v.relativePath) {
-                let asset = AVURLAsset(url: u)
-                guard let track = try? await asset.loadTracks(withMediaType: .video).first else { continue }   // audio-only file
-                if let d = try? await asset.load(.duration) { v.duration = max(0.01, d.seconds.isFinite ? d.seconds : 0.01) }
-                if let s = try? await track.load(.naturalSize), let t = try? await track.load(.preferredTransform) {
-                    let r = CGRect(origin: .zero, size: s).applying(t)
-                    v.width = Int(abs(r.width)); v.height = Int(abs(r.height))
+        repeat {
+            rescanAgain = false
+            let roots: [(String, URL)] = library.db.roots.compactMap { r in library.url(for: r).map { (r.id, $0) } }
+            let known = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let found = await Task.detached(priority: .userInitiated) { () -> [VideoItem] in
+                var out: [VideoItem] = []
+                for (rootID, base) in roots { out += Self.walk(rootID: rootID, base: base, known: known) }
+                return out
+            }.value
+            items = found
+            save()
+            trimThumbnails()
+            await fillDetails()
+        } while rescanAgain
+    }
+    private var rescanAgain = false
+
+    /// What the list shows (files without a picture are left out).
+    var visible: [VideoItem] { items.filter { $0.duration >= 0 } }
+
+    /// Reads length and picture size for videos that don't have them yet, 4 at a time off the main thread.
+    private func fillDetails() async {
+        let todo: [(String, URL)] = items.filter { $0.duration == 0 }.compactMap { v in urlFor(rootID: v.rootID, rel: v.relativePath).map { (v.id, $0) } }
+        guard !todo.isEmpty else { return }
+        await withTaskGroup(of: (String, Double, Int, Int).self) { group in
+            var next = 0
+            while next < min(4, todo.count) {
+                let (id, url) = todo[next]; next += 1
+                group.addTask(priority: .utility) { await Self.details(id: id, url: url) }
+            }
+            var done = 0
+            for await (id, d, w, h) in group {
+                if let i = items.firstIndex(where: { $0.id == id }) { items[i].duration = d; items[i].width = w; items[i].height = h }
+                done += 1
+                if done % 12 == 0 { save() }
+                if next < todo.count {
+                    let (id, url) = todo[next]; next += 1
+                    group.addTask(priority: .utility) { await Self.details(id: id, url: url) }
                 }
             }
-            result.append(v)
         }
-        items = result
-        try? JSONFile.write(items, to: Self.storeURL)
-        trimThumbnails()
+        save()
     }
+
+    nonisolated private static func details(id: String, url: URL) async -> (String, Double, Int, Int) {
+        let asset = AVURLAsset(url: url)
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first else { return (id, -1, 0, 0) }  // audio only
+        var d = 0.01, w = 0, h = 0
+        if let t = try? await asset.load(.duration), t.seconds.isFinite { d = max(0.01, t.seconds) }
+        if let s = try? await track.load(.naturalSize), let t = try? await track.load(.preferredTransform) {
+            let r = CGRect(origin: .zero, size: s).applying(t)
+            w = Int(abs(r.width)); h = Int(abs(r.height))
+        }
+        return (id, d, w, h)
+    }
+
+    private func save() { try? JSONFile.write(items, to: Self.storeURL) }
 
     private func urlFor(rootID: String, rel: String) -> URL? {
         guard let root = library.db.roots.first(where: { $0.id == rootID }), let base = library.url(for: root) else { return nil }
@@ -116,18 +150,38 @@ final class VideoLibrary {
 
     // MARK: Adding and removing
 
-    /// Copies a video picked from Photos into On This iPhone/Videos and lists it.
-    func add(fileAt temp: URL, suggestedName: String?) async {
-        let ext = temp.pathExtension.isEmpty ? "mov" : temp.pathExtension
-        var name = (suggestedName?.isEmpty == false ? suggestedName! : "Video \(Date().formatted(.dateTime.year().month().day().hour().minute()))")
+    /// Puts a video (from Photos or Files) into On This iPhone › Videos and lists it right away.
+    /// `move`: the file is a temp copy we own (Photos); otherwise it's copied (Files).
+    func add(fileAt src: URL, suggestedName: String?, move: Bool = true) async {
+        let ext = src.pathExtension.isEmpty ? "mov" : src.pathExtension
+        let base = (suggestedName?.isEmpty == false ? suggestedName! : "Video \(Date().formatted(.dateTime.year().month().day().hour().minute().second()))")
             .replacingOccurrences(of: "/", with: "-")
-        var dest = Self.photosFolder.appendingPathComponent(name).appendingPathExtension(ext)
-        var n = 2
-        while FileManager.default.fileExists(atPath: dest.path) {
-            name = "\(suggestedName ?? "Video") \(n)"; n += 1
-            dest = Self.photosFolder.appendingPathComponent(name).appendingPathExtension(ext)
-        }
-        do { try FileManager.default.moveItem(at: temp, to: dest) } catch { try? FileManager.default.copyItem(at: temp, to: dest) }
+        let folder = Self.photosFolder
+        let dest: URL? = await Task.detached(priority: .userInitiated) { () -> URL? in
+            let fm = FileManager.default
+            var name = base, n = 2
+            var dest = folder.appendingPathComponent(name).appendingPathExtension(ext)
+            while fm.fileExists(atPath: dest.path) { name = "\(base) \(n)"; n += 1; dest = folder.appendingPathComponent(name).appendingPathExtension(ext) }
+            if move, (try? fm.moveItem(at: src, to: dest)) != nil { return dest }
+            let scoped = src.startAccessingSecurityScopedResource()
+            defer { if scoped { src.stopAccessingSecurityScopedResource() } }
+            return (try? fm.copyItem(at: src, to: dest)) != nil ? dest : nil
+        }.value
+        guard let dest else { return }
+        let rv = try? dest.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let rel = "Videos/" + dest.lastPathComponent
+        let v = VideoItem(id: LibraryRoot.documentsID + "/" + rel, rootID: LibraryRoot.documentsID, relativePath: rel,
+                          name: dest.deletingPathExtension().lastPathComponent, folder: "Videos",
+                          size: Int64(rv?.fileSize ?? 0), modified: rv?.contentModificationDate ?? Date(), duration: 0, width: 0, height: 0)
+        items.removeAll { $0.id == v.id }
+        items.append(v)
+        save()
+        if isScanning { rescanAgain = true } else { await fillDetails() }
+    }
+
+    /// Links a folder (like the music folders): nothing is copied, its videos show up straight away.
+    func addFolder(_ url: URL) async {
+        await library.addFolder(url, waitForScan: false)
         await rescan()
     }
 
