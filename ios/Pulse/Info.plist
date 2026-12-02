@@ -52,9 +52,9 @@
 	</dict>
 	<!-- Da Barre accounts (Supabase › Project Settings › API): public values, filled in once the project exists. -->
 	<key>DaBarreSupabaseURL</key>
-	<string></string>
+	<string>https://cmtecdjivaqfcfspfkhq.supabase.co</string>
 	<key>DaBarreSupabaseKey</key>
-	<string></string>
+	<string>sb_publishable_c04NN1azLqTGrfXmISYfAA_kz2PovzG</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the code on your PC to get playlists over Wi-Fi.</string>
 	<key>NSLocalNetworkUsageDescription</key>

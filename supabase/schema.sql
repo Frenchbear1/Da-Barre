@@ -12,6 +12,7 @@ create table if not exists public.user_data (
 );
 
 alter table public.user_data enable row level security;
+grant select, insert, update, delete on public.user_data to authenticated;
 
 -- Each person can only ever see and change their own rows.
 drop policy if exists "own rows" on public.user_data;

@@ -1,2 +1,1 @@
-- Ready for Da Barre accounts (sign in with Apple, Google or email to sync playlists, likes, plays, settings and now playing with your iPhone)
-- Tray and web icons use the new app icon
+- Accounts are live: Settings > Account (Apple or email) syncs playlists, likes, plays, settings and now playing with your iPhone
