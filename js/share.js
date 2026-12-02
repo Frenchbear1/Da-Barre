@@ -211,6 +211,13 @@ export function shareDialog(preselect = []) {
   const run = async (wifi, cable = false) => {
     const ids = chosen(); if (!ids.length) { toast('Pick at least one playlist'); return; }
     const pls = collect(ids); const name = shareName(pls); m.querySelectorAll('.row button').forEach((b) => (b.disabled = true));
+    if (cable) {
+      // Walk through Apple Devices / plug in / Trust / app first; continues by itself once everything is ticked off.
+      let ready = null;
+      try { ready = await (await import('./usbphone.js')).cableReady(st, () => !m.isConnected); }
+      catch (e) { st.innerHTML = `<b>Couldn’t set up the cable.</b> ${esc(e.message || String(e))}`; m.querySelectorAll('.row button').forEach((b) => (b.disabled = false)); return; }
+      if (!ready) return;
+    }
     try {
       if (app.isDesktop) {
         let path;

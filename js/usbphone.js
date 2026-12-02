@@ -50,6 +50,78 @@ export function explain(out) {
   return null;
 }
 
+// ---------- Guided setup: a live checklist that ticks itself off ----------
+const STORE_APP = 'ms-windows-store://pdp/?productid=9NP83LWLPZ9K';
+const STORE_WEB = 'https://apps.microsoft.com/detail/9np83lwlpz9k';
+
+async function driverInstalled() {
+  try {
+    const r = await N().os.execCommand('sc query "Apple Mobile Device Service"');
+    return /STATE\s*:\s*\d+\s+RUNNING/i.test(r.stdOut || '') ? 'running' : /STATE/i.test(r.stdOut || '') ? 'stopped' : 'missing';
+  } catch { return 'missing'; }
+}
+
+/**
+ * Walks through cable setup inside `box` (part of the Share dialog), checking every couple of seconds:
+ *   1. Apple's iPhone USB driver (comes with the free Apple Devices app)
+ *   2. iPhone plugged in and unlocked
+ *   3. "Trust This Computer" tapped
+ *   4. Da Barre installed (and opened once) on the iPhone
+ * Resolves with the device once all four are done; resolves null if `cancelled()` turns true.
+ */
+export async function cableReady(box, cancelled = () => false) {
+  const steps = [
+    { k: 'driver', t: 'Apple’s iPhone USB driver', d: 'Comes with Apple Devices, Apple’s free app from the Microsoft Store. Install it, open it once, then come back here.',
+      act: `<button class="pill solid sm" data-store>Get Apple Devices (free)</button>` },
+    { k: 'plug', t: 'Plug in your iPhone and unlock it', d: 'Use a USB cable that carries data (the one that came with the phone works).' },
+    { k: 'trust', t: 'Tap “Trust” on your iPhone', d: 'Your iPhone asks “Trust This Computer?”. Tap Trust and enter your passcode. Didn’t see it? Unplug and plug back in.' },
+    { k: 'app', t: 'Da Barre on your iPhone', d: 'Install it (TestFlight for now) and open it once, so its folder exists.' }
+  ];
+  const state = Object.fromEntries(steps.map((x) => [x.k, 'wait']));
+  let note = '';
+  const draw = () => {
+    box.innerHTML = `<div class="cable-steps"><b>Send by cable: quick setup</b>${steps.map((x, i) => {
+      const st = state[x.k], cur = st !== 'ok' && steps.slice(0, i).every((y) => state[y.k] === 'ok');
+      const icon = st === 'ok' ? '<span class="cs-ok">✓</span>' : cur ? '<span class="spin"></span>' : `<span class="cs-n">${i + 1}</span>`;
+      return `<div class="cs ${st === 'ok' ? 'done' : cur ? 'cur' : ''}">${icon}<div><b>${x.t}</b>${cur ? `<p>${x.d}</p>${x.act || ''}` : ''}</div></div>`;
+    }).join('')}${note ? `<p class="cs-note">${note}</p>` : ''}</div>`;
+  };
+  box.onclick = (e) => {
+    if (e.target.closest('[data-store]')) { N().os.open(STORE_APP).catch(() => N().os.open(STORE_WEB)); }
+  };
+  draw();
+  let paired = false, asked = false;
+  while (!cancelled()) {
+    note = '';
+    // 1. driver
+    const drv = await driverInstalled();
+    state.driver = drv === 'missing' ? 'wait' : 'ok';
+    if (drv === 'stopped') note = 'Apple’s iPhone service is installed but not running. Open Apple Devices once and it starts.';
+    // 2. device
+    let dev = null;
+    if (state.driver === 'ok') {
+      try { const { devices } = await findDevices(); dev = devices[0] || null; } catch (e) { note = e.message; }
+    }
+    state.plug = dev ? 'ok' : 'wait';
+    // 3. trust
+    if (dev && !paired) {
+      const v = await run('idevicepair.exe', `-u ${dev.id} validate`).catch(() => ({ ok: false, out: '' }));
+      paired = v.ok && /success/i.test(v.out);
+      if (!paired && !asked) { asked = true; run('idevicepair.exe', `-u ${dev.id} pair`).catch(() => {}); }   // makes the iPhone ask "Trust?"
+    }
+    state.trust = dev && paired ? 'ok' : 'wait';
+    // 4. app
+    if (dev && paired) {
+      const l = await run('afcclient.exe', `-u ${dev.id} --documents ${BUNDLE} ls /`).catch(() => ({ ok: false, out: '' }));
+      state.app = l.ok && !/error|fail/i.test(l.out) ? 'ok' : 'wait';
+      if (state.app === 'ok') { draw(); localStorage.setItem('pulse.cableReady', '1'); return dev; }
+    } else state.app = 'wait';
+    draw();
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  return null;
+}
+
 /** Copies `localPath` to On My iPhone › Da Barre › Incoming › name. */
 export async function sendByCable(localPath, name, onStatus) {
   onStatus?.('Looking for your iPhone…');
