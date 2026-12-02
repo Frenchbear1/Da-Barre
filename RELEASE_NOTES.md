@@ -1,1 +1,2 @@
-- Freesound setup is now a step-by-step walkthrough with links and a Copy button for every field (Sounds page or Settings › Online)
+- Send playlists to your iPhone by cable (fastest), with a guided setup, covers in the list, and songs already on the phone skipped
+- Mini player has no Windows title bar
