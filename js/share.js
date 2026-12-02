@@ -1,7 +1,8 @@
 // Share playlists between devices: one .zip holding a manifest (playlists, folders, likes, lyrics, song info)
 // plus the song files. Import it on any Da Barre (iPhone, iPad, another PC); songs you already have are matched, not
 // duplicated. On Windows, "Send to phone" serves the file on your Wi-Fi behind a one-time link + QR code.
-import { app, lib, toast, modal, closeLayer, ico } from './core.js';
+import { app, lib, toast, modal, closeLayer, ico, collectionCover, hydrate } from './core.js';
+import * as usb from './usbphone.js';
 import { esc, h, hashStr, norm } from './util.js';
 
 const N = () => window.Neutralino;
@@ -64,7 +65,7 @@ export async function buildShare(nodeIds, opt, sink, onProgress) {
     if (opt.likes && lib.isLiked(id)) meta.liked = lib.db.liked[id];
     if (opt.lyrics && lib.db.lyrics[id]) meta.lyrics = lib.db.lyrics[id];
     if (t.ext) meta.url = t.url;
-    else if (opt.audio) {
+    else if (opt.audio && !opt.skip?.(t)) {
       try {
         const url = await app.P.audioURL(t); const buf = new Uint8Array(await (await fetch(url)).arrayBuffer());
         const ext = (t.rel || t.name || '').match(/\.([a-z0-9]{2,5})$/i)?.[1]?.toLowerCase() || 'mp3';
@@ -76,7 +77,7 @@ export async function buildShare(nodeIds, opt, sink, onProgress) {
   const manifest = { pulse: 1, created: Date.now(), from: app.isDesktop ? 'Windows' : navigator.platform, playlists: pls.map((p) => ({ name: p.name, desc: p.desc || '', path: opt.folders ? pathOf(p.id) : [], cover: p.cover && /^data:/.test(p.cover) ? p.cover : null, tracks: p.tracks.map((id) => keys.get(id)).filter(Boolean) })), tracks };
   await z.add('manifest.json', enc.encode(JSON.stringify(manifest)));
   await z.finish(); onProgress?.(keys.size, keys.size);
-  return { playlists: pls.length, songs: keys.size };
+  return { playlists: pls.length, songs: keys.size, ids: [...keys.keys()] };
 }
 const memSink = () => { const parts = []; return { parts, write: (u8) => { parts.push(u8); } }; };
 async function fileSink(path) {
@@ -190,7 +191,7 @@ export async function stopServer() { if (server) { try { await N().os.updateSpaw
 // ---------- UI ----------
 export function shareDialog(preselect = []) {
   const sel = new Set(preselect);
-  const rows = []; const walk = (ids, d) => { for (const id of ids) { const n = lib.node(id); if (!n) continue; rows.push(`<label class="sh-row" style="padding-left:${10 + d * 18}px"><input type="checkbox" data-n="${n.id}" ${sel.has(n.id) ? 'checked' : ''}><span class="sh-ic">${ico(n.type === 'folder' ? 'folder' : 'playlist')}</span><b>${esc(n.name)}</b><small>${n.type === 'folder' ? 'folder' : n.tracks.length + ' songs'}</small></label>`); if (n.type === 'folder') walk(n.children, d + 1); } };
+  const rows = []; const walk = (ids, d) => { for (const id of ids) { const n = lib.node(id); if (!n) continue; rows.push(`<label class="sh-row" style="padding-left:${10 + d * 20}px"><input type="checkbox" data-n="${n.id}" ${sel.has(n.id) ? 'checked' : ''}><span class="sh-cv">${collectionCover(n, lib.nodeTracks(n.id))}</span><span class="sh-tx"><b>${esc(n.name)}</b><small>${n.type === 'folder' ? 'Folder · ' + lib.nodeTracks(n.id).length + ' songs' : n.tracks.length + ' songs'}</small></span><span class="sh-badge" data-badge="${n.id}"></span></label>`); if (n.type === 'folder') walk(n.children, d + 1); } };
   walk(lib.db.rootNodes, 0);
   const m = modal(`<h2>Share playlists <button class="ib sm" data-close>${ico('x')}</button></h2>
     <p class="set-note" style="margin-top:0">Makes one file with the playlists, their folders and your choice of extras. Import it in Da Barre on your iPhone, iPad or another PC — songs it already has are matched instead of copied.</p>
@@ -200,10 +201,38 @@ export function shareDialog(preselect = []) {
       <label><input type="checkbox" data-o="lyrics" checked> Lyrics</label>
       <label><input type="checkbox" data-o="likes" checked> Liked songs</label>
       <label><input type="checkbox" data-o="folders" checked> Keep folders</label>
+      <label title="Untick to send every song again, e.g. if you deleted some on your phone"><input type="checkbox" data-o="skip" checked> Skip songs already on my iPhone</label>
     </div>
+    <div class="sh-phone"></div>
     <div class="sh-status"></div>
     <div class="row">${app.isDesktop ? `<button class="pill solid" data-cable title="Fastest: straight into On My iPhone › Da Barre">${ico('laptop')}Send by cable</button><button class="pill" data-wifi>${ico('devices')}Wi-Fi</button>` : ''}<button class="pill${app.isDesktop ? '' : ' solid'}" data-save>${ico('download')}${app.isDesktop ? 'Save file' : 'Share file'}</button></div>`);
-  m.style.width = 'min(560px, calc(100vw - 28px))';
+  m.classList.add('share-modal');
+  hydrate(m);
+  // What's already on the iPhone: read over the cable when it's plugged in, otherwise what was sent before.
+  const SENT = 'pulse.sentToPhone';
+  const sent = () => { try { return JSON.parse(localStorage.getItem(SENT) || '{}'); } catch { return {}; } };
+  let have = null; const phoneLine = m.querySelector('.sh-phone');
+  const known = (t) => (have ? onPhone(have, t) : !!sent()[songKey(t.title, t.artist)]);
+  const badges = () => {
+    for (const b of m.querySelectorAll('[data-badge]')) {
+      const ids = lib.nodeTracks(b.dataset.badge).map((i) => lib.track(i)).filter((t) => t && !t.ext);
+      if (!ids.length) { b.textContent = ''; continue; }
+      const nNew = ids.filter((t) => !known(t)).length;
+      b.textContent = nNew === 0 ? 'On iPhone ✓' : nNew === ids.length ? '' : `${nNew} new`;
+      b.className = 'sh-badge' + (nNew === 0 ? ' all' : nNew < ids.length ? ' some' : '');
+    }
+  };
+  const { onPhone, songKey, phoneSongs } = usb;
+  const refreshPhone = async () => {
+    if (!app.isDesktop) { badges(); return; }
+    phoneLine.innerHTML = '<span class="spin"></span> Checking what’s on your iPhone…';
+    have = localStorage.getItem('pulse.cableReady') ? await phoneSongs() : null;
+    phoneLine.innerHTML = have ? `Checked ${esc(have.device || 'your iPhone')} over the cable: badges show what it already has. <a data-recheck>Check again</a>`
+      : `Plug in your iPhone to check what it already has (or it goes by what you've sent before). <a data-recheck>Check now</a>`;
+    badges();
+  };
+  phoneLine.addEventListener('click', (e) => { if (e.target.closest('[data-recheck]')) refreshPhone(); });
+  refreshPhone();
   const st = m.querySelector('.sh-status');
   const chosen = () => [...m.querySelectorAll('[data-n]:checked')].map((x) => x.dataset.n);
   const opts = () => Object.fromEntries([...m.querySelectorAll('[data-o]')].map((x) => [x.dataset.o, x.checked]));
@@ -223,13 +252,15 @@ export function shareDialog(preselect = []) {
         let path;
         if (wifi || cable) { try { await N().filesystem.createDirectory(app.P.dataDir + '/share'); } catch {} path = app.P.dataDir + '/share/' + name; }
         else { path = await N().os.showSaveDialog('Save Da Barre share', { defaultPath: name, filters: [{ name: 'Da Barre share', extensions: ['zip'] }] }); if (!path) return; path = path.replace(/\\/g, '/'); if (!/\.zip$/i.test(path)) path += '.zip'; }
-        const r = await buildShare(ids, opts(), await fileSink(path), prog);
+        const o = opts(); if (o.skip && (wifi || cable)) o.skip = (t) => known(t); else delete o.skip;
+        const r = await buildShare(ids, o, await fileSink(path), prog);
+        const remember = () => { const s0 = sent(); for (const id of r.ids) { const t = lib.track(id); if (t) s0[songKey(t.title, t.artist)] = Date.now(); } localStorage.setItem(SENT, JSON.stringify(s0)); };
         if (cable) {
           const { sendByCable } = await import('./usbphone.js');
           try {
             const d = await sendByCable(path, name, (t) => { st.innerHTML = `<span class="spin"></span> ${esc(t)}`; });
             st.innerHTML = `<b>Sent to ${esc(d.name)} ✓</b> Open Da Barre on the iPhone and it adds ${r.playlists} playlist${r.playlists === 1 ? '' : 's'} (${r.songs} songs) by itself.`;
-            toast('Sent over the cable');
+            toast('Sent over the cable'); remember(); setTimeout(refreshPhone, 8000);
           } catch (e) { st.innerHTML = `<b>Couldn’t send by cable.</b> ${esc(e.message || String(e))}`; }
           finally { N().filesystem.remove(path).catch(() => {}); }
           return;
@@ -241,7 +272,7 @@ export function shareDialog(preselect = []) {
             const { default: qrcode } = await import('./vendor/qrcode.js'); const q = qrcode(0, 'M'); q.addData(ev.url); q.make();
             st.innerHTML = `<div class="sh-qr">${q.createSvgTag({ cellSize: 5, margin: 2, scalable: true })}<div><b>Scan with your iPhone’s camera</b><p>Same Wi-Fi needed. Tap <b>Open in Da Barre</b> and the playlists, songs, likes and lyrics come straight in. (Or in Da Barre on the phone: Settings → <b>Get playlists from your PC</b> → Scan.)</p><code>${esc(ev.url)}</code><small>The link works for 20 minutes. If Windows asks about PowerShell and private networks, allow it.</small></div></div>`;
           } else if (ev.type === 'sending') st.querySelector('b') && (st.querySelector('b').textContent = 'Sending to your phone…');
-          else if (ev.type === 'sent') { st.querySelector('b') && (st.querySelector('b').textContent = 'Sent ✓ — your phone is adding it now'); toast('Sent to your phone'); }
+          else if (ev.type === 'sent') { st.querySelector('b') && (st.querySelector('b').textContent = 'Sent ✓ — your phone is adding it now'); toast('Sent to your phone'); remember(); badges(); }
           else if (ev.type === 'error') st.textContent = 'Couldn’t start the Wi-Fi share: ' + ev.msg;
         });
       } else {

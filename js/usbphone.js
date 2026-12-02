@@ -135,3 +135,30 @@ export async function sendByCable(localPath, name, onStatus) {
   if (!r.ok || /error|fail/i.test(r.out)) throw new Error(explain(r.out) || 'Copy failed: ' + r.out.slice(0, 200));
   return d;
 }
+
+// ---------- What's already on the iPhone ----------
+// Da Barre on the iPhone keeps a small list of every song it has at On My iPhone › Da Barre › .dabarre/have.json.
+// Over the cable we read it, so only new songs get sent (even if you deleted some on the phone since).
+const simple = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const firstArtist = (a) => simple(String(a || '').split(/,|;|&| feat\.? | ft\.? | x /i)[0]);
+export const songKey = (title, artist) => simple(title) + '|' + firstArtist(artist);
+
+/** Reads the iPhone's song list: Map(songKey -> [durations]), or null if it can't (not plugged in, older app…). */
+export async function phoneSongs(dev) {
+  try {
+    const d = dev || (await findDevices()).devices[0]; if (!d) return null;
+    const local = app.P.dataDir + '/share/phone-have.json';
+    try { await N().filesystem.createDirectory(app.P.dataDir + '/share'); } catch {}
+    const r = await run('afcclient.exe', `-u ${d.id} --documents ${BUNDLE} get "/.dabarre/have.json" "${win(local)}"`);
+    if (!r.ok) return null;
+    const list = JSON.parse(await N().filesystem.readFile(local));
+    const m = new Map();
+    for (const x of list.songs || []) { const k = songKey(x.t, x.a); (m.get(k) || m.set(k, []).get(k)).push(x.d || 0); }
+    m.device = d.name;
+    return m;
+  } catch { return null; }
+}
+export const onPhone = (have, t) => {
+  const ds = have?.get(songKey(t.title, t.artist)); if (!ds) return false;
+  return !t.duration || ds.some((d) => !d || Math.abs(d - t.duration) < 4);
+};

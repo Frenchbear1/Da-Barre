@@ -142,7 +142,28 @@ final class AppServices {
         }
     }
 
+    @ObservationIgnored private var inventoryTask: Task<Void, Never>?
+
+    /// On My iPhone › Da Barre › .dabarre/have.json: every song Da Barre has (title, artist, length).
+    /// The Windows app reads it over the cable so it only sends songs that aren't here yet.
+    private func writeInventory() {
+        inventoryTask?.cancel()
+        let songs = library.db.songs.values.filter { $0.remoteURL == nil && $0.rootID != LibraryStore.extraRootID }
+            .map { ["t": $0.title, "a": $0.displayArtist, "d": Int($0.duration.rounded())] as [String: Any] }
+        inventoryTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            let dir = LibraryStore.documentsURL.appendingPathComponent(".dabarre", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let body: [String: Any] = ["version": 1, "updated": Date().timeIntervalSince1970, "songs": songs]
+            if let data = try? JSONSerialization.data(withJSONObject: body) {
+                try? data.write(to: dir.appendingPathComponent("have.json"), options: .atomic)
+            }
+        }
+    }
+
     private func libraryChanged() {
+        writeInventory()
         widgets.publish(library.makeSnapshot())
         CarPlayCoordinator.shared.libraryChanged()
         watch.sendPlaylistList()
