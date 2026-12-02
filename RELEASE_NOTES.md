@@ -1,1 +1,1 @@
-- Accounts are live: Settings > Account (Apple or email) syncs playlists, likes, plays, settings and now playing with your iPhone
+- Account sign-in on Windows: Google or email

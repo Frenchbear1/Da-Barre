@@ -1070,7 +1070,7 @@ function accountSection() {
     if (!u) {
       box.innerHTML = `<h3>Account</h3><div class="set-group acct">
         <p class="acct-why">Sign in to keep your playlists, folders, likes, play counts, settings and what’s playing in step on Windows, iPhone and iPad. Your songs stay on your devices.</p>
-        <div class="acct-btns"><button class="pill solid" data-acct="apple">${ico('apple')}Sign in with Apple</button><button class="pill" data-acct="google">${ico('globe')}Continue with Google</button></div>
+        <div class="acct-btns"><button class="pill solid" data-acct="google">${ico('globe')}Continue with Google</button></div>
         <form class="acct-mail" data-mail><input type="email" name="email" placeholder="Email" autocomplete="email" required><input type="password" name="pw" placeholder="Password (8+ characters)" minlength="8" autocomplete="current-password" required>
           <div class="acct-btns"><button class="pill" type="submit" data-mode="in">Sign in</button><button class="pill" type="submit" data-mode="up">Create account</button><a data-forgot>Forgot password?</a></div></form>
         <p class="acct-msg">${esc(cloud.status || '')}</p></div>`;
