@@ -966,25 +966,48 @@ struct CrownVolume: View {
     @State private var shownAt: Date?
     @State private var lastLocal: Float = AVAudioSession.sharedInstance().outputVolume
 
+    private var level: Double { local ? Double(lastLocal) : (session.phoneVolume ?? Double(lastLocal)) }
+
     var body: some View {
         GeometryReader { geo in
             TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
                 let visible = shownAt.map { ctx.date.timeIntervalSince($0) < 1.6 } ?? false
-                SystemVolume(local: local, tint: tint)
-                    .frame(width: 30, height: 30)
-                    // Kept in place (nearly invisible) so it still gets the crown while hidden.
-                    .opacity(visible ? 1 : 0.011)
-                    .animation(.easeOut(duration: visible ? 0.12 : 0.4), value: visible)
-                    .id(local)      // switch between watch and iPhone volume
-                    // The crown sits on the right edge, about a third of the way down the screen.
-                    .position(x: geo.size.width - 17, y: geo.size.height * 0.30)
+                ZStack {
+                    // Apple's control only listens to the crown; it stays invisible. What you see is our own bar.
+                    SystemVolume(local: local, tint: tint)
+                        .frame(width: 30, height: 30)
+                        .opacity(0.011)
+                        .id(local)      // switch between watch and iPhone volume
+                        .position(x: geo.size.width - 17, y: geo.size.height * 0.30)
+                    bar(height: geo.size.height * 0.42)
+                        .position(x: geo.size.width - 12, y: geo.size.height * 0.42)
+                        .opacity(visible ? 1 : 0)
+                        .animation(.easeOut(duration: visible ? 0.12 : 0.4), value: visible)
+                        .allowsHitTesting(false)
+                }
             }
         }
-        .ignoresSafeArea()
         .onReceive(AVAudioSession.sharedInstance().publisher(for: \.outputVolume)) { v in
             if abs(v - lastLocal) > 0.001 { lastLocal = v; if local { shownAt = Date() } }
         }
         .onChange(of: session.phoneVolumeChanged) { _, d in if !local, d != nil { shownAt = Date() } }
+    }
+
+    /// Slim accent-coloured bar beside the crown, speaker icon underneath; stays inside the screen.
+    private func bar(height: CGFloat) -> some View {
+        VStack(spacing: 5) {
+            ZStack(alignment: .bottom) {
+                Capsule().fill(.black.opacity(0.35))
+                Capsule().fill(.white.opacity(0.18))
+                Capsule().fill(tint)
+                    .frame(height: max(6, height * CGFloat(min(1, max(0, level)))))
+                    .animation(.easeOut(duration: 0.15), value: level)
+            }
+            .frame(width: 8, height: height)
+            Image(systemName: level <= 0.01 ? "speaker.slash.fill" : level < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.2.fill")
+                .font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
+        }
+        .shadow(color: .black.opacity(0.4), radius: 3)
     }
 }
 
