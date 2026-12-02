@@ -223,7 +223,8 @@ final class CloudSync {
                 if !r.folder, var p = db.playlists.removeValue(forKey: r.old) { p.id = r.new; db.playlists[r.new] = p }
                 db.rootItems = db.rootItems.map(swap)
                 for k in Array(db.folders.keys) {
-                    db.folders[k]?.children = db.folders[k]?.children.map(swap) ?? []
+                    let kids = (db.folders[k]?.children ?? []).map(swap)
+                    db.folders[k]?.children = kids
                     if db.folders[k]?.parentID == r.old { db.folders[k]?.parentID = r.new }
                 }
                 for k in Array(db.playlists.keys) where db.playlists[k]?.parentID == r.old { db.playlists[k]?.parentID = r.new }
