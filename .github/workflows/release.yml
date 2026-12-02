@@ -14,19 +14,22 @@ jobs:
     runs-on: windows-latest
     continue-on-error: true
     steps:
+      - uses: actions/checkout@v4
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
           update: false
-          install: mingw-w64-ucrt-x86_64-libimobiledevice
+          install: mingw-w64-ucrt-x86_64-libimobiledevice mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf
       - name: Collect tools and their DLLs
         shell: msys2 {0}
         run: |
           mkdir -p out
-          for t in afcclient idevice_id ideviceinfo idevicepair; do cp "/ucrt64/bin/$t.exe" out/ 2>/dev/null || echo "missing $t"; done
+          for t in idevice_id ideviceinfo idevicepair; do cp "/ucrt64/bin/$t.exe" out/ 2>/dev/null || echo "missing $t"; done
+          # our own small copier (house_arrest + AFC into Da Barre's Documents)
+          gcc -O2 -o out/dbcable.exe desktop/usbtools-src/dbcable.c $(pkg-config --cflags --libs libimobiledevice-1.0 libplist-2.0) -lshell32
           for f in out/*.exe; do ldd "$f"; done | awk '$3 ~ /^\/ucrt64\/bin\// {print $3}' | sort -u | while read d; do cp "$d" out/; done
           ls -la out
-          ./out/afcclient.exe --help | head -20 || true
+          ./out/dbcable.exe || true
       - uses: actions/upload-artifact@v4
         with:
           name: usbtools

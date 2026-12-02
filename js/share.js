@@ -258,7 +258,9 @@ export function shareDialog(preselect = []) {
         if (cable) {
           const { sendByCable } = await import('./usbphone.js');
           try {
-            const d = await sendByCable(path, name, (t) => { st.innerHTML = `<span class="spin"></span> ${esc(t)}`; });
+            const mb = (b) => (b / 1048576).toFixed(b < 1e8 ? 1 : 0) + ' MB';
+            const d = await sendByCable(path, name, (t) => { st.innerHTML = `<span class="spin"></span> ${esc(t)}`; },
+              (done, total) => { st.innerHTML = `<div class="cable-prog"><b>Copying over the cable… ${Math.round(done * 100 / Math.max(1, total))}%</b><div class="bar"><i style="width:${(done * 100 / Math.max(1, total)).toFixed(1)}%"></i></div><small>${mb(done)} of ${mb(total)}</small></div>`; });
             st.innerHTML = `<b>Sent to ${esc(d.name)} ✓</b> Open Da Barre on the iPhone and it adds ${r.playlists} playlist${r.playlists === 1 ? '' : 's'} (${r.songs} songs) by itself.`;
             toast('Sent over the cable'); remember(); setTimeout(refreshPhone, 8000);
           } catch (e) { st.innerHTML = `<b>Couldn’t send by cable.</b> ${esc(e.message || String(e))}`; }

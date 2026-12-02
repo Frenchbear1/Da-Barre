@@ -1,5 +1,5 @@
 // Send to iPhone by cable (Windows): copies a share file straight into On My iPhone › Da Barre over USB,
-// using libimobiledevice (bundled) on top of Apple's iPhone USB driver. Da Barre on the iPhone picks the
+// using dbcable.exe (our copier on libimobiledevice, bundled) on top of Apple's iPhone USB driver. Da Barre on the iPhone picks the
 // file up from its Incoming folder and imports it automatically.
 import { app } from './core.js';
 
@@ -40,6 +40,25 @@ export async function findDevices() {
   }
   return { devices: out, raw: r.out };
 }
+
+/** Runs our copier; streams "PROGRESS done total" lines to onProgress. */
+function cable(args, onProgress) {
+  return new Promise(async (resolve) => {
+    const dir = await tools();
+    const p = await N().os.spawnProcess(`"${win(dir + '/dbcable.exe')}" ${args}`, { cwd: win(dir) });
+    let out = '';
+    const h = (e) => {
+      if (e.detail.id !== p.id) return;
+      if (e.detail.action === 'stdOut' || e.detail.action === 'stdErr') {
+        out += e.detail.data;
+        for (const m of String(e.detail.data).matchAll(/PROGRESS (\d+) (\d+)/g)) onProgress?.(+m[1], +m[2]);
+      }
+      if (e.detail.action === 'exit') { N().events.off('spawnedProcess', h); resolve({ ok: +e.detail.data === 0 && /\bOK\b/.test(out), out }); }
+    };
+    N().events.on('spawnedProcess', h);
+  });
+}
+const cableError = (out) => (/ERROR \w+: (.*)/.exec(out || '') || [])[1];
 
 /** Plain-English reason from libimobiledevice's output. */
 export function explain(out) {
@@ -112,8 +131,9 @@ export async function cableReady(box, cancelled = () => false) {
     state.trust = dev && paired ? 'ok' : 'wait';
     // 4. app
     if (dev && paired) {
-      const l = await run('afcclient.exe', `-u ${dev.id} --documents ${BUNDLE} ls /`).catch(() => ({ ok: false, out: '' }));
-      state.app = l.ok && !/error|fail/i.test(l.out) ? 'ok' : 'wait';
+      const l = await cable(`-u ${dev.id} ${BUNDLE} check`);
+      state.app = l.ok ? 'ok' : 'wait';
+      if (!l.ok && /ERROR TRUST/.test(l.out)) { paired = false; asked = false; }
       if (state.app === 'ok') { draw(); localStorage.setItem('pulse.cableReady', '1'); return dev; }
     } else state.app = 'wait';
     draw();
@@ -123,16 +143,16 @@ export async function cableReady(box, cancelled = () => false) {
 }
 
 /** Copies `localPath` to On My iPhone › Da Barre › Incoming › name. */
-export async function sendByCable(localPath, name, onStatus) {
+export async function sendByCable(localPath, name, onStatus, onProgress) {
   onStatus?.('Looking for your iPhone…');
   const { devices, raw } = await findDevices();
   if (!devices.length) throw new Error(explain(raw) || 'No iPhone found. Plug it in with the cable, unlock it and tap Trust. If it still doesn’t show up, install Apple Devices from the Microsoft Store (it adds Apple’s iPhone USB driver).');
   const d = devices[0];
   const safe = name.replace(/[^\w .()-]+/g, '_');
   onStatus?.(`Copying to ${d.name} over the cable…`);
-  await run('afcclient.exe', `-u ${d.id} --documents ${BUNDLE} mkdir /Incoming`).catch(() => {});
-  const r = await run('afcclient.exe', `-u ${d.id} --documents ${BUNDLE} put -f "${win(localPath)}" "/Incoming/${safe}"`);
-  if (!r.ok || /error|fail/i.test(r.out)) throw new Error(explain(r.out) || 'Copy failed: ' + r.out.slice(0, 200));
+  await cable(`-u ${d.id} ${BUNDLE} mkdir /Incoming`);
+  const r = await cable(`-u ${d.id} ${BUNDLE} put "${win(localPath)}" "/Incoming/${safe}"`, onProgress);
+  if (!r.ok) throw new Error(cableError(r.out) || explain(r.out) || 'The copy didn’t finish. Check the cable and try again.');
   return d;
 }
 
@@ -149,7 +169,7 @@ export async function phoneSongs(dev) {
     const d = dev || (await findDevices()).devices[0]; if (!d) return null;
     const local = app.P.dataDir + '/share/phone-have.json';
     try { await N().filesystem.createDirectory(app.P.dataDir + '/share'); } catch {}
-    const r = await run('afcclient.exe', `-u ${d.id} --documents ${BUNDLE} get "/.dabarre/have.json" "${win(local)}"`);
+    const r = await cable(`-u ${d.id} ${BUNDLE} get "/.dabarre/have.json" "${win(local)}"`);
     if (!r.ok) return null;
     const list = JSON.parse(await N().filesystem.readFile(local));
     const m = new Map();

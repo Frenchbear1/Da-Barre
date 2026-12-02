@@ -1305,3 +1305,8 @@ body.native-frame .tb-drag { cursor: default; }
 .cable-steps .cs-n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; background: rgba(255,255,255,.1); font-weight: 700; font-size: 12px; }
 .cable-steps .spin { flex: none; margin-top: 3px; }
 .cable-steps .cs-note { font-size: 13px; opacity: .8; margin: 2px 0 0; }
+
+.cable-prog { display: grid; gap: 6px; margin-top: 6px; }
+.cable-prog .bar { height: 6px; border-radius: 6px; background: rgba(255,255,255,.1); overflow: hidden; }
+.cable-prog .bar i { display: block; height: 100%; background: var(--acc); border-radius: 6px; transition: width .2s; }
+.cable-prog small { opacity: .7; }

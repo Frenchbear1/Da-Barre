@@ -1,2 +1,1 @@
-- Send playlists to your iPhone by cable (fastest), with a guided setup, covers in the list, and songs already on the phone skipped
-- Mini player has no Windows title bar
+- Send by cable now works (our own copier) and shows a progress bar
