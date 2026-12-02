@@ -298,6 +298,6 @@ struct SearchView: View {
         }
         .listStyle(.plain)
         .searchable(text: $query, prompt: "Songs, artists, albums")
-        .navigationTitle("Search")
+        .tabTitle("Search")
     }
 }

@@ -30,11 +30,28 @@ public enum WatchKeys {
     public static let repeatMode = "repeat"
     /// WatchPrefs, set on the iPhone (Settings > Apple Watch > Customize).
     public static let prefs = "prefs"
+    /// [WatchBrowseRow] for the watch's library tabs.
+    public static let rows = "rows"
+}
+
+/// One line in the watch's library tabs: a song (id = song id) or a group (album / artist / genre).
+public struct WatchBrowseRow: Codable, Sendable, Identifiable, Hashable {
+    public var id: String
+    public var title: String
+    public var subtitle: String
+    public var count: Int
+    public init(id: String, title: String, subtitle: String, count: Int = 0) {
+        self.id = id; self.title = title; self.subtitle = subtitle; self.count = count
+    }
 }
 
 /// How the watch app looks, chosen on the iPhone.
 public struct WatchPrefs: Codable, Sendable, Equatable {
-    public enum Layout: String, Codable, CaseIterable, Sendable { case list, grid }
+    /// Same four views as the Windows app: compact list, list, grid, large grid.
+    public enum Layout: String, Codable, CaseIterable, Sendable {
+        case compact, list, grid, bigGrid
+        public var label: String { switch self { case .compact: "Compact"; case .list: "List"; case .grid: "Grid"; case .bigGrid: "Large grid" } }
+    }
     public enum Background: String, Codable, CaseIterable, Sendable {
         case blurredCover, cover, color, black
         public var label: String {
@@ -98,6 +115,12 @@ public enum WatchCommand: String, Codable, Sendable {
     case toggleShuffle, cycleRepeat
     /// value: playlist id, or "*" for everything - the watch removed it, so stop sending its songs.
     case cancelSync
+    /// value: "songs" | "liked" | "albums" | "artists" | "genres" - reply WatchKeys.rows ([WatchBrowseRow]).
+    case browse
+    /// value: "albums|<key>" etc. - reply WatchKeys.tracks ([WatchSyncManifest.Item]) with the same value.
+    case browseGroup
+    /// value: [song ids], WatchKeys.fileSongID: the one to start with - play them on the phone.
+    case playSongs
 }
 
 /// One playlist copied to the watch for offline playback.
@@ -109,8 +132,12 @@ public struct WatchSyncManifest: Codable, Sendable, Identifiable, Equatable {
         public var duration: TimeInterval
         /// Name the watch stores the file under (inside its Synced/ folder).
         public var fileName: String
-        public init(id: SongID, title: String, artist: String, duration: TimeInterval, fileName: String) {
+        /// For grouping downloads by album / genre on the watch (optional: older phones don't send them).
+        public var album: String?
+        public var genre: String?
+        public init(id: SongID, title: String, artist: String, duration: TimeInterval, fileName: String, album: String? = nil, genre: String? = nil) {
             self.id = id; self.title = title; self.artist = artist; self.duration = duration; self.fileName = fileName
+            self.album = album; self.genre = genre
         }
     }
     public var id: String          // playlist id on the phone

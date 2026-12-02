@@ -309,13 +309,14 @@ struct SongRow: View {
     let title: String, artist: String
     var downloaded = false
     var playing = false
+    var compact = false
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(title).font(.footnote.weight(.medium)).lineLimit(1).foregroundStyle(playing ? watchAccent : .white)
-            HStack(spacing: 3) {
+            if !compact { HStack(spacing: 3) {
                 if downloaded { Image(systemName: "arrow.down.circle.fill").font(.system(size: 9)).foregroundStyle(watchAccent) }
                 Text(artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-            }
+            } }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -372,16 +373,34 @@ struct LibraryEntry: Identifiable, Hashable {
     var id: String, name: String, count: Int, accentHex: String
 }
 
+/// Library tabs. With the iPhone in range everything comes from the phone; away from it, each tab
+/// shows only what's downloaded on the watch.
+enum WatchTab: String, CaseIterable, Identifiable {
+    case songs, liked, playlists, albums, artists, genres
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+    var symbol: String {
+        switch self {
+        case .songs: "music.note"; case .liked: "heart.fill"; case .playlists: "music.note.list"
+        case .albums: "square.stack"; case .artists: "music.mic"; case .genres: "guitars"
+        }
+    }
+}
+
 struct LibraryView: View {
     @Environment(WatchSessionManager.self) private var session
     @Environment(WatchStorage.self) private var storage
     @Environment(WatchPlayer.self) private var player
     @State private var showSearch = false
+    @AppStorage("watch.tab") private var tabRaw = WatchTab.playlists.rawValue
 
     private var prefs: WatchPrefs { session.prefs }
+    private var tab: WatchTab { WatchTab(rawValue: tabRaw) ?? .playlists }
+    /// Phone in range: show your whole library. Otherwise: downloads only.
+    private var online: Bool { session.isReachable }
 
     private var entries: [LibraryEntry] {
-        var out = session.phonePlaylists.map { LibraryEntry(id: $0.id, name: $0.name, count: $0.songCount, accentHex: $0.accentHex) }
+        var out = online ? session.phonePlaylists.map { LibraryEntry(id: $0.id, name: $0.name, count: $0.songCount, accentHex: $0.accentHex) } : []
         for m in storage.manifests where !out.contains(where: { $0.id == m.id }) {
             out.append(LibraryEntry(id: m.id, name: m.name, count: m.items.count, accentHex: m.accentHex))
         }
@@ -392,12 +411,18 @@ struct LibraryView: View {
         case .name: out.sort { a, b in a.id == LibrarySnapshot.likedSongsID || (b.id != LibrarySnapshot.likedSongsID && a.name.localizedStandardCompare(b.name) == .orderedAscending) }
         case .downloadedFirst: out = out.filter { downloaded.contains($0.id) } + out.filter { !downloaded.contains($0.id) }
         }
-        return out
+        return tab == .playlists ? out.filter { $0.id != LibrarySnapshot.likedSongsID } : out
+    }
+
+    /// Downloaded songs, each once.
+    private var downloadedItems: [WatchSyncManifest.Item] {
+        var seen = Set<SongID>()
+        return storage.manifests.flatMap { storage.availableItems(in: $0) }.filter { seen.insert($0.id).inserted }
     }
 
     var body: some View {
         Group {
-            if prefs.layout == .grid { grid } else { list }
+            if tab == .playlists && (prefs.layout == .grid || prefs.layout == .bigGrid) { grid } else { list }
         }
         .navigationTitle("Library")
         .toolbar {
@@ -406,81 +431,224 @@ struct LibraryView: View {
                     .accessibilityLabel("Search")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink { WatchSettingsView() } label: { Image(systemName: "gearshape") }
-                    .accessibilityLabel("Settings")
+                Button { player.playAllDownloads(); WatchRouter.shared.page = .nowPlaying } label: { Image(systemName: "shuffle") }
+                    .disabled(storage.downloadedSongCount == 0)
+                    .accessibilityLabel("Shuffle downloads")
             }
         }
         .sheet(isPresented: $showSearch) { NavigationStack { SearchSheet() } }
         .navigationDestination(for: LibraryEntry.self) { PlaylistPage(entry: $0) }
-        .onAppear {
-            if session.isReachable { session.refreshPlaylists() }
-            session.loadCovers(entries.map(\.id))
+        .navigationDestination(for: GroupRef.self) { GroupPage(ref: $0) }
+        .onAppear { refresh() }
+        .onChange(of: tabRaw) { _, _ in refresh() }
+        .onChange(of: session.isReachable) { _, _ in refresh() }
+    }
+
+    private func refresh() {
+        guard online else { return }
+        switch tab {
+        case .playlists: session.refreshPlaylists(); session.loadCovers(entries.map(\.id))
+        case .songs, .liked, .albums, .artists, .genres: session.browse(tab.rawValue)
         }
     }
 
-    private var shuffleButton: some View {
-        Button { player.playAllDownloads(); WatchRouter.shared.page = .nowPlaying } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "shuffle").font(.system(size: 14, weight: .bold)).foregroundStyle(.black)
-                    .frame(width: 30, height: 30).background(watchAccent, in: Circle())
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Shuffle downloads").font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                    Text("\(storage.downloadedSongCount) songs").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+    // MARK: Tabs row
+
+    private var tabsRow: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    ForEach(WatchTab.allCases) { t in
+                        Button { tabRaw = t.rawValue } label: {
+                            Text(t.label).font(.system(size: 13, weight: .semibold))
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(t == tab ? watchAccent : Color.white.opacity(0.12), in: Capsule())
+                                .foregroundStyle(t == tab ? Color.black : .white)
+                        }
+                        .buttonStyle(.plain)
+                        .id(t)
+                    }
                 }
-                Spacer(minLength: 0)
+                .padding(.horizontal, 2)
             }
+            .onAppear { proxy.scrollTo(tab, anchor: .center) }
         }
     }
 
-    private var empty: some View {
-        VStack(spacing: 4) {
-            Image(systemName: "iphone").foregroundStyle(.secondary)
-            Text(prefs.downloadedOnly ? "Nothing downloaded yet." : "Open Da Barre on your iPhone once to load your library.")
-                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
+    private var offlineNote: some View {
+        Label("iPhone not nearby: showing downloads", systemImage: "iphone.slash")
+            .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
     }
+
+    // MARK: List (compact / list, and every non-playlist tab)
 
     private var list: some View {
         List {
-            if prefs.showShuffleDownloads && !storage.downloadedSongCount == 0 { shuffleButton }
-            ForEach(entries) { e in
-                NavigationLink(value: e) { LibraryRow(entry: e, showCount: prefs.showSongCounts) }
+            tabsRow.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 2, trailing: 0))
+            if !online { offlineNote.listRowBackground(Color.clear) }
+            switch tab {
+            case .playlists:
+                ForEach(entries) { e in
+                    NavigationLink(value: e) { LibraryRow(entry: e, showCount: prefs.showSongCounts, compact: prefs.layout == .compact) }
+                }
+                if entries.isEmpty { empty("No playlists here yet.") }
+            case .songs, .liked:
+                songRows
+            case .albums, .artists, .genres:
+                groupRows
             }
-            if entries.isEmpty { empty.listRowBackground(Color.clear) }
-            if !storage.manifests.isEmpty {
-                NavigationLink { StorageView() } label: {
-                    Label(ByteCountFormatter.string(fromByteCount: storage.usedBytes, countStyle: .file) + " downloaded", systemImage: "internaldrive")
-                        .font(.system(size: 13)).lineLimit(1)
+            NavigationLink { WatchSettingsView() } label: {
+                Label("Settings", systemImage: "gearshape").font(.system(size: 13))
+            }
+        }
+    }
+
+    @ViewBuilder private var songRows: some View {
+        if online {
+            let rows = session.browseRows[tab.rawValue] ?? []
+            if rows.isEmpty { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
+            ForEach(rows) { r in
+                Button { session.playSongsOnPhone(rows.map(\.id), start: r.id); WatchRouter.shared.page = .nowPlaying } label: {
+                    SongRow(title: r.title, artist: r.subtitle, downloaded: storage.files[r.id] != nil,
+                            playing: session.phoneNowPlaying.songID == r.id && !player.isActive, compact: prefs.layout == .compact)
+                }
+            }
+        } else {
+            let items = tab == .liked
+                ? (storage.manifests.first { $0.id == LibrarySnapshot.likedSongsID }.map { storage.availableItems(in: $0) } ?? [])
+                : downloadedItems.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            if items.isEmpty { empty(tab == .liked ? "Download Liked Songs to have them here." : "Nothing downloaded yet.") }
+            ForEach(items) { i in
+                Button { playDownloaded(items, start: i.id, name: tab.label) } label: {
+                    SongRow(title: i.title, artist: i.artist, downloaded: true, playing: player.current?.id == i.id, compact: prefs.layout == .compact)
                 }
             }
         }
     }
 
+    @ViewBuilder private var groupRows: some View {
+        let groups: [WatchBrowseRow] = online ? (session.browseRows[tab.rawValue] ?? []) : offlineGroups(tab)
+        if online && session.browseRows[tab.rawValue] == nil { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
+        if groups.isEmpty && (!online || session.browseRows[tab.rawValue] != nil) { empty(online ? "Nothing here yet." : "Nothing downloaded yet.") }
+        ForEach(groups) { g in
+            NavigationLink(value: GroupRef(kind: tab.rawValue, key: g.id, title: g.title)) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(g.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                    if prefs.layout != .compact {
+                        Text([g.subtitle, prefs.showSongCounts ? "\(g.count) songs" : ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Albums / artists / genres from what's downloaded.
+    private func offlineGroups(_ t: WatchTab) -> [WatchBrowseRow] {
+        var g: [String: (sub: String, n: Int)] = [:]
+        for i in downloadedItems {
+            guard let k = GroupRef.key(t.rawValue, i) else { continue }
+            g[k, default: (t == .albums ? i.artist : "", 0)].n += 1
+        }
+        return g.map { WatchBrowseRow(id: $0.key, title: $0.key.components(separatedBy: "\u{1F}")[0], subtitle: $0.value.sub, count: $0.value.n) }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    private func playDownloaded(_ items: [WatchSyncManifest.Item], start: SongID, name: String) {
+        player.play(WatchSyncManifest(id: "tab-\(tab.rawValue)", name: name, accentHex: AccentPalette.defaultHex, items: items), startAt: start)
+        WatchRouter.shared.page = .nowPlaying
+    }
+
+    private func empty(_ text: String) -> some View {
+        Text(text).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).multilineTextAlignment(.center)
+            .listRowBackground(Color.clear)
+    }
+
+    // MARK: Grid / large grid (playlists tab)
+
     private var grid: some View {
-        let cols = Array(repeating: GridItem(.flexible(), spacing: 6), count: max(2, min(3, prefs.gridColumns)))
+        let cols = Array(repeating: GridItem(.flexible(), spacing: 6), count: prefs.layout == .bigGrid ? 2 : 3)
         return ScrollView {
             VStack(spacing: 8) {
-                if prefs.showShuffleDownloads && !storage.downloadedSongCount == 0 {
-                    shuffleButton.buttonStyle(.plain)
-                        .padding(8).background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
+                tabsRow
+                if !online { offlineNote }
                 LazyVGrid(columns: cols, spacing: 8) {
                     ForEach(entries) { e in
                         NavigationLink(value: e) { GridTile(entry: e, columns: cols.count, showCount: prefs.showSongCounts) }
                             .buttonStyle(.plain)
                     }
                 }
-                if entries.isEmpty { empty }
-                if !storage.manifests.isEmpty {
-                    NavigationLink { StorageView() } label: {
-                        Label(ByteCountFormatter.string(fromByteCount: storage.usedBytes, countStyle: .file) + " downloaded", systemImage: "internaldrive")
-                            .font(.system(size: 13)).lineLimit(1).frame(maxWidth: .infinity)
-                    }
+                if entries.isEmpty { Text("No playlists here yet.").font(.footnote).foregroundStyle(.secondary) }
+                NavigationLink { WatchSettingsView() } label: {
+                    Label("Settings", systemImage: "gearshape").font(.system(size: 13)).frame(maxWidth: .infinity)
                 }
             }
             .padding(.horizontal, 2)
         }
+    }
+}
+
+/// An album / artist / genre opened from the library tabs.
+struct GroupRef: Hashable {
+    let kind: String, key: String, title: String
+
+    /// Same grouping as the phone (album + main artist / main artist / genre).
+    static func key(_ kind: String, _ i: WatchSyncManifest.Item) -> String? {
+        let artist = i.artist.components(separatedBy: CharacterSet(charactersIn: ",&;")).first?.trimmingCharacters(in: .whitespaces) ?? i.artist
+        switch kind {
+        case "albums": return (i.album ?? "").isEmpty ? nil : (i.album ?? "") + "\u{1F}" + artist
+        case "artists": return artist.isEmpty ? nil : artist
+        case "genres": return (i.genre ?? "").isEmpty ? nil : i.genre
+        default: return nil
+        }
+    }
+}
+
+struct GroupPage: View {
+    @Environment(WatchSessionManager.self) private var session
+    @Environment(WatchStorage.self) private var storage
+    @Environment(WatchPlayer.self) private var player
+    let ref: GroupRef
+
+    private var online: Bool { session.isReachable }
+    private var downloaded: [WatchSyncManifest.Item] {
+        var seen = Set<SongID>()
+        return storage.manifests.flatMap { storage.availableItems(in: $0) }
+            .filter { GroupRef.key(ref.kind, $0) == ref.key && seen.insert($0.id).inserted }
+    }
+    private var items: [WatchSyncManifest.Item] { online ? (session.tracks[ref.kind + "|" + ref.key] ?? []) : downloaded }
+
+    var body: some View {
+        List {
+            HStack(spacing: 6) {
+                Tile(symbol: "play.fill", label: "Play", on: false) { play(start: nil, shuffle: false) }
+                Tile(symbol: "shuffle", label: "Shuffle", on: false) { play(start: nil, shuffle: true) }
+            }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
+            if online && session.tracks[ref.kind + "|" + ref.key] == nil { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
+            ForEach(items) { i in
+                Button { play(start: i.id, shuffle: false) } label: {
+                    SongRow(title: i.title, artist: i.artist, downloaded: storage.files[i.id] != nil,
+                            playing: player.current?.id == i.id || (!player.isActive && session.phoneNowPlaying.songID == i.id))
+                }
+            }
+        }
+        .navigationTitle(ref.title)
+        .onAppear { if online { session.browseGroup(ref.kind, ref.key) } }
+    }
+
+    private func play(start: SongID?, shuffle: Bool) {
+        let list = shuffle ? items.shuffled() : items
+        guard !list.isEmpty else { return }
+        if online && !player.isActive {
+            session.playSongsOnPhone(list.map(\.id), start: start ?? list.first?.id)
+        } else {
+            let here = list.filter { storage.files[$0.id] != nil }
+            guard !here.isEmpty else { return }
+            player.play(WatchSyncManifest(id: "group-\(ref.key)", name: ref.title, accentHex: AccentPalette.defaultHex, items: here), startAt: start)
+        }
+        WatchRouter.shared.page = .nowPlaying
     }
 }
 
@@ -567,12 +735,13 @@ struct LibraryRow: View {
     @Environment(WatchStorage.self) private var storage
     let entry: LibraryEntry
     var showCount = true
+    var compact = false
     var body: some View {
         HStack(spacing: 8) {
-            PlaylistCover(id: entry.id, hex: entry.accentHex, size: 34)
+            PlaylistCover(id: entry.id, hex: entry.accentHex, size: compact ? 22 : 34)
             VStack(alignment: .leading, spacing: 1) {
                 Text(entry.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                if showCount || status != nil {
+                if !compact && (showCount || status != nil) {
                     HStack(spacing: 3) {
                         if let st = status { Image(systemName: st).font(.system(size: 10)).foregroundStyle(watchAccent) }
                         if showCount { Text("\(entry.count) songs").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1) }

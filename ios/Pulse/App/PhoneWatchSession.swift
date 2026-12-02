@@ -106,7 +106,8 @@ final class PhoneWatchSession: NSObject {
         let ids = isLiked ? library.likedSongIDs : library.db.songIDs(in: .playlist(playlistID))
         let songs = ids.compactMap { library.song($0) }
         let items = songs.map { WatchSyncManifest.Item(id: $0.id, title: $0.title, artist: $0.displayArtist,
-                                                       duration: $0.duration, fileName: $0.id) }   // watch adds the extension it receives
+                                                       duration: $0.duration, fileName: $0.id,
+                                                       album: $0.album.isEmpty ? nil : $0.album, genre: $0.genre.isEmpty ? nil : $0.genre) }   // watch adds the extension it receives
         let accent = isLiked ? "#ff4f8b" : AccentPalette.tuned(library.accentHex(forArtwork: library.artworkKey(for: .playlist(playlistID)))).hex
         let manifest = WatchSyncManifest(id: playlistID, name: name, accentHex: accent, items: items)
         if let data = WatchCoding.encode(manifest) { s.transferUserInfo([WatchKeys.manifest: data]) }
@@ -129,6 +130,46 @@ final class PhoneWatchSession: NSObject {
                 }
             }
         }
+    }
+
+    // MARK: Library tabs on the watch
+
+    private static func groupKey(_ kind: String, _ s: Song) -> String? {
+        switch kind {
+        case "albums": return s.album.isEmpty || s.albumIsGuess ? nil : s.album + "\u{1F}" + TextNormalizer.primaryArtist(s.displayArtist)
+        case "artists": let a = TextNormalizer.primaryArtist(s.displayArtist); return a.isEmpty ? nil : a
+        case "genres": return s.genre.isEmpty ? nil : s.genre
+        default: return nil
+        }
+    }
+
+    private func browseRows(_ kind: String) -> [WatchBrowseRow] {
+        guard let lib = services?.library else { return [] }
+        let songs = lib.db.songs.values.filter { $0.rootID != LibraryStore.extraRootID }
+        switch kind {
+        case "songs":
+            return songs.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }.prefix(600)
+                .map { WatchBrowseRow(id: $0.id, title: $0.title, subtitle: $0.displayArtist) }
+        case "liked":
+            return lib.likedSongIDs.prefix(600).compactMap { lib.song($0) }
+                .map { WatchBrowseRow(id: $0.id, title: $0.title, subtitle: $0.displayArtist) }
+        default:
+            var groups: [String: (title: String, sub: String, n: Int)] = [:]
+            for s in songs {
+                guard let k = Self.groupKey(kind, s) else { continue }
+                let parts = k.components(separatedBy: "\u{1F}")
+                groups[k, default: (parts[0], parts.count > 1 ? parts[1] : "", 0)].n += 1
+            }
+            return groups.map { WatchBrowseRow(id: $0.key, title: $0.value.title, subtitle: $0.value.sub, count: $0.value.n) }
+                .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        }
+    }
+
+    private func groupSongs(_ value: String) -> [Song] {
+        guard let lib = services?.library, let bar = value.firstIndex(of: "|") else { return [] }
+        let kind = String(value[..<bar]), key = String(value[value.index(after: bar)...])
+        return lib.db.songs.values.filter { Self.groupKey(kind, $0) == key }
+            .sorted { ($0.discNumber, $0.trackNumber, $0.title) < ($1.discNumber, $1.trackNumber, $1.title) }
     }
 
     // MARK: Watch -> phone
@@ -166,7 +207,8 @@ final class PhoneWatchSession: NSObject {
             let lib = services.library
             let ids = id == LibrarySnapshot.likedSongsID ? lib.likedSongIDs : lib.db.songIDs(in: .playlist(id))
             let items = ids.prefix(300).compactMap { lib.song($0) }.map {
-                WatchSyncManifest.Item(id: $0.id, title: $0.title, artist: $0.displayArtist, duration: $0.duration, fileName: $0.id)
+                WatchSyncManifest.Item(id: $0.id, title: $0.title, artist: $0.displayArtist, duration: $0.duration, fileName: $0.id,
+                                       album: $0.album.isEmpty ? nil : $0.album, genre: $0.genre.isEmpty ? nil : $0.genre)
             }
             var reply: [String: Any] = WatchCoding.encode(items).map { [WatchKeys.tracks: $0] } ?? [:]
             reply[WatchKeys.value] = id
@@ -181,6 +223,24 @@ final class PhoneWatchSession: NSObject {
             return [WatchKeys.covers: out]
         case .toggleLikeSong: if let id = message[WatchKeys.value] as? String { services.library.toggleLike(id) }
         case .cancelSync: if let id = message[WatchKeys.value] as? String { cancelSync(id) }
+        case .browse:
+            guard let kind = message[WatchKeys.value] as? String else { return [:] }
+            var reply: [String: Any] = WatchCoding.encode(browseRows(kind)).map { [WatchKeys.rows: $0] } ?? [:]
+            reply[WatchKeys.value] = kind
+            return reply
+        case .browseGroup:
+            guard let v = message[WatchKeys.value] as? String else { return [:] }
+            let items = groupSongs(v).prefix(400).map { s in
+                WatchSyncManifest.Item(id: s.id, title: s.title, artist: s.displayArtist, duration: s.duration, fileName: s.id,
+                                       album: s.album.isEmpty ? nil : s.album, genre: s.genre.isEmpty ? nil : s.genre)
+            }
+            var reply: [String: Any] = WatchCoding.encode(Array(items)).map { [WatchKeys.tracks: $0] } ?? [:]
+            reply[WatchKeys.value] = v
+            return reply
+        case .playSongs:
+            guard let ids = message[WatchKeys.value] as? [String], !ids.isEmpty else { return [:] }
+            let start = (message[WatchKeys.fileSongID] as? String).flatMap { ids.firstIndex(of: $0) } ?? 0
+            player.play(ids, startingAt: start, from: PlaybackSource(kind: .watch, label: "From your watch"), shuffle: false)
         case .toggleShuffle: player.toggleShuffle()
         case .cycleRepeat: player.cycleRepeat()
         }

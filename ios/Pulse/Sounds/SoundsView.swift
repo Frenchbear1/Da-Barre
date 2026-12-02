@@ -22,7 +22,7 @@ struct SoundsView: View {
             }
             .padding(.top, 8)
         }
-        .navigationTitle("Sounds")
+        .tabTitle("Sounds")
         .searchable(text: $query, prompt: "Search Freesound")
         .onSubmit(of: .search) { if !query.trimmingCharacters(in: .whitespaces).isEmpty { searched = query } }
         .navigationDestination(item: $searched) { q in SoundResultsView(category: .search, query: q, title: "“\(q)”") }

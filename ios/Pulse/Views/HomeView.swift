@@ -58,7 +58,7 @@ struct HomeView: View {
                 .padding(.vertical)
             }
         }
-        .navigationTitle(greeting)
+        .tabTitle(greeting)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { player.play(Array(library.db.songs.keys), from: .allSongs, shuffle: true) } label: {

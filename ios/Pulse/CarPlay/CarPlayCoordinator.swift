@@ -25,6 +25,15 @@ final class CarPlayCoordinator: NSObject {
     private let lyricsScreen = CarPlayLyrics()
     /// Settings > CarPlay > Browse layout. "covers" shows playlists/albums as horizontal rows of cover art.
     private var coversLayout: Bool { UserDefaults.standard.string(forKey: "carplay.layout") == "covers" }
+    /// Compact: one line per row, no pictures (fits the most on the car's screen).
+    private var compactLayout: Bool { UserDefaults.standard.string(forKey: "carplay.layout") == "compact" }
+
+    /// A list row in the chosen layout (Compact drops the picture and second line).
+    private func listItem(text: String?, detailText: String?, image: UIImage?, accessoryImage: UIImage? = nil, accessoryType: CPListItemAccessoryType = .none) -> CPListItem {
+        compactLayout
+            ? CPListItem(text: text, detailText: nil, image: nil, accessoryImage: accessoryImage, accessoryType: accessoryType)
+            : CPListItem(text: text, detailText: detailText, image: image, accessoryImage: accessoryImage, accessoryType: accessoryType)
+    }
     private var defaultsObserver: NSObjectProtocol?
     private var session: CPSessionConfiguration?
     /// Player for videos started from CarPlay (kept alive here; AirPlay carries it to the car screen).
@@ -112,7 +121,7 @@ final class CarPlayCoordinator: NSObject {
     /// Now Playing tab: the current song (tap to open the full player), then Up Next.
     private func nowTabSections() -> [CPListSection] {
         guard let s = player.currentSong else { return [] }
-        let cur = CPListItem(text: s.title, detailText: s.displayArtist, image: artwork(s.artworkKey))
+        let cur = listItem(text: s.title, detailText: s.displayArtist, image: artwork(s.artworkKey))
         cur.isPlaying = true
         cur.playingIndicatorLocation = .trailing
         cur.accessoryType = .disclosureIndicator
@@ -172,7 +181,7 @@ final class CarPlayCoordinator: NSObject {
         let name = library.db.name(of: item)
         guard !name.isEmpty else { return nil }
         let count = library.db.songIDs(in: item).count
-        let row = CPListItem(text: name, detailText: item.isFolder ? "Folder" : "\(count) songs",
+        let row = listItem(text: name, detailText: item.isFolder ? "Folder" : "\(count) songs",
                              image: artwork(library.artworkKey(for: item)) ?? UIImage(systemName: item.isFolder ? "folder.fill" : "music.note.list"))
         row.accessoryType = .disclosureIndicator
         row.handler = { [weak self] _, done in self?.openItem(item); done() }
@@ -273,7 +282,7 @@ final class CarPlayCoordinator: NSObject {
             return CPListTemplate(title: "Albums", sections: [CPListSection(items: coverRows("Albums", covers))])
         }
         let rows = capped(library.index.albums).map { a -> CPListItem in
-            let r = CPListItem(text: a.name, detailText: a.artist, image: artwork(a.artworkKey))
+            let r = listItem(text: a.name, detailText: a.artist, image: artwork(a.artworkKey))
             r.accessoryType = .disclosureIndicator
             r.handler = { [weak self] _, done in
                 guard let self else { done(); return }
@@ -298,7 +307,7 @@ final class CarPlayCoordinator: NSObject {
             return CPListTemplate(title: "Artists", sections: [CPListSection(items: coverRows("Artists", covers))])
         }
         let rows = capped(library.index.artists).map { a -> CPListItem in
-            let r = CPListItem(text: a.name, detailText: "\(a.songIDs.count) songs", image: artwork(a.artworkKey))
+            let r = listItem(text: a.name, detailText: "\(a.songIDs.count) songs", image: artwork(a.artworkKey))
             r.accessoryType = .disclosureIndicator
             r.handler = { [weak self] _, done in
                 guard let self else { done(); return }
@@ -326,7 +335,7 @@ final class CarPlayCoordinator: NSObject {
         let vids = capped(lib.items.sorted { $0.modified > $1.modified })
         let rows = vids.map { v -> CPListItem in
             let mins = Int(v.duration / 60)
-            let r = CPListItem(text: v.name, detailText: v.duration > 0 ? "\(mins) min" : nil, image: UIImage(systemName: "film"))
+            let r = listItem(text: v.name, detailText: v.duration > 0 ? "\(mins) min" : nil, image: UIImage(systemName: "film"))
             r.handler = { [weak self] _, done in self?.playVideo(v); done() }
             Task { if let img = await lib.thumbnail(v) { r.setImage(img) } }
             return r
@@ -350,7 +359,7 @@ final class CarPlayCoordinator: NSObject {
     // MARK: Rows
 
     private func songRow(_ s: Song, list: [SongID], index: Int, source: PlaybackSource) -> CPListItem {
-        let r = CPListItem(text: s.title, detailText: s.displayArtist, image: artwork(s.artworkKey))
+        let r = listItem(text: s.title, detailText: s.displayArtist, image: artwork(s.artworkKey))
         r.isPlaying = player.currentSongID == s.id
         r.playingIndicatorLocation = .trailing
         r.handler = { [weak self] _, done in
@@ -430,13 +439,13 @@ final class CarPlayCoordinator: NSObject {
         let q = player.queue
         let upNext = q.upNext.enumerated().compactMap { i, id -> CPListItem? in
             guard let s = library.song(id) else { return nil }
-            let r = CPListItem(text: s.title, detailText: s.displayArtist, image: artwork(s.artworkKey))
+            let r = listItem(text: s.title, detailText: s.displayArtist, image: artwork(s.artworkKey))
             r.handler = { [weak self] _, done in self?.player.jumpToUpNext(i); self?.interface?.popTemplate(animated: true, completion: nil); done() }
             return r
         }
         let rest = q.upcoming(max: 60).compactMap { e -> CPListItem? in
             guard let s = library.song(e.id) else { return nil }
-            let r = CPListItem(text: s.title, detailText: s.displayArtist, image: artwork(s.artworkKey))
+            let r = listItem(text: s.title, detailText: s.displayArtist, image: artwork(s.artworkKey))
             r.handler = { [weak self] _, done in self?.player.jumpToContext(orderPosition: e.orderPosition); self?.interface?.popTemplate(animated: true, completion: nil); done() }
             return r
         }

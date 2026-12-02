@@ -8,53 +8,73 @@ struct LibraryView: View {
     @Environment(AppServices.self) private var services
     @State private var newName = ""
     @State private var creating: CreateKind?
+    @AppStorage("library.tab") private var tabRaw = LibraryTab.playlists.rawValue
     enum CreateKind: Identifiable { case playlist, folder; var id: Self { self } }
 
+    /// Filter tabs across the top of Library (same order as the watch, plus Videos and Folders).
+    enum LibraryTab: String, CaseIterable, Identifiable {
+        case songs, liked, playlists, albums, artists, genres, videos, folders
+        var id: String { rawValue }
+        var label: String { rawValue.capitalized }
+        var route: Route? {
+            switch self {
+            case .songs: .songs; case .liked: .liked; case .playlists: nil; case .albums: .albums
+            case .artists: .artists; case .genres: .genres; case .videos: .videos; case .folders: .diskFolders
+            }
+        }
+    }
+    private var tab: LibraryTab { LibraryTab(rawValue: tabRaw) ?? .playlists }
+
     var body: some View {
-        LibraryItemsList(folderID: nil, title: "Library", header: AnyView(chips))
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button { creating = .playlist } label: { Label("New Playlist", systemImage: "music.note.list") }
-                        Button { creating = .folder } label: { Label("New Folder", systemImage: "folder.badge.plus") }
-                    } label: { Image(systemName: "plus") }
-                }
+        Group {
+            if let r = tab.route { RouteView(route: r) }
+            else { LibraryItemsList(folderID: nil, title: "Library") }
+        }
+        .id(tab)
+        .safeAreaInset(edge: .top, spacing: 0) { tabsRow }
+        .tabTitle("Library")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { creating = .playlist } label: { Label("New Playlist", systemImage: "music.note.list") }
+                    Button { creating = .folder } label: { Label("New Folder", systemImage: "folder.badge.plus") }
+                } label: { Image(systemName: "plus") }
             }
-            .alert(creating == .folder ? "New folder" : "New playlist", isPresented: Binding(get: { creating != nil }, set: { if !$0 { creating = nil } })) {
-                TextField("Name", text: $newName)
-                Button("Create") {
-                    let isFolder = creating == .folder
-                    let name = newName.isEmpty ? (isFolder ? "New folder" : "New playlist") : newName
-                    library.mutate { db in
-                        if isFolder { _ = db.createFolder(named: name) } else { _ = db.createPlaylist(named: name) }
+        }
+        .alert(creating == .folder ? "New folder" : "New playlist", isPresented: Binding(get: { creating != nil }, set: { if !$0 { creating = nil } })) {
+            TextField("Name", text: $newName)
+            Button("Create") {
+                let isFolder = creating == .folder
+                let name = newName.isEmpty ? (isFolder ? "New folder" : "New playlist") : newName
+                library.mutate { db in
+                    if isFolder { _ = db.createFolder(named: name) } else { _ = db.createPlaylist(named: name) }
+                }
+                newName = ""
+                tabRaw = LibraryTab.playlists.rawValue
+            }
+            Button("Cancel", role: .cancel) { newName = "" }
+        }
+    }
+
+    private var tabsRow: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(LibraryTab.allCases) { t in
+                        Button { withAnimation(.snappy(duration: 0.2)) { tabRaw = t.rawValue } } label: {
+                            Text(t.label).font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 14).padding(.vertical, 7)
+                                .background(t == tab ? AnyShapeStyle(.tint) : AnyShapeStyle(.white.opacity(0.1)), in: Capsule())
+                                .foregroundStyle(t == tab ? AnyShapeStyle(services.theme.accentInk) : AnyShapeStyle(.primary))
+                        }
+                        .buttonStyle(.plain)
+                        .id(t)
                     }
-                    newName = ""
                 }
-                Button("Cancel", role: .cancel) { newName = "" }
+                .padding(.horizontal).padding(.vertical, 6)
             }
-    }
-
-    private var chips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                chip("Songs", "music.note", .songs)
-                chip("Albums", "square.stack", .albums)
-                chip("Artists", "music.mic", .artists)
-                chip("Genres", "guitars", .genres)
-                chip("Folders", "folder", .diskFolders)
-                chip("Liked", "heart", .liked)
-                chip("Videos", "film", .videos)
-            }
-            .padding(.horizontal)
+            .onAppear { proxy.scrollTo(tab, anchor: .center) }
         }
-    }
-
-    private func chip(_ title: String, _ symbol: String, _ route: Route) -> some View {
-        NavigationLink(value: route) {
-            Label(title, systemImage: symbol).font(.subheadline.weight(.medium))
-                .padding(.horizontal, 14).padding(.vertical, 8).glass(radius: 999)
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -74,14 +94,21 @@ struct LibraryItemsList: View {
     var body: some View {
         @Bindable var services = services
         let items = sortedItems
+        let layout = services.appearance.libraryLayout
         Group {
-            if services.appearance.libraryGrid {
+            if layout == .grid || layout == .bigGrid {
                 ScrollView {
                     header?.padding(.vertical, 8)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 18) {
+                    // Grid: 3 across on iPhone; Large grid: 2 across (more on iPad).
+                    let min: CGFloat = layout == .grid ? 104 : 160
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: min), spacing: 12)], spacing: 16) {
                         ForEach(items, id: \.self) { item in
                             NavigationLink(value: route(item)) {
-                                Card(title: library.db.name(of: item), subtitle: subtitle(item), width: 160) { LibraryItemArtwork(item: item, radius: 14) }
+                                VStack(alignment: .leading, spacing: 5) {
+                                    LibraryItemArtwork(item: item, radius: layout == .grid ? 10 : 14).aspectRatio(1, contentMode: .fit)
+                                    Text(library.db.name(of: item)).font(layout == .grid ? .caption.weight(.semibold) : .subheadline.weight(.semibold)).lineLimit(1)
+                                    if layout == .bigGrid { Text(subtitle(item)).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                                }
                             }
                             .buttonStyle(.plain)
                             .contextMenu { itemMenu(item) }
@@ -94,14 +121,25 @@ struct LibraryItemsList: View {
                     if let header { header.listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden) }
                     ForEach(items, id: \.self) { item in
                         NavigationLink(value: route(item)) {
-                            HStack(spacing: 12) {
-                                LibraryItemArtwork(item: item, radius: 8).frame(width: 52, height: 52)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(library.db.name(of: item)).font(.body.weight(.medium)).lineLimit(1)
-                                    Text(subtitle(item)).font(.subheadline).foregroundStyle(.secondary)
+                            if layout == .compact {
+                                // Compact: small cover, one line, count on the right.
+                                HStack(spacing: 10) {
+                                    LibraryItemArtwork(item: item, radius: 5).frame(width: 30, height: 30)
+                                    Text(library.db.name(of: item)).font(.subheadline.weight(.medium)).lineLimit(1)
+                                    Spacer(minLength: 6)
+                                    Text(countText(item)).font(.caption).foregroundStyle(.secondary)
+                                }
+                            } else {
+                                HStack(spacing: 12) {
+                                    LibraryItemArtwork(item: item, radius: 8).frame(width: 52, height: 52)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(library.db.name(of: item)).font(.body.weight(.medium)).lineLimit(1)
+                                        Text(subtitle(item)).font(.subheadline).foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                         }
+                        .listRowInsets(layout == .compact ? EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16) : nil)
                         .contextMenu { itemMenu(item) }
                         .listRowBackground(Color.clear)
                     }
@@ -122,7 +160,9 @@ struct LibraryItemsList: View {
                     Picker("Sort", selection: $services.appearance.librarySort) {
                         ForEach(LibrarySort.allCases) { Text($0.label).tag($0) }
                     }
-                    Toggle(isOn: $services.appearance.libraryGrid) { Label("Grid", systemImage: "square.grid.2x2") }
+                    Picker("View", selection: $services.appearance.libraryLayout) {
+                        ForEach(LibraryLayout.allCases) { Label($0.label, systemImage: $0.symbol).tag($0) }
+                    }
                     if services.appearance.librarySort == .custom { EditButton() }
                 } label: { Image(systemName: "arrow.up.arrow.down") }
             }
@@ -150,6 +190,13 @@ struct LibraryItemsList: View {
     }
 
     private func route(_ item: LibraryItemID) -> Route { item.isFolder ? .folder(item.rawID) : .playlist(item.rawID) }
+
+    private func countText(_ item: LibraryItemID) -> String {
+        switch item {
+        case .folder(let id): "\(library.db.folders[id]?.children.count ?? 0)"
+        case .playlist: "\(library.db.songIDs(in: item).count)"
+        }
+    }
 
     private func subtitle(_ item: LibraryItemID) -> String {
         switch item {

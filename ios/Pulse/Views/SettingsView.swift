@@ -155,7 +155,8 @@ struct SettingsView: View {
                     Text("Picks up the song you were on, or shuffles your library if nothing was playing.")
                 }
                 Picker("Browse layout", selection: $carLayout) {
-                    Text("Lists").tag("list")
+                    Text("Compact").tag("compact")
+                    Text("List").tag("list")
                     Text("Covers").tag("covers")
                 }
                 Toggle("Delay buttons on CarPlay lyrics", isOn: $carDelayControls)
@@ -182,7 +183,7 @@ struct SettingsView: View {
         }
         .listRowBackground(services.theme.surface) }
         .scrollContentBackground(.hidden)
-        .navigationTitle("Settings")
+        .tabTitle("Settings")
         .sheet(isPresented: $showFreesoundGuide) { FreesoundSetupSheet() }
         .fileImporter(isPresented: Binding(get: { importer != nil }, set: { if !$0 { importer = nil } }),
                       allowedContentTypes: (importer ?? lastImporter).types,

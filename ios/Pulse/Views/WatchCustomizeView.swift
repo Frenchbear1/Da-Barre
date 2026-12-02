@@ -12,19 +12,14 @@ struct WatchCustomizeView: View {
                 WatchPreview(prefs: watch.prefs).frame(maxWidth: .infinity).listRowBackground(Color.clear)
             }
             Section("Library") {
-                Picker("Layout", selection: $watch.prefs.layout) {
-                    Text("List").tag(WatchPrefs.Layout.list)
-                    Text("Grid").tag(WatchPrefs.Layout.grid)
+                Picker("View", selection: $watch.prefs.layout) {
+                    ForEach(WatchPrefs.Layout.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                if watch.prefs.layout == .grid {
-                    Stepper("Covers per row: \(watch.prefs.gridColumns)", value: $watch.prefs.gridColumns, in: 2...3)
-                }
                 Picker("Order", selection: $watch.prefs.sort) {
                     ForEach(WatchPrefs.Sort.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 Toggle("Only downloaded playlists", isOn: $watch.prefs.downloadedOnly)
-                Toggle("Shuffle downloads button", isOn: $watch.prefs.showShuffleDownloads)
                 Toggle("Song counts", isOn: $watch.prefs.showSongCounts)
             }
             Section("Now Playing") {
@@ -58,20 +53,21 @@ private struct WatchPreview: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack { Image(systemName: "magnifyingglass").font(.caption2); Spacer(); Text("9:41").font(.caption2.bold()) }
                     Text("Library").font(.caption.bold())
-                    if prefs.layout == .grid {
-                        let cols = Array(repeating: GridItem(.flexible(), spacing: 5), count: prefs.gridColumns)
+                    if prefs.layout == .grid || prefs.layout == .bigGrid {
+                        let cols = Array(repeating: GridItem(.flexible(), spacing: 5), count: prefs.layout == .bigGrid ? 2 : 3)
                         LazyVGrid(columns: cols, spacing: 5) {
-                            ForEach(0..<(prefs.gridColumns * 2), id: \.self) { i in
+                            ForEach(0..<(cols.count * 2), id: \.self) { i in
                                 RoundedRectangle(cornerRadius: 6).fill(Color(hue: Double(i) / 7, saturation: 0.55, brightness: 0.7)).aspectRatio(1, contentMode: .fit)
                             }
                         }
                     } else {
-                        ForEach(0..<3, id: \.self) { i in
+                        ForEach(0..<(prefs.layout == .compact ? 5 : 3), id: \.self) { i in
                             HStack(spacing: 6) {
-                                RoundedRectangle(cornerRadius: 4).fill(Color(hue: Double(i) / 5, saturation: 0.55, brightness: 0.7)).frame(width: 22, height: 22)
+                                RoundedRectangle(cornerRadius: 4).fill(Color(hue: Double(i) / 5, saturation: 0.55, brightness: 0.7))
+                                    .frame(width: prefs.layout == .compact ? 12 : 22, height: prefs.layout == .compact ? 12 : 22)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Capsule().fill(.white.opacity(0.8)).frame(width: 60, height: 5)
-                                    if prefs.showSongCounts { Capsule().fill(.white.opacity(0.35)).frame(width: 36, height: 4) }
+                                    if prefs.showSongCounts && prefs.layout != .compact { Capsule().fill(.white.opacity(0.35)).frame(width: 36, height: 4) }
                                 }
                             }
                         }

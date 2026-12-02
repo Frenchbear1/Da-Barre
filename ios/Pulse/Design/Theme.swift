@@ -40,6 +40,12 @@ struct AppearanceSettings: Codable, Equatable {
     var haptics = true
     var librarySort: LibrarySort = .recent
     var libraryGrid = false
+    /// Compact / List / Grid / Large grid, like the Windows app (nil = older saved settings).
+    var libraryLayoutRaw: LibraryLayout?
+    var libraryLayout: LibraryLayout {
+        get { libraryLayoutRaw ?? (libraryGrid ? .grid : .list) }
+        set { libraryLayoutRaw = newValue }
+    }
     var songSort: SongSort = .added
     var songSortAscending = false
 
@@ -122,6 +128,39 @@ struct PulseTheme: Equatable {
 extension Color {
     init(_ rgb: AccentPalette.RGB) { self.init(red: rgb.r, green: rgb.g, blue: rgb.b) }
     init(hex: String) { self.init(AccentPalette.rgb(fromHex: hex) ?? AccentPalette.rgb(fromHex: AccentPalette.defaultHex)!) }
+}
+
+enum LibraryLayout: String, Codable, CaseIterable, Identifiable {
+    case compact, list, grid, bigGrid
+    var id: String { rawValue }
+    var label: String { switch self { case .compact: "Compact"; case .list: "List"; case .grid: "Grid"; case .bigGrid: "Large grid" } }
+    var symbol: String { switch self { case .compact: "list.dash"; case .list: "list.bullet"; case .grid: "square.grid.3x3"; case .bigGrid: "square.grid.2x2" } }
+}
+
+/// Tab screens put their title in the same row as their buttons (left), instead of a large title below.
+struct TabTitle: ViewModifier {
+    let title: String
+    func body(content: Content) -> some View {
+        let base = content
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+        let label = Text(title).font(.system(size: 26, weight: .bold)).lineLimit(1).fixedSize()
+        if #available(iOS 26.0, *) {
+            base.toolbar {
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
+                ToolbarItem(placement: .topBarLeading) { label }.sharedBackgroundVisibility(.hidden)
+            }
+        } else {
+            base.toolbar {
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
+                ToolbarItem(placement: .topBarLeading) { label }
+            }
+        }
+    }
+}
+
+extension View {
+    func tabTitle(_ title: String) -> some View { modifier(TabTitle(title: title)) }
 }
 
 /// Navigation destinations used by every tab's NavigationStack.

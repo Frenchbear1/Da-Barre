@@ -56,10 +56,25 @@ final class WatchSessionManager: NSObject {
         else { WCSession.default.transferUserInfo(msg) }
     }
 
+    /// Library tabs from the phone (songs, liked, albums, artists, genres), cached while the app runs.
+    private(set) var browseRows: [String: [WatchBrowseRow]] = [:]
+
+    func browse(_ kind: String) { if isReachable { send(.browse, value: kind) } }
+    func browseGroup(_ kind: String, _ key: String) { if isReachable { send(.browseGroup, value: kind + "|" + key) } }
+
+    /// Play songs on the phone starting at one of them.
+    func playSongsOnPhone(_ ids: [SongID], start: SongID?) {
+        WatchPlayer.shared.stop()
+        device = .phone
+        var msg: [String: Any] = [WatchKeys.command: WatchCommand.playSongs.rawValue, WatchKeys.value: ids]
+        if let start { msg[WatchKeys.fileSongID] = start }
+        raw(msg)
+    }
+
     /// Forget everything cached from the phone (playlist list, covers, song lists, look); it all comes
     /// back fresh the next time the iPhone is reachable.
     func resetCaches() {
-        phonePlaylists = []; covers = [:]; tracks = [:]; requestedSyncs = []; coverRequests = []
+        phonePlaylists = []; covers = [:]; tracks = [:]; browseRows = [:]; requestedSyncs = []; coverRequests = []
         prefs = WatchPrefs(); phoneArt = nil
         for u in [Self.playlistsURL, Self.coversURL] { try? FileManager.default.removeItem(at: u) }
         UserDefaults.standard.removeObject(forKey: "watch.prefs")
@@ -153,6 +168,9 @@ final class WatchSessionManager: NSObject {
         if let got = dict[WatchKeys.covers] as? [String: Data], !got.isEmpty {
             covers.merge(got) { _, new in new }
             try? JSONEncoder().encode(covers).write(to: Self.coversURL)
+        }
+        if let kind = dict[WatchKeys.value] as? String, let rows = WatchCoding.decode([WatchBrowseRow].self, from: dict[WatchKeys.rows]) {
+            browseRows[kind] = rows
         }
         if let id = dict[WatchKeys.value] as? String, let items = WatchCoding.decode([WatchSyncManifest.Item].self, from: dict[WatchKeys.tracks]) {
             tracks[id] = items
