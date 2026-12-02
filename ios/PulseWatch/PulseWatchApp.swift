@@ -44,7 +44,7 @@ struct WatchRootView: View {
             NavigationStack { NowPlayingPage() }
                 .tag(WatchPage.nowPlaying)
         }
-        .tabViewStyle(.page(indexDisplayMode: .never))
+        .tabViewStyle(.page(indexDisplayMode: .always))
         .onAppear {
             switch session.prefs.startPage {
             case .library: router.page = .library

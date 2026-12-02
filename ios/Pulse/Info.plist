@@ -38,8 +38,18 @@
 		</dict>
 	</array>
 	<!-- Keep playing with the screen locked / app in the background. -->
-	<key>FreesoundAPIKey</key>
-	<string>$(FREESOUND_API_KEY)</string>
+	<key>NSUbiquitousContainers</key>
+	<dict>
+		<key>iCloud.$(PRODUCT_BUNDLE_IDENTIFIER)</key>
+		<dict>
+			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
+			<true/>
+			<key>NSUbiquitousContainerName</key>
+			<string>Da Barre</string>
+			<key>NSUbiquitousContainerSupportedFolderLevels</key>
+			<string>Any</string>
+		</dict>
+	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the code on your PC to get playlists over Wi-Fi.</string>
 	<key>NSLocalNetworkUsageDescription</key>

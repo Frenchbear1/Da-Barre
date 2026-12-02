@@ -1,4 +1,2 @@
-- New **Sounds** page: rain, thunderstorms, ocean waves, campfire and more from Freesound (public domain only), streamed or downloaded through the ⋯ menu. Add your free Freesound key in Settings › Online, or set FREESOUND_API_KEY
-- White, pink and brown noise are now generated live, sample by sample
-- The free-music page is gone
-- Cover lookups use MusicBrainz at its one-request-a-second pace, with full-size covers from the Cover Art Archive
+- Sounds page walks you through getting your free Freesound key, with copy buttons for every field
+- New download page with setup help: frenchbear1.github.io/Da-Barre/get

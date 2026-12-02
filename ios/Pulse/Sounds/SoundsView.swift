@@ -240,30 +240,119 @@ struct SoundResultsView: View {
     static func time(_ s: Double) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
 }
 
-/// Shown until there's a Freesound API key.
+/// Shown until there's a Freesound API key. Best done on a computer (the setup page), but it can
+/// all be done right here with the step-by-step guide.
 struct FreesoundKeyCard: View {
     var onSave: () -> Void
-    @State private var key = ""
+    @State private var guide = false
+
+    static let setupURL = URL(string: "https://frenchbear1.github.io/Da-Barre/get/#sounds")!
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Connect Freesound", systemImage: "waveform.badge.plus").font(.headline)
-            Text("Rain, ocean, campfire and hundreds more free sounds come from Freesound.org. It needs a free API key: sign in at Freesound, open the link below, and paste the key here.")
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Set up Sounds", systemImage: "waveform.badge.plus").font(.headline)
+            Text("Rain, ocean, campfire and hundreds more free sounds come from Freesound.org. Each listener gets their own free key (about 5 minutes). It's easiest on your computer.")
                 .font(.subheadline).foregroundStyle(.secondary)
-            Link("Get a free API key", destination: URL(string: "https://freesound.org/apiv2/apply/")!)
-                .font(.subheadline.weight(.semibold))
-            HStack {
-                SecureField("Paste your key", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .padding(10).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-                Button("Save") {
-                    UserDefaults.standard.set(key.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Freesound.keyDefaultsKey)
-                    onSave()
-                }
-                .buttonStyle(.borderedProminent).disabled(key.trimmingCharacters(in: .whitespaces).count < 10)
+            Link(destination: Self.setupURL) {
+                Label("Open the setup page", systemImage: "desktopcomputer").frame(maxWidth: .infinity)
             }
+            .buttonStyle(.borderedProminent)
+            Button { guide = true } label: {
+                Label("Set it up on this iPhone instead", systemImage: "iphone").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
         }
+        .controlSize(.large)
         .padding()
         .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .padding(.horizontal)
+        .sheet(isPresented: $guide, onDismiss: onSave) { FreesoundSetupSheet() }
+    }
+}
+
+/// Step by step, with links and copy buttons for every field of Freesound's form.
+struct FreesoundSetupSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(UIState.self) private var ui
+    @State private var key = ""
+    @State private var copied: String?
+
+    static let fields: [(String, String)] = [
+        ("Name", "Da Barre"),
+        ("URL", "https://frenchbear1.github.io/Da-Barre/get/"),
+        ("Description", "Personal use in the Da Barre music player: I search Freesound for Creative Commons 0 (public domain) sleep and focus sounds like rain, ocean waves and campfires, and stream or save them for my own listening. Search only, no uploads."),
+    ]
+
+    var body: some View {
+        NavigationStack {
+            List {
+                step(1, "Make a free Freesound account") {
+                    Text("Sign up, then tap the link in the email Freesound sends you.").foregroundStyle(.secondary)
+                    HStack {
+                        Link("Sign up", destination: URL(string: "https://freesound.org/home/register/")!)
+                        Text("·").foregroundStyle(.secondary)
+                        Link("Sign in", destination: URL(string: "https://freesound.org/home/login/")!)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                }
+                step(2, "Open the API key form") {
+                    Link("freesound.org/apiv2/apply", destination: URL(string: "https://freesound.org/apiv2/apply/")!)
+                        .font(.subheadline.weight(.semibold))
+                    Text("Scroll to **Create new API credentials**.").foregroundStyle(.secondary)
+                }
+                step(3, "Fill in the form") {
+                    ForEach(Self.fields, id: \.0) { f in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(f.0.uppercased()).font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                            HStack(alignment: .top) {
+                                Text(f.1).font(.callout.monospaced()).textSelection(.enabled)
+                                Spacer(minLength: 6)
+                                Button(copied == f.0 ? "Copied" : "Copy") {
+                                    UIPasteboard.general.string = f.1
+                                    copied = f.0
+                                }
+                                .buttonStyle(.borderedProminent).controlSize(.small)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    Text("**Callback URL:** leave it empty.").foregroundStyle(.secondary)
+                }
+                step(4, "Accept and request") {
+                    Text("Tick **Check this box to accept the terms of use of the Freesound API**, then tap **Request new access credentials**.").foregroundStyle(.secondary)
+                }
+                step(5, "Copy your key") {
+                    Text("Your new line appears in the table at the top of the page. Copy the long code under **Client secret/Api key**, not the shorter Client id.").foregroundStyle(.secondary)
+                }
+                step(6, "Paste it here") {
+                    HStack {
+                        SecureField("Freesound key", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Button("Paste") { key = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+                            .buttonStyle(.bordered)
+                    }
+                    Button {
+                        UserDefaults.standard.set(key.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Freesound.keyDefaultsKey)
+                        ui.toast = "Freesound connected"
+                        dismiss()
+                    } label: { Text("Save key").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(key.trimmingCharacters(in: .whitespaces).count < 20)
+                }
+            }
+            .navigationTitle("Set up Sounds")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+        }
+    }
+
+    private func step<C: View>(_ n: Int, _ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) { content() }.font(.subheadline)
+        } header: {
+            HStack(spacing: 8) {
+                Text("\(n)").font(.caption.bold()).frame(width: 22, height: 22).background(.tint.opacity(0.3), in: Circle())
+                Text(title).font(.headline).textCase(nil).foregroundStyle(.primary)
+            }
+        }
     }
 }

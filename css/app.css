@@ -1258,3 +1258,11 @@ html:has(body.native-frame), body.native-frame { background: #08080a; }
 body.native-frame #app { border-radius: 0 !important; }
 body.native-frame .winbtns, body.native-frame #grips { display: none !important; }
 body.native-frame .tb-drag { cursor: default; }
+
+/* Freesound key setup guide (Sounds page) */
+.fs-guide .fs-steps { margin: 10px 0 4px; padding-left: 20px; display: grid; gap: 10px; line-height: 1.5; }
+.fs-guide .fs-link { color: var(--acc); cursor: pointer; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.fs-guide .fs-field { margin-top: 8px; }
+.fs-guide .fs-field small { display: block; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; opacity: .65; margin-bottom: 3px; }
+.fs-guide .fs-field > div { display: flex; gap: 8px; align-items: flex-start; }
+.fs-guide code { flex: 1; min-width: 0; background: rgba(0,0,0,.25); border-radius: 8px; padding: 7px 10px; font-size: 13px; white-space: pre-wrap; word-break: break-word; }

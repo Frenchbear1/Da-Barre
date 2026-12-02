@@ -9,15 +9,15 @@ struct PlaylistView: View {
     @Environment(PlayerEngine.self) private var player
     @Environment(AppServices.self) private var services
     let playlistID: String
-    @State private var coverItem: PhotosPickerItem?
     @State private var editingDetails = false
+    @State private var editingAI = false
 
     var body: some View {
         if let p = library.db.playlists[playlistID] {
             let ids = library.db.songIDs(in: .playlist(playlistID))
             List {
                 HeroHeader(kind: "Playlist", title: p.name, subtitle: stats(ids),
-                           art: { LibraryItemArtwork(item: .playlist(playlistID), radius: 18) },
+                           art: { LibraryItemArtwork(item: .playlist(playlistID), radius: 18).onTapGesture { editingDetails = true } },
                            onPlay: { play(ids, at: 0, shuffle: false) },
                            onShuffle: { play(ids, at: 0, shuffle: true) })
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
@@ -52,8 +52,8 @@ struct PlaylistView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         EditButton()
-                        Button { editingDetails = true } label: { Label("Edit Details", systemImage: "pencil") }
-                        PhotosPicker(selection: $coverItem, matching: .images) { Label("Choose Cover", systemImage: "photo") }
+                        Button { editingDetails = true } label: { Label("Edit Details & Cover", systemImage: "pencil") }
+                        Button { editingAI = true } label: { Label("Make a Cover with AI", systemImage: "sparkles") }
                         if p.artworkKey != nil {
                             Button { library.setCover(nil, for: .playlist(playlistID)) } label: { Label("Use Auto Mosaic", systemImage: "square.grid.2x2") }
                         }
@@ -64,14 +64,8 @@ struct PlaylistView: View {
                     } label: { Image(systemName: "ellipsis.circle") }
                 }
             }
-            .onChange(of: coverItem) { _, item in
-                guard let item else { return }
-                Task {
-                    if let data = try? await item.loadTransferable(type: Data.self) { library.setCover(data, for: .playlist(playlistID)) }
-                    coverItem = nil
-                }
-            }
-            .sheet(isPresented: $editingDetails) { PlaylistDetailsSheet(playlist: p) }
+            .sheet(isPresented: $editingDetails) { EditItemSheet(item: .playlist(playlistID)) }
+            .sheet(isPresented: $editingAI) { EditItemSheet(item: .playlist(playlistID), startWithAI: true) }
             .onAppear { library.noteOpened(.playlist(playlistID)) }
         } else {
             ContentUnavailableView("Playlist not found", systemImage: "music.note.list")

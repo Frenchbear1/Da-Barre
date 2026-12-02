@@ -69,6 +69,7 @@ struct LibraryItemsList: View {
     @State private var renaming: LibraryItemID?
     @State private var renameText = ""
     @State private var moving: LibraryItemID?
+    @State private var editing: LibraryItemID?
 
     var body: some View {
         @Bindable var services = services
@@ -132,6 +133,7 @@ struct LibraryItemsList: View {
             Button("Cancel", role: .cancel) {}
         }
         .sheet(item: $moving) { item in MoveItemSheet(item: item) }
+        .sheet(item: $editing) { item in EditItemSheet(item: item) }
     }
 
     @ViewBuilder private func itemMenu(_ item: LibraryItemID) -> some View {
@@ -139,7 +141,7 @@ struct LibraryItemsList: View {
         Button { _ = services.player.playLibraryItem(id: item.rawID, shuffle: true) } label: { Label("Shuffle", systemImage: "shuffle") }
         Button { services.player.addToQueue(library.db.songIDs(in: item)) } label: { Label("Add to Queue", systemImage: "text.badge.plus") }
         Divider()
-        Button { renameText = library.db.name(of: item); renaming = item } label: { Label("Rename", systemImage: "pencil") }
+        Button { editing = item } label: { Label("Edit Details & Cover", systemImage: "pencil") }
         Button { moving = item } label: { Label("Move to Folder…", systemImage: "folder") }
         if case .playlist(let id) = item {
             Button { services.watch.syncPlaylist(id) } label: { Label("Sync to Apple Watch", systemImage: "applewatch") }
@@ -225,14 +227,17 @@ struct LibraryFolderView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(PlayerEngine.self) private var player
     let folderID: String
+    @State private var editing = false
 
     var body: some View {
         let name = library.db.folders[folderID]?.name ?? "Folder"
         LibraryItemsList(folderID: folderID, title: name, header: AnyView(
             HeroHeader(kind: "Folder", title: name, subtitle: "\(library.db.songIDs(in: .folder(folderID)).count) songs",
-                       art: { LibraryItemArtwork(item: .folder(folderID), radius: 18) },
+                       art: { LibraryItemArtwork(item: .folder(folderID), radius: 18).onTapGesture { editing = true } },
                        onPlay: { _ = player.playLibraryItem(id: folderID, shuffle: false) },
                        onShuffle: { _ = player.playLibraryItem(id: folderID, shuffle: true) })))
             .onAppear { library.noteOpened(.folder(folderID)) }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { editing = true } label: { Image(systemName: "pencil.circle") }.accessibilityLabel("Edit folder") } }
+            .sheet(isPresented: $editing) { EditItemSheet(item: .folder(folderID)) }
     }
 }

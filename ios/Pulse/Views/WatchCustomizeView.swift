@@ -28,10 +28,15 @@ struct WatchCustomizeView: View {
                 Toggle("Song counts", isOn: $watch.prefs.showSongCounts)
             }
             Section("Now Playing") {
+                Picker("Layout", selection: $watch.prefs.nowLayout) {
+                    ForEach(WatchPrefs.NowLayout.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
                 Picker("Background", selection: $watch.prefs.background) {
                     ForEach(WatchPrefs.Background.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                Toggle("Show cover next to the title", isOn: $watch.prefs.showCover)
+                if watch.prefs.nowLayout == .cover {
+                    Toggle("Small cover next to the title", isOn: $watch.prefs.showCover)
+                }
                 Toggle("Digital Crown changes volume", isOn: $watch.prefs.crownVolume)
             }
             Section {

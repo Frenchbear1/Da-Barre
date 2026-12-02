@@ -53,11 +53,28 @@ export function renderListen({ cat } = {}) {
   const list = el.querySelector('.fm-songs'), keyBox = el.querySelector('.fs-key');
   let sounds = [], current = SEARCH_CAT;
   const spin = '<div class="tree-empty"><span class="spin"></span> Finding sounds…</div>';
+  // Step-by-step Freesound key setup, with links and a Copy button for each form field.
+  const FS_FIELDS = [['Name', 'Da Barre'], ['URL', 'https://frenchbear1.github.io/Da-Barre/get/'],
+    ['Description', 'Personal use in the Da Barre music player: I search Freesound for Creative Commons 0 (public domain) sleep and focus sounds like rain, ocean waves and campfires, and stream or save them for my own listening. Search only, no uploads.']];
   const showKeyForm = (bad) => {
-    keyBox.innerHTML = `<div class="set-group" style="padding:14px"><b>${bad ? 'Freesound didn’t accept that key' : 'Connect Freesound'}</b><p class="set-note">Rain, ocean, campfire and hundreds more come from Freesound.org, which needs a free API key. Sign in there, open <a data-fsapply>freesound.org/apiv2/apply</a>, and paste the key${app.isDesktop ? ' (or set the FREESOUND_API_KEY environment variable)' : ''}.</p><div style="display:flex;gap:8px"><input class="inp" type="password" placeholder="Paste your key" style="flex:1;height:36px"><button class="pill solid" data-fssave>Save</button></div></div>`;
+    const link = (url, label) => `<a class="fs-link" data-url="${url}">${label}</a>`;
+    keyBox.innerHTML = `<div class="set-group fs-guide" style="padding:16px">
+      <b style="font-size:16px">${bad ? 'Freesound didn’t accept that key — check it and paste again' : 'Set up Sounds (free, about 5 minutes)'}</b>
+      <p class="set-note">Sounds come from Freesound.org, which gives each listener their own free key.</p>
+      <ol class="fs-steps">
+        <li><b>Make a free account</b> — ${link('https://freesound.org/home/register/', 'Sign up')} or ${link('https://freesound.org/home/login/', 'sign in')}, then click the link in Freesound’s email.</li>
+        <li><b>Open</b> ${link('https://freesound.org/apiv2/apply/', 'freesound.org/apiv2/apply')} and scroll to <i>Create new API credentials</i>.</li>
+        <li><b>Fill in the form:</b>${FS_FIELDS.map(([k, v], i) => `<div class="fs-field"><small>${k}</small><div><code>${esc(v)}</code><button class="pill sm" data-fscopy="${i}">${ico('copy')}Copy</button></div></div>`).join('')}<div class="fs-field"><small>Callback URL</small><div>Leave it empty.</div></div></li>
+        <li><b>Tick</b> “accept the terms of use of the Freesound API” and press <b>Request new access credentials</b>.</li>
+        <li><b>Copy</b> the long code under <b>Client secret/Api key</b> in the table at the top (not the Client id).</li>
+        <li><b>Paste it here:</b><div style="display:flex;gap:8px;margin-top:6px"><input class="inp" type="password" placeholder="Paste your key" style="flex:1;height:36px"><button class="pill solid" data-fssave>Save</button></div></li>
+      </ol>
+      ${app.isDesktop ? '<p class="set-note">Or set the FREESOUND_API_KEY environment variable.</p>' : ''}
+    </div>`;
   };
   keyBox.addEventListener('click', (e) => {
-    if (e.target.closest('[data-fsapply]')) app.P.openURL?.('https://freesound.org/apiv2/apply/');
+    const l = e.target.closest('[data-url]'); if (l) { e.preventDefault(); app.P.openURL(l.dataset.url); return; }
+    const c = e.target.closest('[data-fscopy]'); if (c) { navigator.clipboard?.writeText(FS_FIELDS[+c.dataset.fscopy][1]).catch(() => {}); c.innerHTML = `${ico('copy')}Copied`; return; }
     if (e.target.closest('[data-fssave]')) { const v = keyBox.querySelector('input').value.trim(); if (v.length < 10) return; app.S.freesoundKey = v; app.saveS(); keyBox.innerHTML = ''; toast('Freesound connected'); if (current !== SEARCH_CAT) load(current); }
   });
   const load = async (c, q) => {

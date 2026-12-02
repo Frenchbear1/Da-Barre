@@ -113,7 +113,10 @@ extension LibraryStore {
 
         // 1. Copy the songs we don't have yet.
         var idx = index()
-        let folder = Self.documentsURL.appendingPathComponent("From your PC", isDirectory: true)
+        // Into iCloud Drive when it's on, so your iPad gets the songs too.
+        let base = Self.iCloudDocumentsURL ?? Self.documentsURL
+        let targetRoot = Self.iCloudDocumentsURL != nil ? LibraryRoot.iCloudID : LibraryRoot.documentsID
+        let folder = base.appendingPathComponent("From your PC", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var copied = 0
         for (n, (_, t)) in m.tracks.sorted(by: { $0.key < $1.key }).enumerated() {
@@ -131,7 +134,7 @@ extension LibraryStore {
         if copied > 0 {
             progress?("Adding \(copied) songs to your library…")
             while scan != nil { try? await Task.sleep(for: .milliseconds(300)) }   // let a running scan finish first
-            await rescan(rootID: LibraryRoot.documentsID)
+            await rescan(rootID: targetRoot)
         }
         result.added = copied
         idx = index()

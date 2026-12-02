@@ -164,12 +164,57 @@ public final class LibraryStore {
 
     /// Pulse's Documents folder is always a root, so files dropped in via Files/Finder appear.
     private func ensureDocumentsRoot() {
+        // Files hides an app's folder while it's empty; a Music folder makes "On My iPhone > Da Barre" appear.
+        try? FileManager.default.createDirectory(at: Self.documentsURL.appendingPathComponent("Music", isDirectory: true), withIntermediateDirectories: true)
         if !db.roots.contains(where: { $0.id == LibraryRoot.documentsID }) {
             db.roots.insert(LibraryRoot(id: LibraryRoot.documentsID, name: "On This iPhone", kind: .appDocuments), at: 0)
         }
     }
 
     public static var documentsURL: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
+
+    /// iCloud Drive > Da Barre (nil until resolved, or when iCloud Drive is off).
+    nonisolated(unsafe) public private(set) static var iCloudDocumentsURL: URL?
+
+    /// Finds the iCloud Drive folder (slow the first time, so off the main thread), makes sure it shows
+    /// up in Files, adds it as a library root, and asks iCloud to download songs that are only in the cloud.
+    public func connectICloudDrive() async {
+        guard UserDefaults.standard.object(forKey: "icloud.drive") as? Bool ?? true else { return }
+        let url: URL? = await Task.detached {
+            guard let c = FileManager.default.url(forUbiquityContainerIdentifier: nil) else { return nil }
+            let docs = c.appendingPathComponent("Documents", isDirectory: true)
+            try? FileManager.default.createDirectory(at: docs.appendingPathComponent("Music", isDirectory: true), withIntermediateDirectories: true)
+            return docs
+        }.value
+        guard let url else { return }
+        Self.iCloudDocumentsURL = url
+        if !db.roots.contains(where: { $0.id == LibraryRoot.iCloudID }) {
+            mutate(reindex: false) { db in
+                let at = min(1, db.roots.count)
+                db.roots.insert(LibraryRoot(id: LibraryRoot.iCloudID, name: "iCloud Drive", kind: .iCloudDrive), at: at)
+            }
+        }
+        for attempt in 0..<20 {
+            let pending = await Task.detached { Self.downloadCloudOnlyFiles(in: url) }.value
+            await rescan(rootID: LibraryRoot.iCloudID)
+            if pending == 0 { break }
+            try? await Task.sleep(for: .seconds(attempt < 3 ? 10 : 30))   // more songs arrive as they download
+        }
+    }
+
+    /// Starts downloading ".Song.mp3.icloud" placeholders; returns how many are still in the cloud.
+    nonisolated static func downloadCloudOnlyFiles(in folder: URL) -> Int {
+        guard let e = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) else { return 0 }
+        var pending = 0
+        for case let u as URL in e {
+            let name = u.lastPathComponent
+            guard name.hasPrefix("."), name.hasSuffix(".icloud") else { continue }
+            let real = u.deletingLastPathComponent().appendingPathComponent(String(name.dropFirst().dropLast(7)))
+            try? FileManager.default.startDownloadingUbiquitousItem(at: real)
+            pending += 1
+        }
+        return pending
+    }
     public static var importedURL: URL {
         let u = documentsURL.appendingPathComponent("Imported", isDirectory: true)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
@@ -201,6 +246,7 @@ public final class LibraryStore {
 
     public func removeRoot(_ rootID: String) {
         guard rootID != LibraryRoot.documentsID else { return }
+        if rootID == LibraryRoot.iCloudID { UserDefaults.standard.set(false, forKey: "icloud.drive") }
         openRoots.removeValue(forKey: rootID)?.stopAccessingSecurityScopedResource()
         mutate(reindex: true) { db in
             db.roots.removeAll { $0.id == rootID }
@@ -215,6 +261,8 @@ public final class LibraryStore {
         switch root.kind {
         case .appDocuments:
             return Self.documentsURL
+        case .iCloudDrive:
+            return Self.iCloudDocumentsURL
         case .bookmarkedFolder:
             guard let data = root.bookmark else { return nil }
             var stale = false

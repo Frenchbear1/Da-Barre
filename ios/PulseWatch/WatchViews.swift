@@ -71,7 +71,8 @@ struct NowPlayingPage: View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let s = NowState.current(session, player, likes: watchLikes, at: ctx.date)
             content(s)
-                .containerBackground(for: .navigation) { Backdrop(art: s.art, hex: s.accentHex, style: session.prefs.background) }
+                .containerBackground(for: .navigation) { backdrop(s) }
+                .containerBackground(for: .tabView) { backdrop(s) }
         }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -108,58 +109,95 @@ struct NowPlayingPage: View {
                 Text("Swipe right for your library.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 if let err = session.lastError { Text(err).font(.caption2).foregroundStyle(.orange) }
             }
-        } else {
-            VStack(spacing: 0) {
-                Spacer(minLength: 0)
-                HStack(alignment: .center, spacing: 8) {
-                    if session.prefs.showCover {
-                        Cover(image: s.art, hex: s.accentHex, size: 42)
-                            .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(s.title).font(.system(size: 16, weight: .semibold, design: .rounded)).lineLimit(1)
-                        Text(s.artist).font(.system(size: 13)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Button(action: toggleLike) {
-                        Image(systemName: s.isLiked ? "checkmark.circle.fill" : "plus.circle")
-                            .font(.system(size: 22))
-                            .foregroundStyle(s.isLiked ? Color.green : .white)
-                            .frame(width: 30, height: 30)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(s.isLiked ? "Remove from Liked Songs" : "Add to Liked Songs")
-                }
-                .padding(.bottom, 8)
-                ProgressBar(value: s.duration > 0 ? min(1, s.elapsed / s.duration) : 0)
-                HStack {
-                    Text(clock(s.elapsed)); Spacer(); Text("-" + clock(max(0, s.duration - s.elapsed)))
-                }
-                .font(.system(size: 11, weight: .medium).monospacedDigit()).foregroundStyle(.white.opacity(0.65))
-                .padding(.top, 3)
-                Spacer(minLength: 2)
-                HStack(spacing: 0) {
-                    Button(action: previous) { Image(systemName: "backward.fill").font(.system(size: 20)).frame(maxWidth: .infinity, minHeight: 44) }
-                    Button(action: togglePlay) {
-                        ZStack {
-                            Circle().fill(.white)
-                            Image(systemName: "pause.fill").opacity(s.isPlaying ? 1 : 0)
-                            Image(systemName: "play.fill").offset(x: 2).opacity(s.isPlaying ? 0 : 1)
-                        }
-                        .font(.system(size: 22, weight: .bold)).foregroundStyle(.black)
-                        .frame(width: 50, height: 50)
+        } else if session.prefs.nowLayout == .centered {
+            GeometryReader { g in
+                // One cover, centred in the top half; everything else stacked below it.
+                let cover = max(48, min(g.size.width * 0.62, g.size.height - 118))
+                VStack(spacing: 0) {
+                    Cover(image: s.art, hex: s.accentHex, size: cover)
+                        .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
                         .frame(maxWidth: .infinity)
-                    }
-                    Button(action: next) { Image(systemName: "forward.fill").font(.system(size: 20)).frame(maxWidth: .infinity, minHeight: 44) }
+                    Spacer(minLength: 4)
+                    titleRow(s, thumbnail: false)
+                    progressRow(s).padding(.top, 5)
+                    Spacer(minLength: 2)
+                    transport(s)
                 }
-                .buttonStyle(.plain)
-                if let err = session.lastError, !s.onWatch {
-                    Text(err).font(.system(size: 11)).foregroundStyle(.orange).lineLimit(1).padding(.top, 2)
-                }
+                .frame(width: g.size.width, height: g.size.height)
             }
             .padding(.horizontal, 4)
-            .padding(.bottom, 2)
+            .padding(.bottom, 12)   // room for the page dots
+        } else {
+            // Spotify-style: the cover fills the screen; text and controls sit low over it.
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                titleRow(s, thumbnail: session.prefs.showCover)
+                progressRow(s).padding(.top, 6)
+                transport(s).padding(.top, 6)
+            }
+            .padding(.horizontal, 4)
+            .padding(.bottom, 12)   // room for the page dots
         }
+    }
+
+    private func titleRow(_ s: NowState, thumbnail: Bool) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            if thumbnail { Cover(image: s.art, hex: s.accentHex, size: 36) }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(s.title).font(.system(size: 17, weight: .bold, design: .rounded)).lineLimit(1)
+                Text(s.artist).font(.system(size: 14)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .shadow(color: .black.opacity(0.5), radius: 3)
+            Button(action: toggleLike) {
+                ZStack {
+                    if s.isLiked {
+                        Circle().fill(Color.green)
+                        Image(systemName: "checkmark").font(.system(size: 15, weight: .heavy)).foregroundStyle(.black)
+                    } else {
+                        Image(systemName: "plus.circle").font(.system(size: 26))
+                    }
+                }
+                .frame(width: 30, height: 30)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(s.isLiked ? "Remove from Liked Songs" : "Add to Liked Songs")
+        }
+    }
+
+    private func progressRow(_ s: NowState) -> some View {
+        HStack(spacing: 6) {
+            ProgressBar(value: s.duration > 0 ? min(1, s.elapsed / s.duration) : 0)
+            Text("-" + clock(max(0, s.duration - s.elapsed)))
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.85))
+        }
+        .shadow(color: .black.opacity(0.5), radius: 3)
+    }
+
+    private func transport(_ s: NowState) -> some View {
+        HStack(spacing: 0) {
+            Button(action: previous) { Image(systemName: "backward.end.fill").font(.system(size: 22)).frame(maxWidth: .infinity, minHeight: 46) }
+            Button(action: togglePlay) {
+                ZStack {
+                    Circle().fill(.white)
+                    Image(systemName: "pause.fill").opacity(s.isPlaying ? 1 : 0)
+                    Image(systemName: "play.fill").offset(x: 2).opacity(s.isPlaying ? 0 : 1)
+                }
+                .font(.system(size: 24, weight: .bold)).foregroundStyle(.black)
+                .frame(width: 52, height: 52)
+                .frame(maxWidth: .infinity)
+            }
+            Button(action: next) { Image(systemName: "forward.end.fill").font(.system(size: 22)).frame(maxWidth: .infinity, minHeight: 46) }
+        }
+        .buttonStyle(.plain)
+        .shadow(color: .black.opacity(0.4), radius: 4)
+    }
+
+    /// With the centered layout a full sharp cover behind would double the picture, so it blurs.
+    private func backdrop(_ s: NowState) -> some View {
+        let style = session.prefs.nowLayout == .centered && session.prefs.background == .cover ? .blurredCover : session.prefs.background
+        return Backdrop(art: s.art, hex: s.accentHex, style: style)
     }
 
     private func togglePlay() { player.isActive ? player.togglePlayPause() : session.send(.togglePlayPause) }
@@ -193,7 +231,9 @@ struct Backdrop: View {
                 Color.black
                 if let art {
                     Image(uiImage: art).resizable().scaledToFill()
-                    LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.55), .black.opacity(0.9)], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(stops: [.init(color: .black.opacity(0.25), location: 0), .init(color: .clear, location: 0.3),
+                                           .init(color: .black.opacity(0.35), location: 0.6), .init(color: .black.opacity(0.75), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
                 } else { Rectangle().fill(accent(hex).gradient).opacity(0.6) }
             case .blurredCover:
                 Color.black

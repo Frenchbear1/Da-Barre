@@ -17,6 +17,13 @@
 	     the same way, so you can keep it there and test with the iOS Simulator's
 	     I/O > External Displays > CarPlay window. -->
 	<!-- iCloud key-value storage: keeps playlists, likes, stats and settings matched on iPhone and iPad. -->
+	<!-- iCloud Drive > Da Barre: the music folder shared by iPhone and iPad. -->
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array><string>iCloud.$(CFBundleIdentifier)</string></array>
+	<key>com.apple.developer.icloud-services</key>
+	<array><string>CloudDocuments</string></array>
+	<key>com.apple.developer.ubiquity-container-identifiers</key>
+	<array><string>iCloud.$(CFBundleIdentifier)</string></array>
 	<key>com.apple.developer.ubiquity-kvstore-identifier</key>
 	<string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>
 

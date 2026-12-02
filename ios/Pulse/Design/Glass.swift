@@ -38,9 +38,9 @@ struct AmbientBackground: View {
             theme.background
             switch theme.backgroundStyle {
             case .art:
-                BlurredArtwork(key: player.currentSong?.artworkKey).opacity(0.42)
+                BlurredArtwork(key: player.currentSong?.artworkKey).opacity(theme.mode == .black ? 0.3 : theme.mode == .midnight ? 0.5 : 0.42)
             case .aurora:
-                Aurora(accent: theme.accent, partner: theme.partner, animate: !reduceMotion)
+                Aurora(accent: theme.accent, partner: theme.partner, animate: !reduceMotion, strength: theme.glow)
             case .solid:
                 EmptyView()
             }
@@ -58,17 +58,18 @@ struct Aurora: View {
     var accent: Color
     var partner: Color
     var animate: Bool
+    var strength: Double = 1
     @State private var phase = false
 
     var body: some View {
         GeometryReader { geo in
             let m = max(geo.size.width, geo.size.height)
             ZStack {
-                Circle().fill(accent).frame(width: m * 0.62).blur(radius: 100).opacity(0.3)
+                Circle().fill(accent).frame(width: m * 0.62).blur(radius: 100).opacity(min(0.6, 0.3 * strength))
                     .offset(x: -m * 0.25 + (phase ? m * 0.18 : 0), y: -m * 0.3 + (phase ? m * 0.14 : 0))
-                Circle().fill(partner).frame(width: m * 0.62).blur(radius: 100).opacity(0.2)
+                Circle().fill(partner).frame(width: m * 0.62).blur(radius: 100).opacity(min(0.45, 0.2 * strength))
                     .offset(x: m * 0.3 - (phase ? m * 0.16 : 0), y: -m * 0.1 + (phase ? m * 0.2 : 0))
-                Circle().fill(accent.blended(with: partner, 0.5)).frame(width: m * 0.62).blur(radius: 100).opacity(0.16)
+                Circle().fill(accent.blended(with: partner, 0.5)).frame(width: m * 0.62).blur(radius: 100).opacity(min(0.4, 0.16 * strength))
                     .offset(x: m * 0.1 - (phase ? m * 0.14 : 0), y: m * 0.45 - (phase ? m * 0.12 : 0))
             }
             .frame(width: geo.size.width, height: geo.size.height)

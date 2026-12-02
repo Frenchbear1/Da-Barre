@@ -89,6 +89,9 @@ public struct LibraryRoot: Codable, Hashable, Identifiable, Sendable {
         /// UIFileSharingEnabled). Single files imported or opened in Pulse are copied into
         /// Documents/Imported, so they show up here too - the native "On this device".
         case appDocuments
+        /// The app's own iCloud Drive folder ("iCloud Drive > Da Barre" in Files): the same songs on
+        /// every device signed in to the same Apple Account.
+        case iCloudDrive
     }
 
     public var id: String
@@ -103,6 +106,7 @@ public struct LibraryRoot: Codable, Hashable, Identifiable, Sendable {
     }
 
     public static let documentsID = "documents"
+    public static let iCloudID = "icloud"
 }
 
 /// Small, cached facts about an artwork image (the image files themselves live in ArtworkCache).

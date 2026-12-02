@@ -29,7 +29,8 @@ final class OnlineInfoTests: XCTestCase {
         let p = try JSONDecoder().decode(WatchPrefs.self, from: Data(#"{"layout":"grid"}"#.utf8))
         XCTAssertEqual(p.layout, .grid)
         XCTAssertEqual(p.gridColumns, 2)
-        XCTAssertEqual(p.background, .blurredCover)
+        XCTAssertEqual(p.background, .cover)
+        XCTAssertEqual(p.nowLayout, .cover)
     }
 }
 

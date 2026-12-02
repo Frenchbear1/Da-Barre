@@ -79,6 +79,10 @@ struct PulseTheme: Equatable {
     var accentInk: Color          // readable text on top of the accent
     var mode: AppearanceSettings.Mode
     var backgroundStyle: AppearanceSettings.Background
+    /// Card / row colour that sits on the background (Settings rows, sheets).
+    var surface: Color
+    /// How strong the aurora glow is for this mode (black is nearly flat, midnight is rich).
+    var glow: Double
 
     init(appearance a: AppearanceSettings, artworkHex: String?) {
         let light = a.mode == .light
@@ -90,10 +94,25 @@ struct PulseTheme: Equatable {
         mode = a.mode
         backgroundStyle = a.background
         switch a.mode {
-        case .midnight: background = Color(red: 7 / 255, green: 10 / 255, blue: 24 / 255)
-        case .black: background = .black
-        case .light: background = Color(red: 238 / 255, green: 239 / 255, blue: 245 / 255)
-        case .dark, .auto: background = Color(red: 9 / 255, green: 9 / 255, blue: 14 / 255)
+        case .midnight:
+            // Deep navy with a blue cast everywhere.
+            background = Color(red: 8 / 255, green: 14 / 255, blue: 42 / 255)
+            surface = Color(red: 28 / 255, green: 42 / 255, blue: 96 / 255).opacity(0.55)
+            glow = 1.35
+        case .black:
+            // True black for OLED: flat, only a faint glow, near-black cards.
+            background = .black
+            surface = Color.white.opacity(0.07)
+            glow = 0.35
+        case .light:
+            background = Color(red: 238 / 255, green: 239 / 255, blue: 245 / 255)
+            surface = Color.white.opacity(0.75)
+            glow = 0.8
+        case .dark, .auto:
+            // Charcoal with a lift, so it reads as grey next to Black.
+            background = Color(red: 22 / 255, green: 22 / 255, blue: 30 / 255)
+            surface = Color.white.opacity(0.09)
+            glow = 1.0
         }
     }
 

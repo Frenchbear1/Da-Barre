@@ -15,8 +15,10 @@ struct SettingsView: View {
     /// Car stereos play a little behind the phone; CarPlay lyrics are shown this much later.
     @AppStorage("carplay.lyricsDelay") private var carLyricsDelay: Double = 0
     @AppStorage("carplay.layout") private var carLayout: String = "list"
+    @AppStorage("carplay.autoplay") private var carAutoplay = true
     @AppStorage(Freesound.keyDefaultsKey) private var freesoundKey = ""
     @State private var mbProgress: (Int, Int)?
+    @State private var showFreesoundGuide = false
     @AppStorage("carplay.lyricsDelayControls") private var carDelayControls = true
 
     enum Importer {
@@ -34,11 +36,11 @@ struct SettingsView: View {
 
     var body: some View {
         @Bindable var services = services
-        Form {
+        Form { Group {
             Section {
                 ForEach(library.db.roots) { root in
                     HStack {
-                        Image(systemName: root.kind == .appDocuments ? "iphone" : "folder.fill").foregroundStyle(.tint)
+                        Image(systemName: root.kind == .appDocuments ? "iphone" : root.kind == .iCloudDrive ? "icloud.fill" : "folder.fill").foregroundStyle(.tint)
                         VStack(alignment: .leading) {
                             Text(root.name)
                             let n = library.db.songs.values.filter { $0.rootID == root.id }.count
@@ -124,9 +126,7 @@ struct SettingsView: View {
                 SecureField("Freesound API key", text: $freesoundKey)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 if !Freesound.hasKey {
-                    Link("Get a free key at freesound.org", destination: URL(string: "https://freesound.org/apiv2/apply/")!)
-                } else if freesoundKey.isEmpty {
-                    Text("Using the key built into this version.").font(.caption).foregroundStyle(.secondary)
+                    Button { showFreesoundGuide = true } label: { Label("How to get a free key", systemImage: "questionmark.circle") }
                 }
                 Button {
                     guard mbProgress == nil else { return }
@@ -149,6 +149,10 @@ struct SettingsView: View {
             }
 
             Section {
+                Toggle(isOn: $carAutoplay) {
+                    Text("Play when CarPlay connects")
+                    Text("Picks up the song you were on, or shuffles your library if nothing was playing.")
+                }
                 Picker("Browse layout", selection: $carLayout) {
                     Text("Lists").tag("list")
                     Text("Covers").tag("covers")
@@ -175,8 +179,10 @@ struct SettingsView: View {
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-")
             }
         }
+        .listRowBackground(services.theme.surface) }
         .scrollContentBackground(.hidden)
         .navigationTitle("Settings")
+        .sheet(isPresented: $showFreesoundGuide) { FreesoundSetupSheet() }
         .fileImporter(isPresented: Binding(get: { importer != nil }, set: { if !$0 { importer = nil } }),
                       allowedContentTypes: (importer ?? lastImporter).types,
                       allowsMultipleSelection: (importer ?? lastImporter) != .backup) { r in

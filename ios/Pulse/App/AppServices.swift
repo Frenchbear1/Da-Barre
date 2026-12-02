@@ -61,7 +61,7 @@ final class AppServices {
         libraryChanged()
         playerChanged(.track)
         // Pick up files dropped into Pulse's folder in Files, and changes in linked folders.
-        Task { await library.rescanAll(); await VideoLibrary.shared.rescan(); _ = await library.enrichFromMusicBrainz(); await library.fillMissingGenres() }
+        Task { await library.rescanAll(); Task { await library.connectICloudDrive() }; await VideoLibrary.shared.rescan(); _ = await library.enrichFromMusicBrainz(); await library.fillMissingGenres() }
     }
 
     /// Settings changed on another device (iCloud sync): pick them up live.

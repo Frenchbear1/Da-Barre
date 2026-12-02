@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Da Barre — your music, beautifully</title>
+  <meta name="description" content="Da Barre plays the music files you own, with lyrics, sleep sounds, playlists and covers. For Windows, iPhone, iPad, Apple Watch and CarPlay.">
+  <link rel="icon" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
+  <meta name="theme-color" content="#0c0b14">
+  <style>
+    :root {
+      --bg: #0c0b14; --bg2: #14121f; --card: rgba(255,255,255,.055); --ink: #f2f0fa; --muted: #a29fb5; --line: rgba(255,255,255,.09);
+      --accent: #7c5cff; --accent2: #22d3ee;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      color: var(--ink); -webkit-font-smoothing: antialiased; color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html { background: var(--bg); scroll-behavior: smooth; }
+    body { margin: 0; min-height: 100vh; background: radial-gradient(900px 520px at 20% 0%, rgba(124,92,255,.28), transparent 70%), radial-gradient(800px 500px at 90% 20%, rgba(34,211,238,.14), transparent 70%), linear-gradient(var(--bg), var(--bg2)); }
+    a { color: inherit; }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 0 22px; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 22px; letter-spacing: -.02em; text-decoration: none; }
+    .brand img { width: 40px; height: 40px; border-radius: 11px; box-shadow: 0 8px 20px -8px rgba(124,92,255,.8); }
+    nav { display: flex; gap: 4px; }
+    nav a { font-size: 15px; font-weight: 600; color: var(--muted); padding: 8px 12px; border-radius: 10px; text-decoration: none; }
+    nav a:hover { color: var(--ink); background: rgba(255,255,255,.06); }
+    .hero { text-align: center; padding: 50px 0 20px; }
+    .hero img.icon { width: 112px; height: 112px; border-radius: 28px; box-shadow: 0 22px 50px -18px rgba(124,92,255,.9); }
+    h1 { font-size: clamp(40px, 7vw, 70px); line-height: 1.03; letter-spacing: -.035em; margin: 26px 0 16px; font-weight: 800; }
+    h1 em { font-style: normal; background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .lede { font-size: clamp(17px, 2.2vw, 20px); line-height: 1.55; color: var(--muted); max-width: 640px; margin: 0 auto; }
+    .get { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin: 34px 0 10px; }
+    .btn { display: inline-flex; align-items: center; gap: 10px; padding: 13px 22px; border-radius: 14px; font-weight: 650; font-size: 16px; text-decoration: none; transition: transform .15s; }
+    .btn:hover { transform: translateY(-1px); }
+    .btn svg { width: 20px; height: 20px; flex: none; }
+    .btn small { display: block; font-size: 11px; font-weight: 600; opacity: .75; line-height: 1.1; }
+    .btn b { display: block; font-size: 17px; line-height: 1.15; }
+    .btn.primary { background: var(--accent); color: #fff; box-shadow: 0 12px 28px -12px rgba(124,92,255,.9); }
+    .btn.ghost { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+    .note { font-size: 13px; color: var(--muted); }
+    .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 56px 0 20px; }
+    .feature { background: var(--card); border-radius: 18px; padding: 22px; box-shadow: 0 0 0 1px var(--line); }
+    .feature h3 { margin: 0 0 6px; font-size: 17px; }
+    .feature p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.5; }
+    section.block { margin: 60px 0 0; }
+    section.block > h2 { font-size: clamp(26px, 4vw, 36px); letter-spacing: -.02em; margin: 0 0 8px; }
+    section.block > p.sub { color: var(--muted); margin: 0 0 22px; font-size: 16px; line-height: 1.55; max-width: 720px; }
+    ol.steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; counter-reset: s; }
+    ol.steps > li { counter-increment: s; background: var(--card); box-shadow: 0 0 0 1px var(--line); border-radius: 18px; padding: 18px 18px 18px 64px; position: relative; line-height: 1.55; }
+    ol.steps > li::before { content: counter(s); position: absolute; left: 18px; top: 16px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: rgba(124,92,255,.25); color: #cfc4ff; }
+    ol.steps p { margin: 4px 0; color: var(--muted); }
+    ol.steps a.link { color: #b9a8ff; font-weight: 600; }
+    .field { margin: 12px 0 0; }
+    .field label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 5px; text-transform: uppercase; letter-spacing: .05em; }
+    .copy { display: flex; gap: 8px; align-items: stretch; }
+    .copy code { flex: 1; min-width: 0; background: rgba(0,0,0,.35); border-radius: 10px; padding: 10px 12px; font: 14px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--ink); white-space: pre-wrap; word-break: break-word; box-shadow: 0 0 0 1px var(--line); }
+    .copy button { flex: none; border: 0; border-radius: 10px; padding: 0 14px; font-family: inherit; font-weight: 600; font-size: 14px; background: var(--accent); color: #fff; cursor: pointer; min-width: 74px; }
+    .copy button.done { background: #22c55e; }
+    .contact { text-align: center; margin: 64px auto 0; padding: 34px 24px; border-radius: 22px; background: var(--card); box-shadow: 0 0 0 1px var(--line); max-width: 640px; }
+    .contact h2 { margin: 0 0 8px; font-size: 26px; letter-spacing: -.02em; }
+    .contact p { margin: 0 0 18px; color: var(--muted); }
+    footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 40px 0 34px; color: var(--muted); font-size: 14px; }
+    footer button, footer a { font: inherit; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+    dialog { width: min(680px, calc(100vw - 28px)); max-height: min(84vh, 900px); padding: 0; border: 0; border-radius: 22px; background: #17151f; color: var(--ink); box-shadow: 0 30px 80px -20px rgba(0,0,0,.7); }
+    dialog::backdrop { background: rgba(0,0,0,.5); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+    dialog[open] { display: flex; flex-direction: column; }
+    .dhead { display: flex; align-items: center; justify-content: space-between; padding: 18px 22px; border-bottom: 1px solid var(--line); }
+    .dhead h2 { margin: 0; font-size: 20px; }
+    .dhead button { width: 34px; height: 34px; border: 0; border-radius: 50%; background: rgba(255,255,255,.08); font-size: 18px; cursor: pointer; color: var(--ink); }
+    .dbody { overflow-y: auto; padding: 6px 24px 26px; line-height: 1.6; font-size: 15px; }
+    .dbody h3 { font-size: 16px; margin: 22px 0 4px; }
+    .dbody p, .dbody ul { margin: 6px 0; color: #cfcbe0; }
+    .dbody .date { color: var(--muted); font-size: 13px; }
+    @media (max-width: 640px) { nav a.hide-sm { display: none; } ol.steps > li { padding-left: 58px; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="./"><img src="icon.png" alt="">Da Barre</a>
+      <nav>
+        <a class="hide-sm" href="#download">Download</a>
+        <a href="#sounds">Sounds setup</a>
+        <a href="mailto:frenchbeardeveloper@outlook.com?subject=Da%20Barre">Contact</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <img class="icon" src="icon.png" alt="Da Barre app icon">
+      <h1>Your music,<br><em>beautifully</em></h1>
+      <p class="lede">Da Barre plays the music files you own, with synced lyrics, sleep and focus sounds, playlists, folders and covers that find themselves. On your PC, iPhone, iPad, Apple Watch and in the car.</p>
+      <div class="get" id="download">
+        <a class="btn primary" href="https://github.com/Frenchbear1/Da-Barre/releases/latest/download/DaBarre-Setup.exe">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.5l7.5-1v7H3v-6zm8.5-1.15L21 3v8.5h-9.5V4.35zM3 12.5h7.5v7L3 18.5v-6zm8.5 0H21V21l-9.5-1.35V12.5z"/></svg>
+          <span><small>Download for</small><b>Windows</b></span>
+        </a>
+        <a class="btn ghost" href="https://github.com/Frenchbear1/Da-Barre/releases/latest/download/DaBarre.exe">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
+          <span><small>No install needed</small><b>Portable .exe</b></span>
+        </a>
+      </div>
+      <div class="note">Windows 10 and 11 · iPhone, iPad and Apple Watch app coming to the App Store</div>
+    </section>
+
+    <section class="features">
+      <div class="feature"><h3>Lyrics that find themselves</h3><p>Time-synced lyrics from the open LRCLIB library, and if nobody has them, Da Barre listens to the song and writes the words down.</p></div>
+      <div class="feature"><h3>Sleep &amp; focus sounds</h3><p>Rain, ocean waves, campfire and more from Freesound (public domain only), plus white, pink and brown noise made live.</p></div>
+      <div class="feature"><h3>PC to phone over Wi-Fi</h3><p>Pick playlists on your PC, scan the code with your iPhone, and the songs, covers, likes and lyrics come straight in.</p></div>
+      <div class="feature"><h3>Everywhere you listen</h3><p>CarPlay, Apple Watch with downloads, widgets, and iCloud keeping your iPhone and iPad in step.</p></div>
+    </section>
+
+    <section class="block" id="sounds">
+      <h2>Set up Sounds (5 minutes, free)</h2>
+      <p class="sub">Sounds come from Freesound.org, a free library of sounds people share. Freesound gives each listener their own free key, so your sounds never run out because of anyone else. It's quickest on a computer; once you have the key, paste it into Da Barre on each device you use.</p>
+      <ol class="steps">
+        <li><b>Make a free Freesound account</b>
+          <p><a class="link" href="https://freesound.org/home/register/" target="_blank" rel="noopener">Sign up</a> (or <a class="link" href="https://freesound.org/home/login/" target="_blank" rel="noopener">sign in</a>), then tap the link in the email they send you.</p></li>
+        <li><b>Open the API key form</b>
+          <p><a class="link" href="https://freesound.org/apiv2/apply/" target="_blank" rel="noopener">freesound.org/apiv2/apply</a> and scroll to <b>Create new API credentials</b>.</p></li>
+        <li><b>Fill in the form</b>, copying each one:
+          <div class="field"><label>Name</label><div class="copy"><code>Da Barre</code><button type="button">Copy</button></div></div>
+          <div class="field"><label>URL</label><div class="copy"><code>https://frenchbear1.github.io/Da-Barre/get/</code><button type="button">Copy</button></div></div>
+          <div class="field"><label>Callback URL</label><p>Leave it empty.</p></div>
+          <div class="field"><label>Description</label><div class="copy"><code>Personal use in the Da Barre music player: I search Freesound for Creative Commons 0 (public domain) sleep and focus sounds like rain, ocean waves and campfires, and stream or save them for my own listening. Search only, no uploads.</code><button type="button">Copy</button></div></div></li>
+        <li><b>Accept and request</b>
+          <p>Tick <b>Check this box to accept the terms of use of the Freesound API</b>, then press <b>Request new access credentials</b>.</p></li>
+        <li><b>Copy your key</b>
+          <p>Your new line appears in the table at the top of that page. Copy the long code under <b>Client secret/Api key</b> (not the shorter Client id).</p></li>
+        <li><b>Paste it into Da Barre</b>
+          <p><b>Windows:</b> the Sounds page, or Settings › Online › Freesound key.<br><b>iPhone and iPad:</b> the Sounds tab, or Settings › Sounds &amp; song info. With iCloud sync on, your iPad picks it up from your iPhone.</p></li>
+      </ol>
+    </section>
+
+    <section class="contact" id="support">
+      <h2>Questions or feedback?</h2>
+      <p>Found a bug, have an idea, or stuck on a step? Send an email and you'll hear back.</p>
+      <a class="btn primary" href="mailto:frenchbeardeveloper@outlook.com?subject=Da%20Barre">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
+        <span><b>frenchbeardeveloper@outlook.com</b></span>
+      </a>
+    </section>
+
+    <footer>
+      <span>© 2026 David LaBarre</span>
+      <span><button type="button" data-privacy>Privacy Policy</button> · <a href="mailto:frenchbeardeveloper@outlook.com">Contact</a></span>
+    </footer>
+  </div>
+
+  <dialog id="privacy" aria-labelledby="privacyTitle">
+    <div class="dhead"><h2 id="privacyTitle">Privacy Policy</h2><button type="button" aria-label="Close" data-close>✕</button></div>
+    <div class="dbody">
+      <p class="date">Last updated December 2, 2026</p>
+      <p>Da Barre is made by David LaBarre. The short version: Da Barre doesn't collect your personal information, and your music stays on your devices.</p>
+      <h3>What we collect</h3>
+      <p>Nothing. No accounts, no advertising, no analytics, no tracking. The developer never receives your music, playlists or listening history.</p>
+      <h3>Features that use the internet</h3>
+      <ul>
+        <li><b>Lyrics and song info.</b> A song's title and artist are sent to LRCLIB, lyrics.ovh, MusicBrainz and the Cover Art Archive to find lyrics, covers and genres.</li>
+        <li><b>Sounds.</b> Searches go to Freesound with your own API key.</li>
+        <li><b>Recognizing lyrics.</b> On iPhone this happens on the device; nothing is uploaded.</li>
+        <li><b>iCloud.</b> If you use iCloud sync, your music folder, playlists, likes, stats and settings are stored in your own iCloud account under Apple's privacy policy.</li>
+        <li><b>PC to phone.</b> Transfers go directly between your devices on your own Wi-Fi.</li>
+      </ul>
+      <h3>Contact</h3>
+      <p>Questions about privacy? Email <a href="mailto:frenchbeardeveloper@outlook.com">frenchbeardeveloper@outlook.com</a>.</p>
+    </div>
+  </dialog>
+
+  <script>
+    document.querySelectorAll('.copy button').forEach((b) => b.addEventListener('click', async () => {
+      const text = b.previousElementSibling.textContent;
+      try { await navigator.clipboard.writeText(text); } catch { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+      b.textContent = 'Copied'; b.classList.add('done'); setTimeout(() => { b.textContent = 'Copy'; b.classList.remove('done'); }, 1600);
+    }));
+    const dlg = document.getElementById('privacy');
+    document.querySelectorAll('[data-privacy]').forEach((b) => b.addEventListener('click', () => { if (!dlg.open) dlg.showModal(); }));
+    dlg.querySelector('[data-close]').addEventListener('click', () => dlg.close());
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    if (location.hash === '#privacy') dlg.showModal();
+  </script>
+</body>
+</html>
