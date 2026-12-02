@@ -113,6 +113,10 @@ struct LyricsWidgetView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.white)
+        // Long lines fade into the edges instead of being cut off.
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.1),
+                                     .init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
+                             startPoint: .top, endPoint: .bottom))
     }
 
     private func message(_ t: String) -> some View {

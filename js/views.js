@@ -8,7 +8,7 @@ const R = app.renderers;
 import { renderListen, homeSoundsRow } from './listen.js';
 import { renderStats, mixesRow, mixByKey, mixCover } from './smart.js';
 import { renderVideos } from './video.js';
-import { cloud, signInWith, signInEmail, signUpEmail, signOut, resetPassword, continueHere, canContinue } from './cloud.js';
+import { cloud, signInWith, signInEmail, signUpEmail, signOut, resetPassword, continueHere, canContinue, remoteEnabled, setRemoteEnabled } from './cloud.js';
 R.listen = renderListen;
 R.videos = renderVideos;
 R.stats = renderStats;
@@ -948,6 +948,7 @@ R.settings = () => {
       ${opt('Keep lyrics in time with your recording (AI)', 'Online lyrics are timed to the studio version. When your file is a different cut (music video, radio edit), the AI listens and re-times the lines so they don’t run ahead', ot('checkLyrics'))}
       ${opt('Song & artist info', 'Genre, release year and album from iTunes; artist photo and bio from Wikipedia', ot('info'))}
       ${opt('Find missing covers', 'From iTunes and the Cover Art Archive, only for songs without art', ot('covers'))}
+      ${opt('Freesound sounds', 'Rain, ocean, campfire and more on the Sounds page (public-domain only). Off: Sounds shows just the noise generators', ot('freesound'))}
       ${opt('Freesound key', 'Your own free key for the Sounds page (rain, ocean, campfire… public-domain only).' + (app.isDesktop ? ' Or set the FREESOUND_API_KEY environment variable.' : ''), `<div style="display:flex;gap:6px;align-items:center"><input class="inp" type="password" data-fskey placeholder="Paste key" value="${esc(S.freesoundKey || '')}" style="width:180px;height:36px"><button class="pill" data-fssetup>${S.freesoundKey ? 'Redo setup' : 'Set up step by step'}</button></div>`)}
       ${opt('Download sounds when added', 'Adding a Freesound sound to your library (or a playlist) saves the file' + (app.isDesktop ? ' to Music › Da Barre Downloads' : ' on this device') + '. Off: it streams instead', ot('autoDownload'))}
       <p class="set-note">Only the song title and artist are sent, and results are saved on this device. Covers and info also come from MusicBrainz and the Cover Art Archive. Noise works offline.</p>
@@ -1081,6 +1082,7 @@ function accountSection() {
     box.innerHTML = `<h3>Account</h3><div class="set-group">
       ${opt(esc(u.email || 'Signed in'), cloud.busy ? 'Syncing…' : cloud.status ? 'Problem: ' + esc(cloud.status) : `Up to date · last sync ${when}`, `<button class="pill" data-sync>${ico('refresh')}Sync now</button><button class="pill" data-signout>Sign out</button>`)}
       ${opt('Sync with my account', 'Playlists and folders, likes, play counts, settings, Freesound key, now playing', `<div class="tog ${cloud.enabled ? 'on' : ''}" data-cloudon></div>`)}
+      ${opt('Control from other devices', 'Your iPhone and this PC can play, pause, skip and move music to each other. Pick a device under Devices in the full-screen player', `<div class="tog ${remoteEnabled() ? 'on' : ''}" data-remoteon></div>`)}
       ${rn ? opt(`Playing on ${esc(rn.deviceName || 'another device')}`, `${esc(rn.title)} · ${esc(rn.artist || '')}`, `<button class="pill solid" data-continue>${ico('play')}Continue here</button>`) : ''}
     </div>`;
   };
@@ -1094,6 +1096,7 @@ function accountSection() {
     if (t.closest('[data-sync]')) { cloud.sync(); return; }
     if (t.closest('[data-continue]')) { if (!continueHere()) toast('That song isn’t in this library'); return; }
     if (t.closest('[data-cloudon]')) { cloud.enabled = !cloud.enabled; draw(); return; }
+    if (t.closest('[data-remoteon]')) { setRemoteEnabled(!remoteEnabled()); draw(); return; }
     if (t.closest('[data-forgot]')) {
       const email = box.querySelector('[name=email]')?.value.trim(); if (!email) { toast('Type your email first'); return; }
       try { await resetPassword(email); toast('Check your email for a reset link'); } catch (err) { toast(err.message); }

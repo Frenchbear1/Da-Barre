@@ -295,14 +295,16 @@ export async function stopServer() { if (server) { try { await N().os.updateSpaw
 // ---------- UI ----------
 export function shareDialog(preselect = []) {
   const sel = new Set(preselect);
+  // Opened from one playlist or folder: just that one (and what's inside a folder).
+  const only = preselect.length ? preselect.filter((id) => lib.node(id)) : null;
   const rows = []; const walk = (ids, d) => { for (const id of ids) { const n = lib.node(id); if (!n) continue; rows.push(`<label class="sh-row" style="padding-left:${10 + d * 20}px"><input type="checkbox" data-n="${n.id}" ${sel.has(n.id) ? 'checked' : ''}><span class="sh-cv">${collectionCover(n, lib.nodeTracks(n.id))}</span><span class="sh-tx"><b>${esc(n.name)}</b><small>${n.type === 'folder' ? 'Folder · ' + lib.nodeTracks(n.id).length + ' songs' : n.tracks.length + ' songs'}</small></span><span class="sh-badge" data-badge="${n.id}"></span></label>`); if (n.type === 'folder') walk(n.children, d + 1); } };
-  walk(lib.db.rootNodes, 0);
-  const m = modal(`<h2>Share playlists <button class="ib sm" data-close>${ico('x')}</button></h2>
+  walk(only || lib.db.rootNodes, 0);
+  const title = only && only.length === 1 ? 'Share “' + esc(lib.node(only[0]).name) + '”' : 'Share playlists';
+  const m = modal(`<h2>${title} <button class="ib sm" data-close>${ico('x')}</button></h2>
     <p class="set-note" style="margin-top:0">Pick playlists, then send them to your iPhone: over Wi-Fi (live, only the songs it doesn’t have), as a folder you drag into Apple Devices, or by cable. Songs it already has are matched instead of copied.</p>
     <div class="sh-list">${rows.join('') || '<div class="tree-empty">Make a playlist first.</div>'}</div>
     <div class="sh-opts">
       <label><input type="checkbox" data-o="audio" checked> Include the song files</label>
-      ${cloud.user ? `<label title="Playlists, folders, likes and settings already sync through your account"><input type="checkbox" data-o="lists"> Playlists &amp; settings too <small style="opacity:.6">(already synced by your account)</small></label>` : '<input type="checkbox" data-o="lists" checked hidden>'}
       <label><input type="checkbox" data-o="lyrics" checked> Lyrics</label>
       <label><input type="checkbox" data-o="likes" checked> Liked songs</label>
       <label><input type="checkbox" data-o="folders" checked> Keep folders</label>

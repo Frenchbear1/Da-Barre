@@ -4,7 +4,7 @@ import { app, lib, player, toast, go, ico, hydrate } from './core.js';
 import { trackMenu, longPress } from './views.js';
 import { esc, h, fmtTime } from './util.js';
 import { SOUNDS, soundTrack } from './ambient.js';
-import { CATEGORIES, SEARCH_CAT, catCover, searchSounds, fsTrack, fsKey } from './freesound.js';
+import { CATEGORIES, SEARCH_CAT, catCover, searchSounds, fsTrack, fsKey, fsEnabled } from './freesound.js';
 import { freesoundSetup } from './fssetup.js';
 
 export function playSound(id) {
@@ -32,7 +32,7 @@ function wireNoise(el) {
 }
 
 export function homeSoundsRow() {
-  const el = h(`<div><div class="sec"><h2>Sleep & focus sounds</h2><a data-go="listen">All sounds</a></div><div class="grid row">${SOUNDS.map(noiseCard).join('')}${CATEGORIES.slice(0, 5).map(catCard).join('')}</div></div>`);
+  const el = h(`<div><div class="sec"><h2>Sleep & focus sounds</h2><a data-go="listen">All sounds</a></div><div class="grid row">${SOUNDS.map(noiseCard).join('')}${fsEnabled() ? CATEGORIES.slice(0, 5).map(catCard).join('') : ''}</div></div>`);
   wireNoise(el);
   el.addEventListener('click', (e) => { const c = e.target.closest('[data-cat]'); if (c) go('listen', { cat: c.dataset.cat }); const a = e.target.closest('a[data-go]'); if (a) go(a.dataset.go); });
   return el;
@@ -51,6 +51,11 @@ export function renderListen({ cat } = {}) {
     <div class="grid snd-grid fs-cats">${CATEGORIES.map(catCard).join('')}</div>
   </div>`);
   wireNoise(el);
+  if (!fsEnabled()) {
+    [...el.children].slice(3).forEach((n) => n.remove());
+    el.appendChild(h(`<p class="set-note" style="margin:18px 4px">Freesound sounds are turned off. Turn them on in Settings › Online › Freesound sounds.</p>`));
+    return el;
+  }
   const list = el.querySelector('.fm-songs'), keyBox = el.querySelector('.fs-key');
   let sounds = [], current = SEARCH_CAT;
   const spin = '<div class="tree-empty"><span class="spin"></span> Finding sounds…</div>';
@@ -72,10 +77,15 @@ export function renderListen({ cat } = {}) {
     } catch (e) {
       list.innerHTML = '';
       if (e.code === 'nokey' || e.code === 'badkey') showKeyForm(e.code === 'badkey');
+      else if (e.code === 'busy') list.innerHTML = '<div class="tree-empty">Freesound says this key made too many requests for now. Try again in a little while.</div>';
+      else if (e.code === 'server') list.innerHTML = `<div class="tree-empty">Freesound answered with an error (${esc(e.message)}). Try again in a moment.</div>`;
       else list.innerHTML = '<div class="tree-empty">Couldn’t reach Freesound — check your connection.</div>';
     }
   };
   fsKey().then((k) => { if (!k) showKeyForm(false); else if (cat) { const c = CATEGORIES.find((x) => x.id === cat); if (c) load(c); } });
+  // a key that arrives from your account while this page is open
+  const onSet = () => { if (!el.isConnected) { window.removeEventListener('pulse:settings', onSet); return; } fsKey().then((k) => { if (k && keyBox.innerHTML) { keyBox.innerHTML = ''; } }); };
+  window.addEventListener('pulse:settings', onSet);
   el.querySelector('.radio-tags').addEventListener('click', (e) => { const c = e.target.closest('[data-tag]'); if (!c) return; el.querySelector('.radio-q input').value = ''; load(CATEGORIES.find((x) => x.id === c.dataset.tag)); });
   el.querySelector('.radio-q input').addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; const v = e.target.value.trim(); if (v.length > 1) load(SEARCH_CAT, v); });
   el.addEventListener('click', async (e) => {

@@ -32,13 +32,16 @@ export async function fsKey() {
 const tidy = (name) => (name || 'Sound').replace(/\.(wav|mp3|flac|ogg|aiff?|m4a)$/i, '').replace(/_/g, ' ').replace(/\s{2,}/g, ' ').trim() || name;
 
 // → [{ id, name, user, duration, url }]; throws { code: 'nokey' | 'badkey' | 'offline' }
+/** Settings › Online › Freesound sounds (on unless turned off). */
+export const fsEnabled = () => app.S.online?.freesound !== false;
+
 export async function searchSounds(query, { page = 1, sort = 'score', min = 20 } = {}) {
   const key = await fsKey(); if (!key) throw Object.assign(new Error('Add a Freesound key'), { code: 'nokey' });
   const filter = `license:"Creative Commons 0" duration:[${min} TO *]`;
   const url = `https://freesound.org/apiv2/search/text/?query=${enc(query)}&filter=${enc(filter)}&sort=${sort}&fields=id,name,username,duration,previews,license&page_size=30&page=${page}&token=${enc(key)}`;
   let j;
   try { j = await getJSON(url, { timeout: 15000 }); }
-  catch (e) { throw Object.assign(new Error(String(e.message || e)), { code: /40[13]/.test(String(e.message)) ? 'badkey' : 'offline' }); }
+  catch (e) { const m = String(e.message || e); throw Object.assign(new Error(m), { code: /40[13]/.test(m) ? 'badkey' : /429/.test(m) ? 'busy' : /\b[45]\d\d\b/.test(m) ? 'server' : 'offline' }); }
   return (j?.results || [])
     .filter((x) => /publicdomain\/zero/.test(x.license || '') && x.previews?.['preview-hq-mp3']) // strictly CC0
     .map((x) => ({ id: x.id, name: tidy(x.name), user: x.username || '', duration: x.duration || 0, url: x.previews['preview-hq-mp3'] }));

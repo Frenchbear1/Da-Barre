@@ -57,12 +57,17 @@ final class AppServices {
             player.settings.volume = 1; player.settings.muted = false
             UserDefaults.standard.set(true, forKey: "volume.reset.v2")
         }
+        // The Lyrics widget used to share the CarPlay lyrics delay; it starts from that value once.
+        if UserDefaults.standard.object(forKey: "lyrics.widgetDelay") == nil {
+            UserDefaults.standard.set(UserDefaults.standard.double(forKey: "carplay.lyricsDelay"), forKey: "lyrics.widgetDelay")
+        }
         liveActivity.endAll()
         player.attach(library: library)
         player.onStateChange = { [weak self] change in self?.playerChanged(change) }
         library.onDidChange = { [weak self] in self?.libraryChanged() }
         watch.activate(services: self)
         CloudSync.shared.start(services: self)
+        RemoteControl.shared.connect()
         checkIncoming()
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { AppServices.shared.checkIncoming() }
@@ -128,20 +133,24 @@ final class AppServices {
             watch.sendNowPlaying(snap)
             if change == .track { publishLyricsForWidget() }
             if change != .queue { Account.shared.publishNowPlaying(player, force: true) }
+            RemoteControl.shared.announce()
         case .position:
             // Seeks: widgets/Live Activity extrapolate from the new timestamp.
             let snap = player.snapshot(artworkFile: player.currentSong?.artworkKey.flatMap { library.artwork.exportWidgetThumbnail($0) })
             widgets.publish(snap, reloadTimelines: false)
             widgets.nudgeLyrics()
+            RemoteControl.shared.announce()
         }
         CarPlayCoordinator.shared.playerChanged(change)
     }
 
     @ObservationIgnored private var lyricsTask: Task<Void, Never>?
     /// Writes the current song's lyrics for the Lyrics widget (CarPlay Dashboard, Home Screen, StandBy).
+    func refreshLyricsWidget() { publishLyricsForWidget() }
+
     private func publishLyricsForWidget() {
         lyricsTask?.cancel()
-        let delay = UserDefaults.standard.double(forKey: "carplay.lyricsDelay")
+        let delay = UserDefaults.standard.double(forKey: "lyrics.widgetDelay")
         guard let song = player.currentSong else { widgets.publish(LyricsSnapshot(delay: delay)); return }
         let id = song.id
         if library.onLyricsImproved == nil {
@@ -156,8 +165,9 @@ final class AppServices {
             }
             guard let self, !Task.isCancelled, self.player.currentSongID == id else { return }
             let lines = (l?.synced ?? []).map { LyricsSnapshot.Line(time: $0.time, text: $0.text) }
-            let plain = l?.synced == nil ? (l?.plain ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.prefix(8).map { String($0) } : []
-            self.widgets.publish(LyricsSnapshot(songID: id, lines: lines, plain: Array(plain), delay: delay))
+            let allPlain = l?.synced == nil ? (l?.plain ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } : []
+            self.widgets.publish(LyricsSnapshot(songID: id, lines: lines, plain: Array(allPlain.prefix(8)), delay: delay))
+            self.watch.sendLyrics(LyricsSnapshot(songID: id, lines: lines, plain: allPlain))
         }
     }
 
@@ -244,6 +254,7 @@ final class AppServices {
 
     func didBecomeActive() {
         widgets.publish(player.snapshot(artworkFile: nil), reloadTimelines: false)
+        RemoteControl.shared.connect()
     }
 
     /// Files opened with Pulse (share sheet / "Open in"): audio is imported, a .json is treated as

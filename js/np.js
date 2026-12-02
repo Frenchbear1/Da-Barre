@@ -254,8 +254,35 @@ export function autoCover(t) { if (!t || t.cover || t.virtual || coverTry === t.
 // ---------------- Devices (where the sound comes out) ----------------
 const devIcon = (l) => /airpods|buds|headphone|headset|earphone|wh-|wf-|beats|bose qc/i.test(l) ? 'headphones' : /hdmi|display|tv|nvidia|monitor|intel\(r\) display|amd high definition/i.test(l) ? 'tv' : /speaker|echo|alexa|soundbar|jbl|sonos|boom|ue /i.test(l) && !/realtek|laptop|internal/i.test(l) ? 'speaker' : 'laptop';
 const cleanLabel = (l) => (l || '').replace(/^Default - /, '').replace(/\s*\((?:[0-9a-f]{4}:[0-9a-f]{4}|Bluetooth)\)\s*$/i, '').trim();
+/** Your other Da Barre devices (signed in): see what they play, control them, move playback there or here. */
+async function myDevicesHTML() {
+  let c; try { c = await import('./cloud.js'); } catch { return ''; }
+  if (!c.cloud.user || !c.remoteEnabled()) return '';
+  const list = [...c.remote.devices.values()];
+  const rows = list.map((d) => {
+    const on = c.remote.target === d.device;
+    const what = d.title ? `${d.playing ? 'Playing' : 'Paused'}: ${esc(d.title)}${d.artist ? ' · ' + esc(d.artist) : ''}` : 'Nothing playing';
+    return `<div class="dev-row rd ${on ? 'on' : ''}"><div class="dev-ic">${ico(d.kind === 'windows' ? 'laptop' : 'devices')}</div><div class="dev-t"><b>${esc(d.deviceName || 'Device')}</b><small>${what}</small></div>
+      <div class="rd-act">${on ? `<button class="pill sm" data-rd-stop>Stop controlling</button>` : `<button class="pill sm" data-rd-ctl="${esc(d.device)}">Control</button>`}${player.track ? `<button class="pill sm" data-rd-move="${esc(d.device)}" title="Keep listening there from the same spot">Play there</button>` : ''}${d.fp ? `<button class="pill sm" data-rd-here="${esc(d.device)}" title="Carry on here with the same queue">Play here</button>` : ''}</div></div>`;
+  }).join('');
+  return `<div class="dev-h">Your Da Barre devices${c.remote.connected ? '' : ' <small>(connecting…)</small>'}</div>${rows || '<p class="dev-note">Open Da Barre on your iPhone or iPad (signed in) and it shows up here.</p>'}`;
+}
+
 export async function devicesEl() {
   const el = h('<div class="devs"><div class="empty" style="padding:30px 0"><span class="spin"></span></div></div>');
+  const mine = h('<div class="devs-mine"></div>');
+  const drawMine = async () => { mine.innerHTML = await myDevicesHTML(); };
+  import('./cloud.js').then((c) => { const off = c.onRemote(() => { if (!el.isConnected) { off(); return; } drawMine(); }); }).catch(() => {});
+  mine.addEventListener('click', async (e) => {
+    const c = await import('./cloud.js');
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.rdCtl) { c.controlDevice(b.dataset.rdCtl); toast('Your controls now play on ' + (c.remote.devices.get(b.dataset.rdCtl)?.deviceName || 'that device')); }
+    else if (b.hasAttribute('data-rd-stop')) { c.controlDevice(null); toast('Controlling this computer again'); }
+    else if (b.dataset.rdMove) { c.transferTo(b.dataset.rdMove) ? toast('Moved to ' + (c.remote.devices.get(b.dataset.rdMove)?.deviceName || 'your device')) : toast('Nothing to move'); }
+    else if (b.dataset.rdHere) { c.bringHere(b.dataset.rdHere) ? toast('Playing here') : toast('Those songs aren’t in this library'); }
+    drawMine();
+  });
+  const draw0 = async (unlock) => { await draw(unlock); el.prepend(mine); drawMine(); };
   const draw = async (unlock) => {
     const T = app.isDesktop ? 'This computer' : 'This device';
     if (!player.canPickOutput()) {
@@ -283,13 +310,13 @@ export async function devicesEl() {
   };
   el.addEventListener('click', async (e) => {
     const r = e.target.closest('[data-dev]');
-    if (r) { if (r.classList.contains('on')) return; r.classList.add('busy'); try { await player.setOutput(r.dataset.dev, r.dataset.name); app.saveS(); toast(r.dataset.dev === 'default' ? 'Playing on this computer' : `Playing on ${r.dataset.name}`); } catch { toast('Couldn’t switch to that device'); } draw(); return; }
-    if (e.target.closest('[data-unlock]')) { draw(true); return; }
+    if (r) { if (r.classList.contains('on')) return; r.classList.add('busy'); try { await player.setOutput(r.dataset.dev, r.dataset.name); app.saveS(); toast(r.dataset.dev === 'default' ? 'Playing on this computer' : `Playing on ${r.dataset.name}`); } catch { toast('Couldn’t switch to that device'); } draw0(); return; }
+    if (e.target.closest('[data-unlock]')) { draw0(true); return; }
     if (e.target.closest('[data-bt]')) { app.P.openURL('ms-settings:bluetooth'); return; }
     if (e.target.closest('[data-help]')) modal(`<h2>What can I connect to?</h2><p style="line-height:1.55;color:var(--tx2)">Anything Windows can play sound through: <b>Bluetooth</b> headphones and speakers (including an Echo or Google speaker paired over Bluetooth), your <b>TV or monitor over HDMI</b>, <b>USB</b> headsets and DACs, and your computer’s own speakers.<br><br>Switching here only moves Da Barre — the rest of your PC keeps using the Windows default. Da Barre remembers your choice and goes back to it when the device reconnects.<br><br><b>Google Cast and Wi-Fi Echo streaming</b> aren’t available: the window Da Barre runs in has no casting built in. Pair the speaker over Bluetooth instead and it shows up here.</p><div class="row"><button class="pill solid" id="ok">Got it</button></div>`).querySelector('#ok').onclick = () => closeLayer();
   });
-  el.redraw = draw;
-  draw(false);
+  el.redraw = draw0;
+  draw0(false);
   return el;
 }
 let devWatch = false;

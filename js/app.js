@@ -1,7 +1,7 @@
 // Da Barre — boot + shell wiring
 import { modal } from './core.js';
 import { app, lib, player, toast, loadSettings, applyTheme, applyAccent, currentColor, setBgArt, coverImg, hydrate, flip, haptic, go, back, fwd, refresh, refreshSoon, markNav, menu, closeLayer, setImg, setLikeBtn, burst, marquee, slider, ico } from './core.js';
-import { $, $$, fmtTime, debounce, throttle, clamp, norm, overlayScroll, h } from './util.js';
+import { $, $$, fmtTime, debounce, throttle, clamp, norm, overlayScroll, h, esc } from './util.js';
 import { albumKeyOf, primaryArtist } from './library.js';
 import { trackMenu, albumKey, treeEl, rerenderTrees, createMenu, importMusic, addFolder, libSortMenu } from './views.js';
 import * as NP from './np.js';
@@ -57,8 +57,17 @@ async function boot() {
   import('./shortcuts.js').then((m) => m.handleLaunchShortcut());
   // Account sync (playlists, likes, plays, settings, now playing) when signed in
   if (!isCompanion) import('./cloud.js').then((m) => {
-    app.onSyncedSettings = () => { applyTheme(); try { player.applyEQ(); player.applyLeveler(); } catch {} refresh(); };
+    app.onSyncedSettings = () => { applyTheme(); try { player.applyEQ(); player.applyLeveler(); } catch {} refresh(); window.dispatchEvent(new Event('pulse:settings')); };
     m.initCloud(app);
+    // While your controls drive another device: a strip showing what plays there.
+    const strip = h('<div id="remoteStrip" hidden></div>'); document.body.appendChild(strip);
+    const draw = () => {
+      const d = m.remote.target && m.remote.devices.get(m.remote.target);
+      strip.hidden = !d; if (!d) return;
+      strip.innerHTML = `<span class="rs-ic">${ico('devices')}</span><span class="rs-t"><small>Controlling ${esc(d.deviceName || 'your device')}</small><b>${esc(d.title || 'Nothing playing')}</b></span><button class="ib sm" data-rs="prev">${ico('prev')}</button><button class="ib sm" data-rs="toggle">${ico(d.playing ? 'pause' : 'play')}</button><button class="ib sm" data-rs="next">${ico('next')}</button><button class="pill sm" data-rs="stop">This PC</button>`;
+    };
+    strip.addEventListener('click', (e) => { const b = e.target.closest('[data-rs]'); if (!b) return; const a = b.dataset.rs; if (a === 'stop') m.controlDevice(null); else m.sendCommand(a); });
+    m.onRemote(draw);
   });
   if (lib.readOnly) setTimeout(() => toast("Couldn't read your library, so nothing will be saved this session (your data is untouched). Restart Da Barre to try again.", 9000), 600);
 

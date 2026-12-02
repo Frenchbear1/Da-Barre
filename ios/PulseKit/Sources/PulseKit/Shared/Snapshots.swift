@@ -114,7 +114,7 @@ public struct LyricsSnapshot: Codable, Sendable, Equatable {
     public var lines: [Line]
     /// First few lines of plain (unsynced) lyrics.
     public var plain: [String]
-    /// CarPlay lyrics delay (Settings ▸ CarPlay), so the widget in the car lines up with the speakers.
+    /// Lyrics widget timing (Settings ▸ Lyrics widget), so lines land as they're sung (e.g. through car speakers).
     public var delay: TimeInterval
 
     public init(songID: SongID? = nil, lines: [Line] = [], plain: [String] = [], delay: TimeInterval = 0) {

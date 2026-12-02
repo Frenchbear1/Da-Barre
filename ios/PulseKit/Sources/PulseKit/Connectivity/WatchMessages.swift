@@ -34,6 +34,8 @@ public enum WatchKeys {
     public static let rows = "rows"
     /// The iPhone's system volume (0...1), sent when it changes so the watch can show its ring.
     public static let volume = "volume"
+    /// LyricsSnapshot of the song playing (on the phone, or the watch's own song when asked).
+    public static let lyrics = "lyrics"
 }
 
 /// One line in the watch's library tabs: a song (id = song id) or a group (album / artist / genre).
@@ -117,6 +119,8 @@ public enum WatchCommand: String, Codable, Sendable {
     case toggleShuffle, cycleRepeat
     /// value: playlist id, or "*" for everything - the watch removed it, so stop sending its songs.
     case cancelSync
+    /// value: song id - the phone replies with that song's lyrics (WatchKeys.lyrics).
+    case lyrics
     /// value: "songs" | "liked" | "albums" | "artists" | "genres" - reply WatchKeys.rows ([WatchBrowseRow]).
     case browse
     /// value: "albums|<key>" etc. - reply WatchKeys.tracks ([WatchSyncManifest.Item]) with the same value.

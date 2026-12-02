@@ -14,9 +14,13 @@ struct SettingsView: View {
     @State private var showSound = false
     /// Car stereos play a little behind the phone; CarPlay lyrics are shown this much later.
     @AppStorage("carplay.lyricsDelay") private var carLyricsDelay: Double = 0
+    /// Lyrics widget (Home Screen, StandBy, CarPlay Dashboard): its own timing, separate from the CarPlay Lyrics screen.
+    @AppStorage("lyrics.widgetDelay") private var widgetLyricsDelay: Double = 0
     @AppStorage("carplay.layout") private var carLayout: String = "list"
     @AppStorage("carplay.autoplay") private var carAutoplay = true
     @AppStorage(Freesound.keyDefaultsKey) private var freesoundKey = ""
+    @AppStorage(Freesound.showDefaultsKey) private var showFreesound = true
+    @State private var fsTest: String?
     @State private var mbProgress: (Int, Int)?
     @State private var showFreesoundGuide = false
     @AppStorage(CarPlayLyrics.styleKey) private var carLyricsStyle: String = CarPlayLyrics.Style.focused.rawValue
@@ -126,10 +130,24 @@ struct SettingsView: View {
             }
 
             Section {
-                SecureField("Freesound API key", text: $freesoundKey)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                if !Freesound.hasKey {
-                    Button { showFreesoundGuide = true } label: { Label("How to get a free key", systemImage: "questionmark.circle") }
+                Toggle("Show Freesound sounds", isOn: $showFreesound)
+                if showFreesound {
+                    SecureField("Freesound API key", text: $freesoundKey)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if !Freesound.hasKey {
+                        Button { showFreesoundGuide = true } label: { Label("How to get a free key", systemImage: "questionmark.circle") }
+                    } else {
+                        Button {
+                            fsTest = "Checking…"
+                            Task {
+                                do { let n = try await Freesound.search("rain", minSeconds: 5).count; fsTest = n > 0 ? "Working: Freesound sent \(n) sounds" : "The key works, but Freesound sent no sounds" }
+                                catch Freesound.Failure.badKey { fsTest = "Freesound didn’t accept this key" }
+                                catch Freesound.Failure.busy { fsTest = "Too many requests on this key for now; try later" }
+                                catch Freesound.Failure.server(let c) { fsTest = "Freesound error \(c)" }
+                                catch { fsTest = "Couldn’t reach Freesound (internet?)" }
+                            }
+                        } label: { LabeledContent { Text(fsTest ?? "").font(.caption) } label: { Label("Test the key", systemImage: "checkmark.seal") } }
+                    }
                 }
                 Button {
                     guard mbProgress == nil else { return }
@@ -164,12 +182,17 @@ struct SettingsView: View {
                 Picker("CarPlay lyrics", selection: $carLyricsStyle) {
                     ForEach(CarPlayLyrics.Style.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
                 }
-                Stepper(value: $carLyricsDelay, in: -2...3, step: 0.1) {
-                    LabeledContent("Lyrics delay", value: carLyricsDelay == 0 ? "None" : String(format: "%+.1f s", carLyricsDelay))
-                }
-                Text("Car stereos play a little behind your iPhone, so lyrics can look early in the car. Nudge them later until each line lands as it’s sung. Applies to the Lyrics screen in CarPlay only.")
+                LyricTimingControl(title: "CarPlay Lyrics screen timing", value: $carLyricsDelay)
+                Text("Car stereos play a little behind your iPhone, so lyrics can look early in the car. Move them later (+) until each line lands as it’s sung, or earlier (−) if they lag. Applies to the Lyrics screen in CarPlay.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: { Text("CarPlay") }
+
+            Section {
+                LyricTimingControl(title: "Lyrics widget timing", value: $widgetLyricsDelay)
+                    .onChange(of: widgetLyricsDelay) { _, _ in services.refreshLyricsWidget() }
+                Text("For the Lyrics widget on your Home Screen, in StandBy and on the CarPlay Dashboard. + shows each line later, − earlier. Separate from the CarPlay Lyrics screen.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: { Text("Lyrics widget") }
 
             Section {
                 LabeledContent("Status", value: services.watch.statusText)
@@ -277,6 +300,12 @@ struct AccountSection: View {
                             } icon: { Image(systemName: "play.circle.fill") }
                         }
                     }
+                    Toggle("Control from other devices", isOn: Binding(get: { RemoteControl.shared.enabled }, set: { RemoteControl.shared.enabled = $0 }))
+                    if RemoteControl.shared.enabled {
+                        NavigationLink { DevicesSheet() } label: {
+                            LabeledContent("Your devices", value: RemoteControl.shared.devices.isEmpty ? (RemoteControl.shared.connected ? "None online" : "Connecting…") : "\(RemoteControl.shared.devices.count) online")
+                        }
+                    }
                     Button("Sync now") { sync.sync() }
                     Button("Sign out", role: .destructive) { Task { await account.signOut() } }
                 } else {
@@ -300,5 +329,46 @@ struct AccountSection: View {
                 if let m = account.message { Text(m).font(.footnote).foregroundStyle(.secondary) }
             } header: { Text("Account") }
         }
+    }
+}
+
+
+/// Lyrics timing in seconds: fine and coarse nudges, a slider for big moves, or type any number.
+struct LyricTimingControl: View {
+    let title: String
+    @Binding var value: Double
+    @State private var typing = false
+    @State private var text = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(title)
+                Spacer()
+                Button { text = String(format: "%.2f", value); typing = true } label: {
+                    Text(value == 0 ? "On time" : String(format: "%+.2f s", value)).monospacedDigit().foregroundStyle(.tint)
+                }
+                .buttonStyle(.borderless)
+            }
+            Slider(value: Binding(get: { min(30, max(-30, value)) }, set: { value = ($0 * 10).rounded() / 10 }), in: -30...30)
+            HStack(spacing: 8) {
+                nudge("−1", -1); nudge("−0.1", -0.1)
+                Spacer()
+                Button("Reset") { value = 0 }.buttonStyle(.bordered).controlSize(.small).disabled(value == 0)
+                Spacer()
+                nudge("+0.1", 0.1); nudge("+1", 1)
+            }
+        }
+        .padding(.vertical, 4)
+        .alert(title, isPresented: $typing) {
+            TextField("Seconds (e.g. 1.25 or -0.8)", text: $text).keyboardType(.numbersAndPunctuation)
+            Button("Set") { if let v = Double(text.replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "−", with: "-")) { value = v } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Any amount, in seconds. Positive shows lyrics later, negative earlier.") }
+    }
+
+    private func nudge(_ label: String, _ d: Double) -> some View {
+        Button(label) { value = ((value + d) * 100).rounded() / 100 }
+            .buttonStyle(.bordered).controlSize(.small).monospacedDigit()
     }
 }

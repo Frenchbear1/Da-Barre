@@ -9,6 +9,14 @@ final class WatchSessionManager: NSObject {
     static let shared = WatchSessionManager()
 
     private(set) var phoneNowPlaying: NowPlayingSnapshot = .empty
+    /// Lyrics of the song playing (sent by the phone; asked for when the watch plays its own songs).
+    private(set) var lyrics: LyricsSnapshot?
+    @ObservationIgnored private var askedLyrics: SongID?
+    func needLyrics(for id: SongID) {
+        guard lyrics?.songID != id, askedLyrics != id, WCSession.default.isReachable else { return }
+        askedLyrics = id
+        send(.lyrics, value: id)
+    }
     /// Your playlists on the phone; kept on the watch so the library shows even away from the phone.
     private(set) var phonePlaylists: [LibrarySnapshot.PlaylistSummary] =
         (try? JSONDecoder().decode([LibrarySnapshot.PlaylistSummary].self, from: Data(contentsOf: WatchSessionManager.playlistsURL))) ?? []
@@ -163,6 +171,7 @@ final class WatchSessionManager: NSObject {
             phoneNowPlaying = snap
             if !WatchPlayer.shared.isActive { WatchComplicationBridge.publish(snap) }
         }
+        if let l = WatchCoding.decode(LyricsSnapshot.self, from: dict[WatchKeys.lyrics]) { lyrics = l; askedLyrics = nil }
         if let lists = WatchCoding.decode([LibrarySnapshot.PlaylistSummary].self, from: dict[WatchKeys.playlists]) {
             phonePlaylists = lists
             try? JSONEncoder().encode(lists).write(to: Self.playlistsURL)

@@ -24,3 +24,9 @@ create policy "own rows" on public.user_data
 -- Keep rows small (this is for lightweight data, never song files).
 alter table public.user_data drop constraint if exists user_data_value_size;
 alter table public.user_data add constraint user_data_value_size check (pg_column_size(value) < 2000000);
+
+-- Remote control between your own devices: a private realtime channel per account ("user:<uid>").
+drop policy if exists "own channel read" on realtime.messages;
+drop policy if exists "own channel write" on realtime.messages;
+create policy "own channel read" on realtime.messages for select to authenticated using (realtime.topic() = 'user:' || (select auth.uid())::text);
+create policy "own channel write" on realtime.messages for insert to authenticated with check (realtime.topic() = 'user:' || (select auth.uid())::text);

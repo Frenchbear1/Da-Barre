@@ -213,6 +213,15 @@ final class PhoneWatchSession: NSObject {
                     _ = player.playLibraryItem(id: id, shuffle: message[WatchKeys.shuffle] as? Bool ?? false)
                 }
             }
+        case .lyrics:
+            guard let id = message[WatchKeys.value] as? String, let song = services.library.song(id) else { return [:] }
+            Task { [weak self] in
+                let l = await services.library.lyrics(for: song)
+                let snap = LyricsSnapshot(songID: id, lines: (l?.synced ?? []).map { LyricsSnapshot.Line(time: $0.time, text: $0.text) },
+                                          plain: l?.synced == nil ? (l?.plain ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } : [])
+                guard let self, let s = self.session, s.isReachable, let data = WatchCoding.encode(Self.trim(snap)) else { return }
+                s.sendMessage([WatchKeys.lyrics: data], replyHandler: nil, errorHandler: nil)
+            }
         case .playlistTracks:
             guard let id = message[WatchKeys.value] as? String else { return [:] }
             let lib = services.library
@@ -264,6 +273,14 @@ final class PhoneWatchSession: NSObject {
     }
 
     /// Now-playing state plus a small cover, shuffle and repeat, for the watch.
+    /// Lyrics of the song playing here, for the watch's Lyrics page.
+    @ObservationIgnored private var lastLyrics: LyricsSnapshot?
+    func sendLyrics(_ l: LyricsSnapshot) {
+        lastLyrics = l
+        guard let s = session, s.isPaired, s.isWatchAppInstalled else { return }
+        try? s.updateApplicationContext(nowPlayingPayload())
+    }
+
     private func nowPlayingPayload() -> [String: Any] {
         guard let services else { return (try? JSONEncoder().encode(prefs)).map { [WatchKeys.prefs: $0] } ?? [:] }
         let player = services.player
@@ -274,7 +291,17 @@ final class PhoneWatchSession: NSObject {
         if let p = try? JSONEncoder().encode(prefs) { d[WatchKeys.prefs] = p }
         d[WatchKeys.shuffle] = player.settings.shuffle
         d[WatchKeys.repeatMode] = player.settings.repeatMode.rawValue
+        if let l = lastLyrics, l.songID == player.currentSongID, let data = WatchCoding.encode(Self.trim(l)) { d[WatchKeys.lyrics] = data }
         return d
+    }
+
+    /// Keeps lyrics small enough for a WatchConnectivity message.
+    nonisolated static func trim(_ l: LyricsSnapshot) -> LyricsSnapshot {
+        var l = l
+        if l.lines.count > 220 { l.lines = Array(l.lines.prefix(220)) }
+        if l.plain.count > 120 { l.plain = Array(l.plain.prefix(120)) }
+        l.delay = 0
+        return l
     }
 
     /// A cover sized for the watch, squeezed under `limit` bytes so it still fits in a message.

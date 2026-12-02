@@ -47,7 +47,9 @@ async function http(path, { method = 'GET', body, auth = true, prefer } = {}) {
 function keep(d) {
   if (!d?.access_token) throw new Error('Sign-in didn’t return a session');
   const s = { access_token: d.access_token, refresh_token: d.refresh_token, expires_at: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600), user: { id: d.user?.id, email: d.user?.email || d.user?.user_metadata?.email || '', provider: d.user?.app_metadata?.provider || '' } };
-  write(K.sess, s); emit(); return s;
+  write(K.sess, s);
+  if (typeof rtSend === 'function' && ws?.readyState === 1) rtSend('access_token', { access_token: s.access_token });
+  emit(); return s;
 }
 let refreshing = null;
 async function session() {
@@ -213,7 +215,7 @@ function snapshot(shadow, applied, songs) {
   const wasReset = !seen.size && Object.values(shadow.items).filter((x) => !x.deleted).length > 2;
   if (!wasReset) for (const [rid, it] of Object.entries(shadow.items)) if (!it.deleted && !seen.has(rid)) s.items[rid] = { ...it, deleted: true, at: now };
   // settings: this PC's look & sound, plus the Freesound key (shared with the iPhone)
-  const mineS = Object.fromEntries(Object.entries(appRef.S).filter(([k]) => !LOCAL_ONLY.has(k)));
+  const mineS = Object.fromEntries(Object.entries(appRef.S).filter(([k]) => !LOCAL_ONLY.has(k)).sort(([a], [b]) => (a < b ? -1 : 1)));
   putSetting(s, shadow, 'win.settings', mineS, now);
   if (appRef.S.freesoundKey) putSetting(s, shadow, 'shared.freesoundKey', appRef.S.freesoundKey, now);
   return s;
@@ -237,7 +239,7 @@ function merge(local, remote) {
   for (const [k, r] of Object.entries(remote.settings || {})) if ((m.settings[k]?.at ?? -1) < r.at) m.settings[k] = r;
   return m;
 }
-function apply(m, applied, songs) {
+function apply(m, applied, songs, local) {
   const db = lib.db; const { byFP } = songs; let changed = false;
   // likes
   for (const [fp, st] of Object.entries(m.likes)) for (const id of byFP[fp] || []) {
@@ -278,14 +280,16 @@ function apply(m, applied, songs) {
   }
   // settings
   let settingsChanged = false;
+  // Only when another device changed them (the merged value differs from what this PC has now).
   const w = m.settings['win.settings'];
-  if (w) { const v = dec64(w.value); if (v && JSON.stringify(Object.fromEntries(Object.entries(appRef.S).filter(([k]) => !LOCAL_ONLY.has(k)))) !== JSON.stringify(v)) { Object.assign(appRef.S, v); settingsChanged = true; } }
+  if (w && w.value !== local.settings['win.settings']?.value) { const v = dec64(w.value); if (v) { Object.assign(appRef.S, v); settingsChanged = true; } }
   const fk = m.settings['shared.freesoundKey'];
-  if (fk) { const v = dec64(fk.value); if (typeof v === 'string' && v !== appRef.S.freesoundKey) { appRef.S.freesoundKey = v; settingsChanged = true; } }
-  if (changed) { lib.save(); lib.emit('nodes'); lib.emit('liked'); }
+  if (fk && fk.value !== local.settings['shared.freesoundKey']?.value) { const v = dec64(fk.value); if (typeof v === 'string' && v !== appRef.S.freesoundKey) { appRef.S.freesoundKey = v; settingsChanged = true; } }
+  if (changed) { applying = true; try { lib.save(); lib.emit('nodes'); lib.emit('liked'); } finally { applying = false; } }
   if (settingsChanged) { appRef.saveS(); appRef.onSyncedSettings?.(); }
   return changed || settingsChanged;
 }
+let applying = false;
 function removeNode(id) {
   const n = lib.db.nodes[id]; if (!n) return;
   for (const c of [...(n.children || [])]) removeNode(c);
@@ -301,7 +305,7 @@ cloud.sync = async function sync() {
   if (!cloud.configured || !cloud.user || !cloud.enabled) return;
   if (!Object.keys(lib.db.tracks).length && !lib.db.rootNodes.length) return;   // library not loaded yet
   running = (async () => {
-    cloud.busy = true; emit();
+    cloud.busy = true;
     try {
       const rows = await getRows();
       const remote = Object.assign(emptyState(), rows.state?.value || {});
@@ -311,7 +315,7 @@ cloud.sync = async function sync() {
       linkByName(remote);
       const local = snapshot(shadow, applied, songs);
       const merged = merge(local, remote);
-      apply(merged, applied, songs);
+      apply(merged, applied, songs, local);
       write(K.shadow, merged); write(K.applied, applied);
       if (JSON.stringify(merged) !== JSON.stringify(remote)) await putRow('state', merged);
       cloud.lastSync = Date.now(); write(K.last, cloud.lastSync); cloud.status = '';
@@ -329,14 +333,17 @@ async function publishNow(force) {
   if (!force && Date.now() - lastNP < 25000) return;
   lastNP = Date.now();
   const t = player.track;
-  try { await putRow('nowplaying', { fp: fingerprint(t), title: t.title, artist: t.artist, position: player.time || 0, duration: player.duration || 0, playing: !!player.playing, at: Date.now() / 1000, device: cloud.device, deviceName: 'Windows PC' }); } catch {}
+  try { await putRow('nowplaying', npState()); } catch {}
 }
 /** "Playing on your iPhone" → carry on here from the same spot. */
 export function continueHere() {
   const r = cloud.remoteNow; if (!r) return false;
-  const id = indexSongs().byFP[r.fp]?.[0]; if (!id) return false;
+  const by = indexSongs().byFP; const ids = [r.fp, ...(r.next || [])].map((fp) => by[fp]?.[0]).filter(Boolean);
+  if (!ids.length || ids[0] !== by[r.fp]?.[0]) return false;
   const pos = r.position + (r.playing ? Math.max(0, Date.now() / 1000 - r.at) : 0);
-  player.playList([id], 0, null, { startAt: Math.min(pos, Math.max(0, (r.duration || 0) - 2)) });
+  // the rest of what was coming up there plays after it here
+  if (remote.target) { remote.target = null; emitRemote(); }
+  (local.playList || player.playList.bind(player))(ids, 0, { type: 'remote', label: r.source || 'Continued' }, { startAt: Math.min(pos, Math.max(0, (r.duration || 0) - 2)), shuffle: false });
   cloud.remoteNow = null; emit(); return true;
 }
 export const canContinue = () => !!(cloud.remoteNow && Date.now() / 1000 - cloud.remoteNow.at < 6 * 3600 && indexSongs().byFP[cloud.remoteNow.fp]);
@@ -348,6 +355,122 @@ export function initCloud(app) {
   setTimeout(() => cloud.sync(), 2500);
   setInterval(() => cloud.sync(), 60000);
   window.addEventListener('focus', () => cloud.sync());
-  lib.on((what) => { if (what === 'nodes' || what === 'liked') syncSoon(); });
-  player.on((e) => { if (e === 'track' || e === 'state') publishNow(true); else if (e === 'time') publishNow(false); if (e === 'played') syncSoon(); });
+  lib.on((what) => { if (!applying && (what === 'nodes' || what === 'liked')) syncSoon(); });
+  player.on((e) => { if (e === 'track' || e === 'state') { publishNow(true); announce(); } else if (e === 'time') { publishNow(false); announce(false); } if (e === 'played') syncSoon(); });
+  wrapPlayer();
+  rtConnect();
+  cloud.on(() => { if (cloud.user && !ws) rtConnect(); if (!cloud.user && ws) rtClose(); });
+  window.addEventListener('beforeunload', () => bcast('bye', { device: cloud.device }));
 }
+
+// ---------------- Remote control (your devices, live) ----------------
+// A private realtime channel per account (Supabase Realtime, broadcast). Each device announces what it's playing;
+// any device can control another: play/pause, next, previous, seek, or start a list there.
+export const remote = { devices: new Map(), target: null, connected: false };
+const remoteListeners = new Set();
+export const onRemote = (f) => { remoteListeners.add(f); return () => remoteListeners.delete(f); };
+const emitRemote = () => remoteListeners.forEach((f) => { try { f(); } catch {} });
+const REMOTE_OFF = 'pulse.remote.off';
+export const remoteEnabled = () => !read(REMOTE_OFF, false);
+export function setRemoteEnabled(v) { write(REMOTE_OFF, !v); if (v) rtConnect(); else rtClose(); emitRemote(); }
+
+let ws = null, wsRef = 0, topic = '', hb = null, joinRef = '', retry = null;
+function rtSend(event, payload, t = topic) { if (ws?.readyState === 1) ws.send(JSON.stringify({ topic: t, event, payload, ref: String(++wsRef) })); }
+function bcast(event, payload) { if (remote.connected) rtSend('broadcast', { type: 'broadcast', event, payload }); }
+function rtClose() { clearInterval(hb); try { ws?.close(); } catch {} ws = null; remote.connected = false; remote.devices.clear(); remote.target = null; }
+async function rtConnect() {
+  if (ws || !cloud.configured || !cloud.user || !cloud.enabled || !remoteEnabled()) return;
+  const s = await session(); if (!s) return;
+  topic = 'realtime:user:' + s.user.id;
+  try { ws = new WebSocket(SUPABASE_URL.replace(/^http/, 'ws').replace(/\/$/, '') + `/realtime/v1/websocket?apikey=${encodeURIComponent(SUPABASE_KEY)}&vsn=1.0.0`); } catch { ws = null; return; }
+  ws.onopen = () => {
+    joinRef = String(++wsRef);
+    ws.send(JSON.stringify({ topic, event: 'phx_join', ref: joinRef, payload: { config: { broadcast: { self: false, ack: false }, presence: { key: '' }, postgres_changes: [], private: true }, access_token: s.access_token } }));
+    hb = setInterval(() => rtSend('heartbeat', {}, 'phoenix'), 25000);
+  };
+  ws.onmessage = (e) => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.event === 'phx_reply' && m.ref === joinRef) {
+      remote.connected = m.payload?.status === 'ok';
+      if (remote.connected) { announce(); bcast('hello', { device: cloud.device }); }
+      else console.warn('realtime join', m.payload);
+      emitRemote();
+    }
+    if (m.event === 'broadcast') onBroadcast(m.payload?.event, m.payload?.payload || {});
+  };
+  ws.onclose = () => { clearInterval(hb); ws = null; remote.connected = false; emitRemote(); clearTimeout(retry); retry = setTimeout(rtConnect, 5000); };
+  ws.onerror = () => {};
+}
+export function npState() {
+  const t = player.track;
+  const next = player.track ? [...player.upNext, ...player.upcomingContext(150).map((x) => x.id)].map((id) => lib.track(id)).filter(Boolean).slice(0, 150).map(fingerprint) : [];
+  return { device: cloud.device, deviceName: 'Windows PC', kind: 'windows', fp: t ? fingerprint(t) : null, title: t?.title || '', artist: t?.artist || '', playing: !!player.playing, position: player.time || 0, duration: player.duration || 0, at: Date.now() / 1000, next, source: player.source?.label || '' };
+}
+let lastAnnounce = 0;
+function announce(force = true) { if (!remote.connected) return; if (!force && Date.now() - lastAnnounce < 15000) return; lastAnnounce = Date.now(); bcast('state', npState()); }
+function onBroadcast(event, p) {
+  if (event === 'hello') { announce(); return; }
+  if (event === 'state' && p.device && p.device !== cloud.device) { remote.devices.set(p.device, { ...p, seen: Date.now() }); emitRemote(); return; }
+  if (event === 'bye') { remote.devices.delete(p.device); if (remote.target === p.device) remote.target = null; emitRemote(); return; }
+  if (event === 'cmd' && p.to === cloud.device) runCommand(p);
+}
+function runCommand(p) {
+  const L = local;
+  switch (p.action) {
+    case 'toggle': L.toggle(); break;
+    case 'play': L.play(); break;
+    case 'pause': L.pause(); break;
+    case 'next': L.next(); break;
+    case 'prev': L.prev(); break;
+    case 'seek': L.seek(+p.value || 0); break;
+    case 'playList': {
+      const by = indexSongs().byFP; const ids = (p.fps || []).map((fp) => by[fp]?.[0]).filter(Boolean);
+      if (ids.length) L.playList(ids, Math.max(0, Math.min(ids.length - 1, p.index || 0)), { type: 'remote', label: p.label || 'From your other device' }, { startAt: p.position || 0, shuffle: false });
+      break;
+    }
+  }
+  setTimeout(() => announce(), 400);
+}
+/** Control another device from this one (null = back to this PC). */
+export function controlDevice(id) {
+  remote.target = id && remote.devices.has(id) ? id : null;
+  if (remote.target && player.playing) local.pause();
+  emitRemote();
+}
+export function sendCommand(action, extra = {}) { if (!remote.target) return false; bcast('cmd', { to: remote.target, from: cloud.device, action, ...extra }); return true; }
+/** Move what's playing here to another device (same queue, same spot), or bring theirs here. */
+export function transferTo(id) {
+  const st = npState(); if (!st.fp) return false;
+  remote.target = id; local.pause();
+  bcast('cmd', { to: id, from: cloud.device, action: 'playList', fps: [st.fp, ...st.next], index: 0, position: st.position, label: st.source || 'From Windows' });
+  emitRemote(); return true;
+}
+export function bringHere(id) {
+  const d = remote.devices.get(id); if (!d?.fp) return false;
+  const by = indexSongs().byFP; const ids = [d.fp, ...(d.next || [])].map((fp) => by[fp]?.[0]).filter(Boolean);
+  if (!ids.length) return false;
+  if (d.playing) bcast('cmd', { to: id, from: cloud.device, action: 'pause' });
+  remote.target = null;
+  const pos = d.position + (d.playing ? Math.max(0, Date.now() / 1000 - d.at) : 0);
+  local.playList(ids, 0, { type: 'remote', label: d.source || 'From ' + (d.deviceName || 'your device') }, { startAt: pos, shuffle: false });
+  emitRemote(); return true;
+}
+// Local player controls; while you're controlling another device, the play/pause/next/previous/seek controls go there.
+const local = {};
+function wrapPlayer() {
+  for (const k of ['toggle', 'play', 'pause', 'next', 'prev', 'seek', 'playList']) local[k] = player[k].bind(player);
+  player.toggle = (...a) => (remote.target ? sendCommand('toggle') : local.toggle(...a));
+  player.next = (manual = true) => (remote.target && manual !== false ? sendCommand('next') : local.next(manual));
+  player.prev = (...a) => (remote.target ? sendCommand('prev') : local.prev(...a));
+  player.seek = (t) => (remote.target ? sendCommand('seek', { value: t }) : local.seek(t));
+  player.play = (...a) => (remote.target ? sendCommand('play') : local.play(...a));
+  player.pause = (...a) => (remote.target ? sendCommand('pause') : local.pause(...a));
+  player.playList = (ids, idx = 0, source = null, opts = {}) => {
+    if (!remote.target) return local.playList(ids, idx, source, opts);
+    const list = ids.filter((i) => lib.track(i)); const fps = list.map((i) => fingerprint(lib.track(i)));
+    let start = idx; if (opts.shuffle) { for (let i = fps.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [fps[i], fps[j]] = [fps[j], fps[i]]; } start = 0; }
+    sendCommand('playList', { fps: fps.slice(Math.max(0, start), start + 300), index: 0, label: source?.label || '' });
+  };
+}
+// A device that hasn't spoken for 90 s is gone.
+setInterval(() => { let ch = false; for (const [k, d] of remote.devices) if (Date.now() - d.seen > 90000) { remote.devices.delete(k); ch = true; if (remote.target === k) remote.target = null; } if (ch) emitRemote(); }, 15000);

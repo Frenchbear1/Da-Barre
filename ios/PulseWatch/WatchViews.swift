@@ -1048,3 +1048,80 @@ struct WatchSettingsView: View {
         }
     }
 }
+
+// MARK: - Lyrics
+
+/// Lyrics of what's playing (on the phone or on the watch), the sung line big and centred.
+/// Lines fade out as they reach the top and bottom edges instead of being cut off.
+struct WatchLyricsPage: View {
+    @Environment(WatchSessionManager.self) private var session
+    @Environment(WatchPlayer.self) private var player
+
+    private var currentID: SongID? { player.current?.id ?? session.phoneNowPlaying.songID }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
+            let s = NowState.current(session, player, likes: [], at: ctx.date)
+            let lyr = session.lyrics.flatMap { $0.songID == currentID ? $0 : nil }
+            ZStack {
+                Backdrop(art: s.art, hex: s.accentHex, style: .blurredCover).ignoresSafeArea()
+                Color.black.opacity(0.35).ignoresSafeArea()
+                if !s.hasSong {
+                    placeholder("Nothing playing")
+                } else if let lyr, !lyr.lines.isEmpty {
+                    synced(lyr, time: s.elapsed)
+                } else if let lyr, !lyr.plain.isEmpty {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(Array(lyr.plain.enumerated()), id: \.offset) { _, line in Text(line).font(.system(size: 16, weight: .semibold)) }
+                        }
+                        .padding(.vertical, 40).padding(.horizontal, 4)
+                    }
+                    .mask(edgeFade)
+                } else {
+                    placeholder(lyr == nil ? "Looking for lyrics…" : "No lyrics for this song")
+                }
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .onAppear { if let id = currentID { session.needLyrics(for: id) } }
+        .onChange(of: currentID) { _, id in if let id { session.needLyrics(for: id) } }
+    }
+
+    private func synced(_ lyr: LyricsSnapshot, time: Double) -> some View {
+        let active = lyr.activeIndex(at: time) ?? -1
+        return ScrollViewReader { proxy in
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Color.clear.frame(height: 70)
+                    ForEach(Array(lyr.lines.enumerated()), id: \.offset) { i, line in
+                        Text(line.text.isEmpty ? "♪" : line.text)
+                            .font(.system(size: i == active ? 19 : 16, weight: .bold))
+                            .foregroundStyle(.white.opacity(i == active ? 1 : (i < active ? 0.35 : 0.5)))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .id(i)
+                    }
+                    Color.clear.frame(height: 90)
+                }
+                .padding(.horizontal, 4)
+            }
+            .mask(edgeFade)
+            .onChange(of: active) { _, i in withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(max(0, i), anchor: .center) } }
+            .onAppear { proxy.scrollTo(max(0, active), anchor: .center) }
+        }
+    }
+
+    /// Fully visible in the middle, fading to nothing at the top and bottom edges.
+    private var edgeFade: some View {
+        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.22),
+                               .init(color: .black, location: 0.78), .init(color: .clear, location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+    }
+
+    private func placeholder(_ text: String) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: "quote.bubble").font(.title2).foregroundStyle(.secondary)
+            Text(text).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+    }
+}

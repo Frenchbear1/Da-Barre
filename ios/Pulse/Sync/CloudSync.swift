@@ -92,8 +92,8 @@ final class CloudSync {
     /// Settings that travel: (defaults, key).
     private var settingKeys: [(UserDefaults, String)] {
         [(AppGroup.defaults, "pulse.appearance"), (AppGroup.defaults, "pulse.playback"),
-         (.standard, "carplay.layout"), (.standard, "carplay.lyricsDelay"), (.standard, "carplay.lyricsDelayControls"), (.standard, "carplay.autoplay"),
-         (.standard, "watch.prefs"), (.standard, "noise.volume"), (.standard, Freesound.keyDefaultsKey),
+         (.standard, "carplay.layout"), (.standard, "carplay.lyricsDelay"), (.standard, "lyrics.widgetDelay"), (.standard, "carplay.lyricsDelayControls"), (.standard, "carplay.autoplay"),
+         (.standard, "watch.prefs"), (.standard, "noise.volume"), (.standard, Freesound.keyDefaultsKey), (.standard, Freesound.showDefaultsKey),
          (.standard, "videos.layout"), (.standard, "videos.size"), (.standard, "videos.sort")]
     }
 

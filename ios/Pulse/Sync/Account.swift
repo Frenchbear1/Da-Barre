@@ -30,6 +30,8 @@ final class Account: NSObject {
         var fp: String; var title: String; var artist: String?
         var position: Double; var duration: Double?; var playing: Bool; var at: Double
         var device: String?; var deviceName: String?
+        /// What comes next there (fingerprints), so "Continue here" keeps going after this song.
+        var next: [String]?; var source: String?
     }
 
     // MARK: HTTP
@@ -65,7 +67,11 @@ final class Account: NSObject {
         let exp = (j["expires_at"] as? Double) ?? (Date().timeIntervalSince1970 + ((j["expires_in"] as? Double) ?? 3600))
         session = Session(access: access, refresh: refresh, expires: exp, userID: user?["id"] as? String ?? "", email: user?["email"] as? String ?? "")
         Account.saveSession(session)
+        Task { @MainActor in RemoteControl.shared.connect() }
     }
+
+    /// A fresh session (refreshed if needed), for the live remote-control channel.
+    func liveSession() async -> Session? { try? await validSession() }
 
     @ObservationIgnored private var refreshing: Task<Session?, Never>?
     private func validSession() async throws -> Session? {
@@ -111,6 +117,7 @@ final class Account: NSObject {
     }
     private func signOutLocally() {
         session = nil; remoteNow = nil
+        RemoteControl.shared.close()
         Account.saveSession(nil)
         CloudSync.shared.accountSignedOut()
     }
@@ -196,20 +203,45 @@ final class Account: NSObject {
         guard signedIn, CloudSync.shared.accountSync, let s = p.currentSong else { return }
         if !force && Date().timeIntervalSince(lastPublish) < 25 { return }
         lastPublish = Date()
-        let row: [String: Any] = ["fp": CloudSync.fingerprint(s), "title": s.title, "artist": s.displayArtist, "position": p.currentTime,
-                                  "duration": p.duration, "playing": p.isPlaying, "at": Date().timeIntervalSince1970,
-                                  "device": CloudSync.shared.deviceID, "deviceName": UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"]
+        _ = s
+        let row = Self.nowPlayingState(p)
         Task { try? await put("nowplaying", json: row) }
     }
 
-    /// Plays what your other device was playing, from the same spot.
+    /// What this device is playing, plus what comes next (shared by the account row and the live channel).
+    static func nowPlayingState(_ p: PlayerEngine) -> [String: Any] {
+        let lib = LibraryStore.shared
+        let s = p.currentSong
+        let nextIDs = p.queue.upNext + p.queue.upcoming(max: 150).map(\.id)
+        let next = nextIDs.prefix(150).compactMap { lib.db.songs[$0] }.map { CloudSync.fingerprint($0) }
+        let fp: Any = s.map { CloudSync.fingerprint($0) } ?? NSNull()
+        return ["fp": fp, "title": s?.title ?? "", "artist": s?.displayArtist ?? "", "position": p.currentTime,
+                "duration": p.duration, "playing": p.isPlaying, "at": Date().timeIntervalSince1970,
+                "device": CloudSync.shared.deviceID, "deviceName": UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone",
+                "kind": "ios", "next": Array(next), "source": p.queue.source?.label ?? ""]
+    }
+
+    /// Plays a list of songs (by fingerprint) here, from a spot in the first one; songs this library doesn't have are skipped.
+    @discardableResult
+    static func play(fingerprints fps: [String], position: Double, label: String, services: AppServices) -> Bool {
+        var byFP: [String: SongID] = [:]
+        for s in services.library.db.songs.values { let f = CloudSync.fingerprint(s); if byFP[f] == nil { byFP[f] = s.id } }
+        let ids = fps.compactMap { byFP[$0] }
+        guard let first = fps.first, byFP[first] != nil, !ids.isEmpty else { return false }
+        services.player.play(ids, startingAt: 0, from: PlaybackSource(kind: .songs, label: label.isEmpty ? "Continued" : label), shuffle: false)
+        if position > 1 {
+            let dur = services.library.db.songs[ids[0]]?.duration ?? 0
+            let target = dur > 0 ? min(position, max(0, dur - 2)) : position
+            Task { try? await Task.sleep(for: .milliseconds(300)); services.player.seek(to: target) }
+        }
+        return true
+    }
+
+    /// Plays what your other device was playing, from the same spot, and keeps going with its queue.
     func continueHere(_ services: AppServices) -> Bool {
-        guard let r = remoteNow,
-              let song = services.library.db.songs.values.first(where: { CloudSync.fingerprint($0) == r.fp }) else { return false }
+        guard let r = remoteNow else { return false }
         let pos = r.position + (r.playing ? max(0, Date().timeIntervalSince1970 - r.at) : 0)
-        services.player.play([song.id], startingAt: 0, from: PlaybackSource(kind: .songs, label: "Continued"))
-        let target = min(pos, max(0, (r.duration ?? song.duration) - 2))
-        Task { try? await Task.sleep(for: .milliseconds(300)); services.player.seek(to: target) }
+        guard Self.play(fingerprints: [r.fp] + (r.next ?? []), position: pos, label: r.source ?? "", services: services) else { return false }
         remoteNow = nil
         return true
     }

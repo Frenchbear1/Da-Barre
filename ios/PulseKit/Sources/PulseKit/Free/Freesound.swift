@@ -32,7 +32,9 @@ public struct FreesoundSound: Identifiable, Hashable, Sendable, Codable {
 public enum Freesound {
     public static let keyDefaultsKey = "freesound.key"
 
-    public enum Failure: Error, Sendable { case noKey, badKey, offline }
+    public enum Failure: Error, Sendable { case noKey, badKey, offline, busy, server(Int) }
+    /// Settings › Sounds › Show Freesound sounds (on by default).
+    public static let showDefaultsKey = "freesound.show"
 
     public static var apiKey: String? {
         let clean: (String?) -> String? = { s in
@@ -66,7 +68,9 @@ public enum Freesound {
         do { (data, resp) = try await URLSession.shared.data(for: req) } catch { throw Failure.offline }
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 || code == 403 { throw Failure.badKey }
-        guard code == 200, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        if code == 429 { throw Failure.busy }
+        if code != 200 { throw Failure.server(code) }
+        guard let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let results = j["results"] as? [[String: Any]] else { return [] }
         return results.compactMap { r in
             // Belt and braces: never pass through anything that isn't CC0.

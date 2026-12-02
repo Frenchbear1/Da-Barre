@@ -18,7 +18,7 @@ struct NowPlayingView: View {
     @State private var showLyrics = false
     @State private var adjustingLyrics = false
 
-    enum Panel: String, Identifiable { case queue, sound, info; var id: String { rawValue } }
+    enum Panel: String, Identifiable { case queue, sound, info, devices; var id: String { rawValue } }
 
     var body: some View {
         let song = player.currentSong
@@ -55,6 +55,7 @@ struct NowPlayingView: View {
             switch p {
             case .queue: QueueView().globalPresentations(layer: 2).presentationDetents([.medium, .large]).presentationBackground(.ultraThinMaterial)
             case .sound: SoundSheet().globalPresentations(layer: 2).presentationDetents([.medium, .large]).presentationBackground(.ultraThinMaterial)
+            case .devices: DevicesSheet().globalPresentations(layer: 2).presentationDetents([.medium, .large]).presentationBackground(.ultraThinMaterial)
             case .info: if let song { SongInfoSheet(song: song).globalPresentations(layer: 2).presentationDetents([.medium]).presentationBackground(.ultraThinMaterial) }
             }
         }
@@ -215,6 +216,10 @@ struct NowPlayingView: View {
                 else { ui.toast = "Loop off" }
             }
             .foregroundStyle(player.abLoop != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+            if Account.shared.signedIn && RemoteControl.shared.enabled {
+                barButton("laptopcomputer.and.iphone", "Your devices") { panel = .devices }
+                    .foregroundStyle(RemoteControl.shared.devices.isEmpty ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
+            }
             AirPlayButton().frame(width: 44, height: 44).frame(maxWidth: .infinity)
         }
         .padding(.vertical, 6)

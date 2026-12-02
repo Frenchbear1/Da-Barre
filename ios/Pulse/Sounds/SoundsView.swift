@@ -9,24 +9,29 @@ struct SoundsView: View {
     @State private var store = SoundStore.shared
     @State private var query = ""
     @State private var searched: String?
-    @State private var hasKey = Freesound.hasKey
+    /// Watches the key itself, so one that arrives from your account (or is pasted in Settings) shows sounds right away.
+    @AppStorage(Freesound.keyDefaultsKey) private var storedKey = ""
+    @AppStorage(Freesound.showDefaultsKey) private var showFreesound = true
+    private var hasKey: Bool { _ = storedKey; return Freesound.hasKey }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 noiseSection
                 if !store.downloaded.isEmpty { downloadedSection }
-                if hasKey { categoriesSection } else { FreesoundKeyCard { hasKey = Freesound.hasKey } }
-                Text("Sounds from Freesound.org, only ones released as Creative Commons 0 (public domain). Noise is made live on your iPhone and needs no internet.")
+                if showFreesound {
+                    if hasKey { categoriesSection } else { FreesoundKeyCard { storedKey = UserDefaults.standard.string(forKey: Freesound.keyDefaultsKey) ?? "" } }
+                }
+                Text(showFreesound ? "Sounds from Freesound.org, only ones released as Creative Commons 0 (public domain). Noise is made live on your iPhone and needs no internet."
+                                   : "Freesound sounds are hidden (Settings › Sounds). Noise is made live on your iPhone and needs no internet.")
                     .font(.caption).foregroundStyle(.secondary).padding(.horizontal).padding(.bottom, 30)
             }
             .padding(.top, 8)
         }
         .tabTitle("Sounds")
         .searchable(text: $query, prompt: "Search Freesound")
-        .onSubmit(of: .search) { if !query.trimmingCharacters(in: .whitespaces).isEmpty { searched = query } }
+        .onSubmit(of: .search) { if showFreesound, hasKey, !query.trimmingCharacters(in: .whitespaces).isEmpty { searched = query } }
         .navigationDestination(item: $searched) { q in SoundResultsView(category: .search, query: q, title: "“\(q)”") }
-        .onAppear { hasKey = Freesound.hasKey }
     }
 
     // MARK: Noise
@@ -232,6 +237,12 @@ struct SoundResultsView: View {
             state = .done
         } catch Freesound.Failure.badKey {
             state = .failed("Freesound didn't accept the API key. Check it in Settings > Sounds."); more = false
+        } catch Freesound.Failure.busy {
+            state = .failed("Freesound says this key has made too many requests for now. Try again in a little while."); more = false
+        } catch Freesound.Failure.server(let code) {
+            state = .failed("Freesound answered with an error (\(code)). Try again in a moment."); more = false
+        } catch Freesound.Failure.noKey {
+            state = .failed("Add your Freesound key in Settings > Sounds."); more = false
         } catch {
             state = .failed("Check your internet connection."); more = false
         }
