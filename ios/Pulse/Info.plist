@@ -40,7 +40,7 @@
 	<!-- Keep playing with the screen locked / app in the background. -->
 	<key>NSUbiquitousContainers</key>
 	<dict>
-		<key>iCloud.$(PRODUCT_BUNDLE_IDENTIFIER)</key>
+		<key>iCloud.com.davidlabarre.dabarre</key>
 		<dict>
 			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
 			<true/>

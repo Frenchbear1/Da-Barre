@@ -1,5 +1,6 @@
 import SwiftUI
 import WatchKit
+import AVFoundation
 import PulseKit
 
 // Spotify-style watch app:
@@ -43,7 +44,7 @@ struct NowState {
             s.title = item.title; s.artist = item.artist; s.isPlaying = player.isPlaying
             s.isLiked = likes.contains(item.id)
             s.elapsed = player.elapsed; s.duration = item.duration
-            s.art = player.playlistID.flatMap { session.covers[$0] }.flatMap(UIImage.init(data:))
+            s.art = (session.songArt[item.id] ?? player.playlistID.flatMap { session.covers[$0] }).flatMap(UIImage.init(data:))
             s.accentHex = player.accentHex
             s.repeatMode = player.repeatMode
             s.source = player.playlistName
@@ -94,17 +95,18 @@ struct NowPlayingPage: View {
         }
         .sheet(isPresented: $showQueue) { QueueSheet() }
         .sheet(isPresented: $showDevices) { DeviceSheet() }
-        .overlay(alignment: .trailing) {
-            // Apple's own volume control: turn the crown and its ring shows the real volume of whatever
-            // is playing (this watch, or your iPhone when it's playing there).
+        .overlay {
+            // Apple's own volume ring, next to the crown. Hidden until you turn the crown (or the
+            // volume changes), then fades out again. Controls this watch, or your iPhone when it plays.
             if session.prefs.crownVolume {
-                SystemVolume(local: player.isActive, tint: watchAccent)
-                    .frame(width: 26, height: 26)
-                    .padding(.trailing, 2)
-                    .id(player.isActive)      // switch between watch and iPhone volume
+                CrownVolume(local: player.isActive, tint: watchAccent)
             }
         }
+        .onAppear { loadArt() }
+        .onChange(of: player.current?.id) { _, _ in loadArt() }
     }
+
+    private func loadArt() { if let id = player.current?.id { session.loadSongArt(id) } }
 
     @ViewBuilder private func content(_ s: NowState) -> some View {
         if !s.hasSong {
@@ -391,7 +393,6 @@ struct LibraryView: View {
     @Environment(WatchSessionManager.self) private var session
     @Environment(WatchStorage.self) private var storage
     @Environment(WatchPlayer.self) private var player
-    @State private var showSearch = false
     @AppStorage("watch.tab") private var tabRaw = WatchTab.playlists.rawValue
 
     private var prefs: WatchPrefs { session.prefs }
@@ -427,16 +428,15 @@ struct LibraryView: View {
         .navigationTitle("Library")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }
-                    .accessibilityLabel("Search")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
                 Button { player.playAllDownloads(); WatchRouter.shared.page = .nowPlaying } label: { Image(systemName: "shuffle") }
                     .disabled(storage.downloadedSongCount == 0)
                     .accessibilityLabel("Shuffle downloads")
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink { WatchSettingsView() } label: { Image(systemName: "gearshape") }
+                    .accessibilityLabel("Settings")
+            }
         }
-        .sheet(isPresented: $showSearch) { NavigationStack { SearchSheet() } }
         .navigationDestination(for: LibraryEntry.self) { PlaylistPage(entry: $0) }
         .navigationDestination(for: GroupRef.self) { GroupPage(ref: $0) }
         .onAppear { refresh() }
@@ -496,9 +496,6 @@ struct LibraryView: View {
                 songRows
             case .albums, .artists, .genres:
                 groupRows
-            }
-            NavigationLink { WatchSettingsView() } label: {
-                Label("Settings", systemImage: "gearshape").font(.system(size: 13))
             }
         }
     }
@@ -579,9 +576,6 @@ struct LibraryView: View {
                     }
                 }
                 if entries.isEmpty { Text("No playlists here yet.").font(.footnote).foregroundStyle(.secondary) }
-                NavigationLink { WatchSettingsView() } label: {
-                    Label("Settings", systemImage: "gearshape").font(.system(size: 13)).frame(maxWidth: .infinity)
-                }
             }
             .padding(.horizontal, 2)
         }
@@ -678,11 +672,11 @@ struct GridTile: View {
 }
 
 /// Search playlists and downloaded songs (the corner button on Library).
+/// Search, the right-most page: playlists, your iPhone's songs when it's nearby, and downloaded songs.
 struct SearchSheet: View {
     @Environment(WatchSessionManager.self) private var session
     @Environment(WatchStorage.self) private var storage
     @Environment(WatchPlayer.self) private var player
-    @Environment(\.dismiss) private var dismiss
     @State private var query = ""
 
     struct SongHit: Identifiable { let manifest: WatchSyncManifest; let item: WatchSyncManifest.Item; var id: SongID { item.id } }
@@ -697,7 +691,7 @@ struct SearchSheet: View {
         guard query.count > 1 else { return [] }
         var seen = Set<SongID>(), out: [SongHit] = []
         for m in storage.manifests {
-            for i in m.items where (i.title + " " + i.artist).localizedCaseInsensitiveContains(query) && seen.insert(i.id).inserted {
+            for i in m.items where storage.files[i.id] != nil && (i.title + " " + i.artist).localizedCaseInsensitiveContains(query) && seen.insert(i.id).inserted {
                 out.append(SongHit(manifest: m, item: i))
                 if out.count == 25 { return out }
             }
@@ -705,28 +699,52 @@ struct SearchSheet: View {
         return out
     }
 
+    /// The iPhone's songs (needs the phone nearby).
+    private var phoneSongs: [WatchBrowseRow] {
+        guard query.count > 1, session.isReachable else { return [] }
+        let local = Set(songs.map(\.id))
+        return (session.browseRows["songs"] ?? [])
+            .filter { !local.contains($0.id) && ($0.title + " " + $0.subtitle).localizedCaseInsensitiveContains(query) }
+            .prefix(25).map { $0 }
+    }
+
     var body: some View {
         List {
-            TextField("Playlists, songs", text: $query)
+            TextField("Search", text: $query)
             ForEach(playlists) { e in
                 NavigationLink { PlaylistPage(entry: e) } label: { LibraryRow(entry: e, showCount: true) }
             }
             if !songs.isEmpty {
-                Section("Downloaded songs") {
+                Section("On this watch") {
                     ForEach(songs) { h in
                         Button {
                             player.play(h.manifest, startAt: h.item.id)
                             WatchRouter.shared.page = .nowPlaying
-                            dismiss()
                         } label: { SongRow(title: h.item.title, artist: h.item.artist, downloaded: true) }
                     }
                 }
             }
-            if query.count > 1 && playlists.isEmpty && songs.isEmpty {
+            if !phoneSongs.isEmpty {
+                Section("On your iPhone") {
+                    let rows = phoneSongs
+                    ForEach(rows) { r in
+                        Button {
+                            session.playSongsOnPhone(rows.map(\.id), start: r.id)
+                            WatchRouter.shared.page = .nowPlaying
+                        } label: { SongRow(title: r.title, artist: r.subtitle, downloaded: storage.files[r.id] != nil) }
+                    }
+                }
+            }
+            if query.count > 1 && playlists.isEmpty && songs.isEmpty && phoneSongs.isEmpty {
                 Text("No matches").font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
+            }
+            if query.isEmpty {
+                Text(session.isReachable ? "Find playlists and songs in your whole library." : "iPhone not nearby: searching downloads.")
+                    .font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
             }
         }
         .navigationTitle("Search")
+        .onAppear { if session.isReachable && session.browseRows["songs"] == nil { session.browse("songs") } }
     }
 }
 
@@ -938,6 +956,37 @@ extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
 
+
+/// The system volume ring, placed beside the Digital Crown, tinted with the accent, and only visible
+/// for a moment after the volume moves.
+struct CrownVolume: View {
+    @Environment(WatchSessionManager.self) private var session
+    let local: Bool
+    let tint: Color
+    @State private var shownAt: Date?
+    @State private var lastLocal: Float = AVAudioSession.sharedInstance().outputVolume
+
+    var body: some View {
+        GeometryReader { geo in
+            TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
+                let visible = shownAt.map { ctx.date.timeIntervalSince($0) < 1.6 } ?? false
+                SystemVolume(local: local, tint: tint)
+                    .frame(width: 30, height: 30)
+                    // Kept in place (nearly invisible) so it still gets the crown while hidden.
+                    .opacity(visible ? 1 : 0.011)
+                    .animation(.easeOut(duration: visible ? 0.12 : 0.4), value: visible)
+                    .id(local)      // switch between watch and iPhone volume
+                    // The crown sits on the right edge, about a third of the way down the screen.
+                    .position(x: geo.size.width - 17, y: geo.size.height * 0.30)
+            }
+        }
+        .ignoresSafeArea()
+        .onReceive(AVAudioSession.sharedInstance().publisher(for: \.outputVolume)) { v in
+            if abs(v - lastLocal) > 0.001 { lastLocal = v; if local { shownAt = Date() } }
+        }
+        .onChange(of: session.phoneVolumeChanged) { _, d in if !local, d != nil { shownAt = Date() } }
+    }
+}
 
 /// WatchKit's volume control (the system ring, driven by the Digital Crown). `.companion` controls the
 /// iPhone's volume, `.local` this watch's.

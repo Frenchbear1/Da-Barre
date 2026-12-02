@@ -20,6 +20,9 @@ final class WatchSessionManager: NSObject {
     /// Cover of the song playing on the phone.
     private(set) var phoneArt: Data?
     private(set) var phoneShuffle = false
+    /// iPhone volume and when it last moved (shows the crown ring).
+    private(set) var phoneVolume: Double?
+    private(set) var phoneVolumeChanged: Date?
     private(set) var phoneRepeat: RepeatMode = .off
     /// Small playlist covers from the phone, kept on the watch.
     private(set) var covers: [String: Data] = (try? JSONDecoder().decode([String: Data].self, from: Data(contentsOf: WatchSessionManager.coversURL))) ?? [:]
@@ -35,11 +38,22 @@ final class WatchSessionManager: NSObject {
     nonisolated static let coversURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("covers.json")
     @ObservationIgnored private var coverRequests = Set<String>()
 
-    /// Ask the phone for covers we don't have yet (10 at a time).
+    /// Big covers of songs the watch plays itself (kept for this run only, last 12).
+    private(set) var songArt: [SongID: Data] = [:]
+    @ObservationIgnored private var songArtOrder: [SongID] = []
+    @ObservationIgnored private var songArtRequests = Set<SongID>()
+
+    func loadSongArt(_ id: SongID) {
+        guard isReachable, songArt[id] == nil, !songArtRequests.contains(id) else { return }
+        songArtRequests.insert(id)
+        send(.covers, value: [id])
+    }
+
+    /// Ask the phone for covers we don't have yet (a few at a time, so each message stays small).
     func loadCovers(_ ids: [String]) {
         let need = ids.filter { covers[$0] == nil && !coverRequests.contains($0) && $0 != LibrarySnapshot.likedSongsID }
         guard isReachable, !need.isEmpty else { return }
-        for chunk in stride(from: 0, to: need.count, by: 10).map({ Array(need[$0..<min(need.count, $0 + 10)]) }) {
+        for chunk in stride(from: 0, to: need.count, by: 4).map({ Array(need[$0..<min(need.count, $0 + 4)]) }) {
             coverRequests.formUnion(chunk)
             send(.covers, value: chunk)
         }
@@ -159,15 +173,23 @@ final class WatchSessionManager: NSObject {
             WatchStorage.shared.upsert(manifest)
         }
         if let art = dict[WatchKeys.nowPlayingArt] as? Data { phoneArt = art }
+        if let v = dict[WatchKeys.volume] as? Double { phoneVolumeChanged = Date(); phoneVolume = v }
         if let p = dict[WatchKeys.prefs] as? Data, let decoded = try? JSONDecoder().decode(WatchPrefs.self, from: p), decoded != prefs {
             prefs = decoded
             UserDefaults.standard.set(p, forKey: "watch.prefs")
         }
         if let sh = dict[WatchKeys.shuffle] as? Bool { phoneShuffle = sh }
         if let r = (dict[WatchKeys.repeatMode] as? String).flatMap(RepeatMode.init(rawValue:)) { phoneRepeat = r }
-        if let got = dict[WatchKeys.covers] as? [String: Data], !got.isEmpty {
-            covers.merge(got) { _, new in new }
-            try? JSONEncoder().encode(covers).write(to: Self.coversURL)
+        if var got = dict[WatchKeys.covers] as? [String: Data], !got.isEmpty {
+            for (id, data) in got where songArtRequests.contains(id) {
+                got[id] = nil; songArtRequests.remove(id)
+                songArt[id] = data; songArtOrder.removeAll { $0 == id }; songArtOrder.append(id)
+                if songArtOrder.count > 12 { songArt[songArtOrder.removeFirst()] = nil }
+            }
+            if !got.isEmpty {
+                covers.merge(got) { _, new in new }
+                try? JSONEncoder().encode(covers).write(to: Self.coversURL)
+            }
         }
         if let kind = dict[WatchKeys.value] as? String, let rows = WatchCoding.decode([WatchBrowseRow].self, from: dict[WatchKeys.rows]) {
             browseRows[kind] = rows

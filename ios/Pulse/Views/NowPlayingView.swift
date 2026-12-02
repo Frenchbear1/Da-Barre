@@ -16,6 +16,7 @@ struct NowPlayingView: View {
     @State private var artDrag: CGFloat = 0
     @State private var likeBurst = 0
     @State private var showLyrics = false
+    @State private var adjustingLyrics = false
 
     enum Panel: String, Identifiable { case queue, sound, info; var id: String { rawValue } }
 
@@ -31,7 +32,7 @@ struct NowPlayingView: View {
                 header(song)
                 Spacer(minLength: 0)
                 if showLyrics, let song {
-                    LyricsView(song: song).frame(maxHeight: .infinity).transition(.opacity)
+                    LyricsView(song: song, adjusting: $adjustingLyrics).id(song.id).frame(maxHeight: .infinity).transition(.opacity)
                 } else {
                     cover(song).transition(.scale(scale: 0.9).combined(with: .opacity))
                 }
@@ -80,6 +81,7 @@ struct NowPlayingView: View {
                 if let song {
                     TrackMenu(song: song)
                     Button { panel = .info } label: { Label("Song Info", systemImage: "info.circle") }
+                    Button { showLyrics = true; adjustingLyrics = true } label: { Label("Adjust Lyric Timing", systemImage: "timer") }
                 }
             } label: { Image(systemName: "ellipsis").font(.title3.weight(.semibold)).frame(width: 32, height: 32) }
         }
@@ -202,7 +204,7 @@ struct NowPlayingView: View {
 
     private var bottomBar: some View {
         HStack(spacing: 0) {
-            barButton(showLyrics ? "quote.bubble.fill" : "quote.bubble", "Lyrics") { showLyrics.toggle() }
+            barButton(showLyrics ? "quote.bubble.fill" : "quote.bubble", "Lyrics") { showLyrics.toggle(); if !showLyrics { adjustingLyrics = false } }
             barButton("list.bullet", "Queue") { panel = .queue }
             barButton("slider.vertical.3", "Sound") { panel = .sound }
             SleepMenu().frame(maxWidth: .infinity)

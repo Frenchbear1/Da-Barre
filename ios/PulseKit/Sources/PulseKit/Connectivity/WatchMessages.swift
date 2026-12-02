@@ -32,6 +32,8 @@ public enum WatchKeys {
     public static let prefs = "prefs"
     /// [WatchBrowseRow] for the watch's library tabs.
     public static let rows = "rows"
+    /// The iPhone's system volume (0...1), sent when it changes so the watch can show its ring.
+    public static let volume = "volume"
 }
 
 /// One line in the watch's library tabs: a song (id = song id) or a group (album / artist / genre).

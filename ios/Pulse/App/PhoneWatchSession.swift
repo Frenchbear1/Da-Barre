@@ -59,9 +59,19 @@ final class PhoneWatchSession: NSObject {
         if let d = UserDefaults.standard.data(forKey: "watch.prefs"), let p = try? JSONDecoder().decode(WatchPrefs.self, from: d) { prefs = p }
     }
 
+    @ObservationIgnored private var volumeObservation: NSKeyValueObservation?
+
     func activate(services: AppServices) {
         self.services = services
         guard WCSession.isSupported() else { return }
+        // Tell the watch when the iPhone's volume moves (crown or buttons) so its ring can appear.
+        volumeObservation = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.new]) { _, change in
+            guard let v = change.newValue else { return }
+            Task { @MainActor in
+                guard WCSession.default.activationState == .activated, WCSession.default.isReachable else { return }
+                WCSession.default.sendMessage([WatchKeys.volume: Double(v)], replyHandler: nil, errorHandler: nil)
+            }
+        }
         WCSession.default.delegate = self
         WCSession.default.activate()
     }
@@ -216,9 +226,14 @@ final class PhoneWatchSession: NSObject {
         case .covers:
             guard let ids = message[WatchKeys.value] as? [String] else { return [:] }
             var out: [String: Data] = [:]
-            for id in ids.prefix(10) {
+            for id in ids.prefix(4) {
+                // A song id asks for that song's cover, big (what the watch plays itself); otherwise a playlist tile.
+                if let song = services.library.song(id) {
+                    if let key = song.artworkKey, let data = thumbnail(key, px: 448, limit: 48_000) { out[id] = data }
+                    continue
+                }
                 let key = id == LibrarySnapshot.likedSongsID ? nil : services.library.artworkKey(for: .playlist(id))
-                if let key, let data = thumbnail(key, px: 120) { out[id] = data }
+                if let key, let data = thumbnail(key, px: 220, limit: 14_000) { out[id] = data }
             }
             return [WatchKeys.covers: out]
         case .toggleLikeSong: if let id = message[WatchKeys.value] as? String { services.library.toggleLike(id) }
@@ -254,16 +269,23 @@ final class PhoneWatchSession: NSObject {
         let key = player.currentSong?.artworkKey
         let art = key.flatMap { services.library.artwork.exportWidgetThumbnail($0) }
         var d: [String: Any] = WatchCoding.encode(player.snapshot(artworkFile: art)).map { [WatchKeys.nowPlaying: $0] } ?? [:]
-        if let key, let data = thumbnail(key, px: 240) { d[WatchKeys.nowPlayingArt] = data }
+        if let key, let data = thumbnail(key, px: 448, limit: 48_000) { d[WatchKeys.nowPlayingArt] = data }
         if let p = try? JSONEncoder().encode(prefs) { d[WatchKeys.prefs] = p }
         d[WatchKeys.shuffle] = player.settings.shuffle
         d[WatchKeys.repeatMode] = player.settings.repeatMode.rawValue
         return d
     }
 
-    private func thumbnail(_ key: String, px: Int) -> Data? {
-        guard let name = services?.library.artwork.exportWidgetThumbnail(key, maxPixel: px) else { return nil }
-        return try? Data(contentsOf: AppGroup.widgetArtDirectory.appendingPathComponent(name))
+    /// A cover sized for the watch, squeezed under `limit` bytes so it still fits in a message.
+    private func thumbnail(_ key: String, px: Int, limit: Int = 48_000) -> Data? {
+        guard let name = services?.library.artwork.exportWidgetThumbnail(key, maxPixel: px),
+              let data = try? Data(contentsOf: AppGroup.widgetArtDirectory.appendingPathComponent(name)) else { return nil }
+        if data.count <= limit { return data }
+        guard let img = UIImage(data: data) else { return nil }
+        for q in [0.6, 0.45, 0.3] as [CGFloat] {
+            if let d = img.jpegData(compressionQuality: q), d.count <= limit { return d }
+        }
+        return nil
     }
 
     private func refreshState() {

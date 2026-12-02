@@ -25,6 +25,13 @@ struct PlaylistView: View {
                     Text(p.summary).font(.subheadline).foregroundStyle(.secondary)
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
+                if ids.isEmpty {
+                    // Below the header, not an overlay (which drew on top of it).
+                    ContentUnavailableView("No songs yet", systemImage: "music.note.list",
+                                           description: Text("Use “Add to Playlist…” on any song."))
+                        .frame(maxWidth: .infinity).padding(.vertical, 24)
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                }
                 ForEach(Array(ids.enumerated()), id: \.offset) { i, id in
                     if let song = library.song(id) {
                         TrackRow(song: song, extraActions: [
@@ -40,12 +47,6 @@ struct PlaylistView: View {
                 .onDelete { offsets in library.mutate { $0.removeSongs(at: offsets, fromPlaylist: playlistID) } }
             }
             .listStyle(.plain)
-            .overlay {
-                if ids.isEmpty {
-                    ContentUnavailableView("No songs yet", systemImage: "music.note.list",
-                                           description: Text("Use “Add to Playlist…” on any song."))
-                }
-            }
             .navigationTitle(p.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

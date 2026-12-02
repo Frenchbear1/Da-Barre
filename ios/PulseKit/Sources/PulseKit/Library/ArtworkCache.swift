@@ -82,7 +82,10 @@ public final class ArtworkCache: @unchecked Sendable {
         let name = "\(key)_w\(maxPixel).jpg"
         let dest = AppGroup.widgetArtDirectory.appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: dest.path) { return name }
-        guard let src = CGImageSourceCreateWithURL(url(for: key, size: .small) as CFURL, nil),
+        // Bigger than the 300 px small copy? Start from the large one so it stays sharp.
+        let large = url(for: key, size: .large)
+        let from = maxPixel > 300 && FileManager.default.fileExists(atPath: large.path) ? large : url(for: key, size: .small)
+        guard let src = CGImageSourceCreateWithURL(from as CFURL, nil),
               let img = Self.thumbnail(src, maxPixel: maxPixel) else { return nil }
         Self.writeJPEG(img, to: dest, quality: 0.75)
         return name

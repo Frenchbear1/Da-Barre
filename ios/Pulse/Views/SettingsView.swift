@@ -78,6 +78,7 @@ struct SettingsView: View {
                     Label("iCloud sync", systemImage: "icloud")
                     Text(CloudSync.shared.statusText)
                 }
+                iCloudDriveRow
                 if CloudSync.shared.enabled {
                     NavigationLink { SyncChoicesView() } label: { Label("Choose what syncs", systemImage: "checklist") }
                     Button { CloudSync.shared.sync() } label: { Label("Sync now", systemImage: "arrow.triangle.2.circlepath") }
@@ -214,5 +215,33 @@ extension Color {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         c.getRed(&r, green: &g, blue: &b, alpha: &a)
         return AccentPalette.RGB(r: Double(min(max(r, 0), 1)), g: Double(min(max(g, 0), 1)), b: Double(min(max(b, 0), 1))).hex
+    }
+}
+
+
+extension SettingsView {
+    /// Whether iCloud Drive › Da Barre is reachable, and how to fix it when it isn't.
+    @ViewBuilder var iCloudDriveRow: some View {
+        if let url = LibraryStore.iCloudDocumentsURL {
+            Button {
+                var c = URLComponents(url: url, resolvingAgainstBaseURL: false); c?.scheme = "shareddocuments"
+                if let u = c?.url { UIApplication.shared.open(u) }
+            } label: {
+                Label { VStack(alignment: .leading, spacing: 2) {
+                    Text("iCloud Drive folder")
+                    Text("Files › iCloud Drive › Da Barre").font(.caption).foregroundStyle(.secondary)
+                } } icon: { Image(systemName: "icloud.and.arrow.down") }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("iCloud Drive folder isn't available", systemImage: "exclamationmark.icloud")
+                Text(FileManager.default.ubiquityIdentityToken == nil
+                     ? "Sign in to iCloud and turn on iCloud Drive in the Settings app."
+                     : "In the Settings app: tap your name › iCloud › Drive (or iCloud Drive) › Apps Syncing to iCloud Drive, and turn on Da Barre. Then reopen Da Barre.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Open Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
+                    .font(.caption.weight(.semibold))
+            }
+        }
     }
 }
