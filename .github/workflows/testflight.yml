@@ -44,6 +44,8 @@ jobs:
           xcodegen generate
 
       - name: API key
+        env:
+          BUNDLE: ${{ vars.IOS_BUNDLE_ID || 'com.davidlabarre.dabarre' }}
         run: |
           mkdir -p ~/private_keys
           # Strip Windows line endings and blank lines (Xcode's key reader is stricter than openssl).
@@ -54,6 +56,10 @@ jobs:
           echo "p8 lines: $(wc -l < $F)  CR chars in secret: $(printf %s "${{ secrets.ASC_KEY_P8 }}" | tr -cd '\r' | wc -c)"
           openssl pkey -in $F -noout && echo "p8 parses OK" || echo "p8 does NOT parse"
           python3 .github/scripts/asc_check.py "${{ secrets.ASC_KEY_ID }}" "${{ secrets.ASC_ISSUER_ID }}" $F
+          # iCloud sync (iPhone <-> iPad) needs the iCloud capability on the App ID; drop the entitlement if it can't be set.
+          if ! python3 .github/scripts/asc_icloud.py "${{ secrets.ASC_KEY_ID }}" "${{ secrets.ASC_ISSUER_ID }}" $F "$BUNDLE" | tee /dev/stderr | grep -q ICLOUD_OK; then
+            /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.ubiquity-kvstore-identifier" ios/Pulse/Pulse.entitlements || true
+          fi
 
       # Archive unsigned: signing at archive time with an API key makes Xcode ask for a development
       # profile, which Apple refuses for API keys. Export below signs for App Store with the key.

@@ -159,7 +159,12 @@ while ((Get-Date) -lt $deadline) {
   if (-not $l.Pending()) { Start-Sleep -Milliseconds 200; continue }
   $c=$l.AcceptTcpClient(); $s=$c.GetStream(); $r=New-Object System.IO.StreamReader($s); $line=$r.ReadLine()
   while (($x=$r.ReadLine()) -ne '' -and $x -ne $null) {}
-  if ($line -match "^GET /$tok/") {
+  if ($line -match "^GET /$tok/? ") {
+    $zip="http://$($ip):$($port)/$tok/share.zip"; $open="pulse://receive?url="+[Uri]::EscapeDataString($zip)
+    $html="<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Da Barre</title><body style='font-family:-apple-system,Segoe UI,sans-serif;background:#111;color:#eee;padding:32px 24px;text-align:center'><h2 style='margin:0 0 6px'>Da Barre</h2><p style='opacity:.7;margin:0 0 28px'>Playlists from your PC</p><a href='$open' style='display:block;background:#a78bfa;color:#000;padding:18px;border-radius:16px;font-weight:700;font-size:18px;text-decoration:none'>Open in Da Barre</a><p style='margin-top:26px'><a href='share.zip' style='color:#a78bfa'>Download the file instead</a></p></body>"
+    $hb=[Text.Encoding]::UTF8.GetBytes($html); $hdr="HTTP/1.1 200 OK\`r\`nContent-Type: text/html; charset=utf-8\`r\`nContent-Length: $($hb.Length)\`r\`nConnection: close\`r\`n\`r\`n"
+    $b=[Text.Encoding]::ASCII.GetBytes($hdr); $s.Write($b,0,$b.Length); $s.Write($hb,0,$hb.Length)
+  } elseif ($line -match "^GET /$tok/") {
     $len=(Get-Item $file).Length; $hdr="HTTP/1.1 200 OK\`r\`nContent-Type: application/zip\`r\`nContent-Length: $len\`r\`nContent-Disposition: attachment; filename=\`"$([Uri]::EscapeDataString($name))\`"\`r\`nConnection: close\`r\`n\`r\`n"
     $b=[Text.Encoding]::ASCII.GetBytes($hdr); $s.Write($b,0,$b.Length)
     [Console]::Out.WriteLine("SENDING"); [Console]::Out.Flush()
@@ -175,7 +180,7 @@ $l.Stop()`;
   const id = server.id;
   N().events.on('spawnedProcess', (e) => {
     if (e.detail.id !== id) return; const d = String(e.detail.data || '');
-    if (e.detail.action === 'stdOut') for (const line of d.split(/\r?\n/)) { const m = /^READY (\S+) (\d+) (\S+)/.exec(line); if (m) onEvent({ type: 'ready', url: `http://${m[1]}:${m[2]}/${m[3]}/${encodeURIComponent(name)}` }); if (line === 'SENDING') onEvent({ type: 'sending' }); if (line === 'SENT') onEvent({ type: 'sent' }); }
+    if (e.detail.action === 'stdOut') for (const line of d.split(/\r?\n/)) { const m = /^READY (\S+) (\d+) (\S+)/.exec(line); if (m) onEvent({ type: 'ready', url: `http://${m[1]}:${m[2]}/${m[3]}/` }); if (line === 'SENDING') onEvent({ type: 'sending' }); if (line === 'SENT') onEvent({ type: 'sent' }); }
     if (e.detail.action === 'stdErr') onEvent({ type: 'error', msg: d.slice(0, 200) });
     if (e.detail.action === 'exit') { if (server?.id === id) server = null; }
   });
@@ -217,9 +222,9 @@ export function shareDialog(preselect = []) {
         await serveOnWifi(path, name, async (ev) => {
           if (ev.type === 'ready') {
             const { default: qrcode } = await import('./vendor/qrcode.js'); const q = qrcode(0, 'M'); q.addData(ev.url); q.make();
-            st.innerHTML = `<div class="sh-qr">${q.createSvgTag({ cellSize: 5, margin: 2, scalable: true })}<div><b>Scan with your phone’s camera</b><p>Your phone must be on the same Wi-Fi. It downloads the file — then in Da Barre on the phone: Settings → <b>Import a Da Barre file</b>.</p><code>${esc(ev.url)}</code><small>The link works for 20 minutes. If Windows asks about PowerShell and private networks, allow it.</small></div></div>`;
+            st.innerHTML = `<div class="sh-qr">${q.createSvgTag({ cellSize: 5, margin: 2, scalable: true })}<div><b>Scan with your iPhone’s camera</b><p>Same Wi-Fi needed. Tap <b>Open in Da Barre</b> and the playlists, songs, likes and lyrics come straight in. (Or in Da Barre on the phone: Settings → <b>Get playlists from your PC</b> → Scan.)</p><code>${esc(ev.url)}</code><small>The link works for 20 minutes. If Windows asks about PowerShell and private networks, allow it.</small></div></div>`;
           } else if (ev.type === 'sending') st.querySelector('b') && (st.querySelector('b').textContent = 'Sending to your phone…');
-          else if (ev.type === 'sent') { st.querySelector('b') && (st.querySelector('b').textContent = 'Sent ✓ — now import it in Da Barre on your phone'); toast('Sent to your phone'); }
+          else if (ev.type === 'sent') { st.querySelector('b') && (st.querySelector('b').textContent = 'Sent ✓ — your phone is adding it now'); toast('Sent to your phone'); }
           else if (ev.type === 'error') st.textContent = 'Couldn’t start the Wi-Fi share: ' + ev.msg;
         });
       } else {

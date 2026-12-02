@@ -1,0 +1,305 @@
+import Foundation
+import UIKit
+import PulseKit
+
+/// Keeps your iPhone and iPad in step through iCloud (key-value storage, part of your iCloud account):
+/// playlists and folders (names, order, songs), likes, play counts, last played, and app settings
+/// (look, sound/EQ, CarPlay, watch, Freesound key). Song files aren't copied; songs are matched by
+/// title and artist, so each device plays its own copy.
+///
+/// Every item carries the time it last changed; on each sync the newer side wins per item, deletions
+/// included. Play counts are kept per device and added up, so nothing is counted twice.
+@MainActor @Observable
+final class CloudSync {
+    static let shared = CloudSync()
+
+    var enabled: Bool = UserDefaults.standard.object(forKey: "icloud.sync") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(enabled, forKey: "icloud.sync"); if enabled { sync() } }
+    }
+    private(set) var lastSync: Date? = UserDefaults.standard.object(forKey: "icloud.lastSync") as? Date
+    private(set) var problem: String?
+
+    var statusText: String {
+        if !enabled { return "Off" }
+        if let problem { return problem }
+        if let lastSync { return "Up to date · " + lastSync.formatted(.relative(presentation: .named)) }
+        return "Waiting for iCloud"
+    }
+
+    @ObservationIgnored private weak var services: AppServices?
+    @ObservationIgnored private let kvs = NSUbiquitousKeyValueStore.default
+    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private let remoteKey = "state.v1"
+    @ObservationIgnored private lazy var me: String = {
+        if let d = UserDefaults.standard.string(forKey: "icloud.device") { return d }
+        let d = String(UUID().uuidString.prefix(8)); UserDefaults.standard.set(d, forKey: "icloud.device"); return d
+    }()
+
+    // MARK: State
+
+    struct State: Codable, Equatable {
+        struct Stamp: Codable, Equatable { var on: Bool; var at: Double }
+        struct Item: Codable, Equatable {
+            var folder: Bool
+            var name: String
+            var parent: String?
+            var index: Int
+            var songs: [String]?
+            var summary: String?
+            var deleted = false
+            var at: Double
+            func sameContent(_ o: Item) -> Bool {
+                folder == o.folder && name == o.name && parent == o.parent && index == o.index && songs == o.songs && summary == o.summary && deleted == o.deleted
+            }
+        }
+        struct Setting: Codable, Equatable { var value: Data; var at: Double }
+        var likes: [String: Stamp] = [:]
+        var plays: [String: [String: Int]] = [:]
+        var lastPlayed: [String: Double] = [:]
+        var items: [String: Item] = [:]
+        var settings: [String: Setting] = [:]
+    }
+
+    /// Settings that travel: (defaults, key).
+    private var settingKeys: [(UserDefaults, String)] {
+        [(AppGroup.defaults, "pulse.appearance"), (AppGroup.defaults, "pulse.playback"),
+         (.standard, "carplay.layout"), (.standard, "carplay.lyricsDelay"), (.standard, "carplay.lyricsDelayControls"),
+         (.standard, "watch.prefs"), (.standard, "noise.volume"), (.standard, Freesound.keyDefaultsKey),
+         (.standard, "videos.layout"), (.standard, "videos.size"), (.standard, "videos.sort")]
+    }
+
+    private static var shadowURL: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("icloud-shadow.json") }
+    private static var appliedURL: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("icloud-applied.json") }
+
+    // MARK: Start
+
+    func start(services: AppServices) {
+        self.services = services
+        NotificationCenter.default.addObserver(forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: kvs, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.sync() }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.kvs.synchronize(); self?.sync() }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.sync(); self?.kvs.synchronize() }
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: 45, repeats: true) { [weak self] _ in Task { @MainActor in self?.sync() } }
+        kvs.synchronize()
+        sync()
+    }
+
+    // MARK: Sync
+
+    func sync() {
+        guard enabled, let services, !services.library.db.songs.isEmpty || !services.library.db.playlists.isEmpty else { return }
+        guard FileManager.default.ubiquityIdentityToken != nil else { problem = "Sign in to iCloud in the Settings app"; return }
+        problem = nil
+        let library = services.library
+        let shadow = (try? JSONDecoder().decode(State.self, from: Data(contentsOf: Self.shadowURL))) ?? State()
+        var applied = (try? JSONDecoder().decode([String: Int].self, from: Data(contentsOf: Self.appliedURL))) ?? [:]
+        let remote = kvs.data(forKey: remoteKey).flatMap { try? ($0 as NSData).decompressed(using: .zlib) as Data }
+            .flatMap { try? JSONDecoder().decode(State.self, from: $0) }
+
+        // Index songs by fingerprint.
+        var byFP: [String: [SongID]] = [:]
+        var fpOf: [SongID: String] = [:]
+        for s in library.db.songs.values {
+            let fp = Self.fingerprint(s)
+            byFP[fp, default: []].append(s.id); fpOf[s.id] = fp
+        }
+
+        let local = snapshot(library.db, shadow: shadow, byFP: byFP, fpOf: fpOf, applied: applied)
+        let merged = Self.merge(local: local, remote: remote ?? State(), me: me)
+        if merged != local || merged.settings != local.settings { apply(merged, byFP: byFP, applied: &applied) }
+
+        try? JSONEncoder().encode(merged).write(to: Self.shadowURL)
+        try? JSONEncoder().encode(applied).write(to: Self.appliedURL)
+        if merged != remote, let json = try? JSONEncoder().encode(merged),
+           let packed = try? (json as NSData).compressed(using: .zlib) as Data {
+            if packed.count > 1_000_000 { problem = "Your library is too big for iCloud sync"; return }
+            kvs.set(packed, forKey: remoteKey)
+        }
+        lastSync = Date()
+        UserDefaults.standard.set(lastSync, forKey: "icloud.lastSync")
+    }
+
+    static func fingerprint(_ s: Song) -> String {
+        TextNormalizer.norm(s.title) + "|" + TextNormalizer.norm(TextNormalizer.primaryArtist(s.displayArtist))
+    }
+
+    /// This device's state, stamped where it differs from what was last synced.
+    private func snapshot(_ db: LibraryDatabase, shadow: State, byFP: [String: [SongID]], fpOf: [SongID: String], applied: [String: Int]) -> State {
+        let now = Date().timeIntervalSince1970
+        var s = State()
+
+        // Likes
+        s.likes = shadow.likes
+        let likedFPs = Set(db.liked.keys.compactMap { fpOf[$0] })
+        for fp in likedFPs where shadow.likes[fp]?.on != true { s.likes[fp] = .init(on: true, at: now) }
+        for (fp, st) in shadow.likes where st.on && byFP[fp] != nil && !likedFPs.contains(fp) { s.likes[fp] = .init(on: false, at: now) }
+
+        // Plays: this device's own count = local count minus what other devices added.
+        s.plays = shadow.plays
+        var own: [String: Int] = [:]
+        for (id, n) in db.playCounts { if let fp = fpOf[id] { own[fp, default: 0] += n } }
+        for (fp, n) in own {
+            let mine = max(0, n - (applied[fp] ?? 0))
+            if mine > 0 { s.plays[fp, default: [:]][me] = mine }
+        }
+        s.lastPlayed = shadow.lastPlayed
+        for (id, d) in db.lastPlayed { if let fp = fpOf[id] { s.lastPlayed[fp] = max(s.lastPlayed[fp] ?? 0, d.timeIntervalSince1970) } }
+
+        // Playlists and folders
+        s.items = shadow.items
+        var seen = Set<String>()
+        func place(_ children: [LibraryItemID], parent: String?) {
+            for (i, child) in children.enumerated() {
+                switch child {
+                case .folder(let id):
+                    guard let f = db.folders[id] else { continue }
+                    seen.insert(id)
+                    stamp(id, State.Item(folder: true, name: f.name, parent: parent, index: i, at: now))
+                    place(f.children, parent: id)
+                case .playlist(let id):
+                    guard let p = db.playlists[id] else { continue }
+                    seen.insert(id)
+                    let localFPs = p.songIDs.compactMap { fpOf[$0] }
+                    var songs = localFPs
+                    if let old = shadow.items[id]?.songs {
+                        // Keep songs this device doesn't have, next to where they were.
+                        let projected = old.filter { byFP[$0] != nil }
+                        if projected == localFPs { songs = old } else { songs = Self.reinsert(missingFrom: old, into: localFPs, available: byFP) }
+                    }
+                    stamp(id, State.Item(folder: false, name: p.name, parent: parent, index: i, songs: songs,
+                                         summary: p.summary.isEmpty ? nil : p.summary, at: now))
+                }
+            }
+        }
+        func stamp(_ id: String, _ item: State.Item) {
+            if let old = shadow.items[id], old.sameContent(item) { s.items[id] = old } else { s.items[id] = item }
+        }
+        place(db.rootItems, parent: nil)
+        // A library that suddenly has no playlists at all was reset, not emptied on purpose: don't spread that.
+        let wasReset = seen.isEmpty && shadow.items.values.filter { !$0.deleted }.count > 2
+        for (id, item) in shadow.items where !wasReset && !item.deleted && !seen.contains(id) {
+            var d = item; d.deleted = true; d.at = now; s.items[id] = d
+        }
+
+        // Settings
+        s.settings = shadow.settings
+        for (defaults, key) in settingKeys {
+            guard let obj = defaults.object(forKey: key),
+                  let data = (obj as? Data) ?? (try? PropertyListSerialization.data(fromPropertyList: obj, format: .binary, options: 0)) else { continue }
+            if shadow.settings[key]?.value != data { s.settings[key] = .init(value: data, at: now) }
+        }
+        return s
+    }
+
+    static func reinsert(missingFrom old: [String], into local: [String], available: [String: [SongID]]) -> [String] {
+        var attached: [String: [String]] = [:]   // anchor ("" = start) -> songs this device lacks
+        var anchor = ""
+        for fp in old {
+            if available[fp] != nil { anchor = fp } else { attached[anchor, default: []].append(fp) }
+        }
+        var out = attached[""] ?? []
+        var used: Set<String> = [""]
+        for fp in local {
+            out.append(fp)
+            if let a = attached[fp], !used.contains(fp) { out += a; used.insert(fp) }
+        }
+        for (k, v) in attached where !used.contains(k) { out += v }
+        return out
+    }
+
+    static func merge(local: State, remote: State, me: String) -> State {
+        var m = local
+        for (fp, r) in remote.likes where (m.likes[fp]?.at ?? -1) < r.at { m.likes[fp] = r }
+        for (fp, devices) in remote.plays {
+            for (dev, n) in devices where dev != me { m.plays[fp, default: [:]][dev] = max(n, m.plays[fp]?[dev] ?? 0) }
+        }
+        for (fp, d) in remote.lastPlayed { m.lastPlayed[fp] = max(d, m.lastPlayed[fp] ?? 0) }
+        for (id, r) in remote.items where (m.items[id]?.at ?? -1) < r.at { m.items[id] = r }
+        for (k, r) in remote.settings where (m.settings[k]?.at ?? -1) < r.at { m.settings[k] = r }
+        return m
+    }
+
+    /// Writes the merged state into this device's library and settings.
+    private func apply(_ m: State, byFP: [String: [SongID]], applied: inout [String: Int]) {
+        guard let services else { return }
+        var newApplied = applied
+        for (fp, devices) in m.plays {
+            let others = devices.filter { $0.key != me }.values.reduce(0, +)
+            if byFP[fp] != nil { newApplied[fp] = others }
+        }
+        let oldApplied = applied
+        services.library.mutate(reindex: true) { db in
+            // Likes
+            for (fp, st) in m.likes {
+                guard let ids = byFP[fp] else { continue }
+                for id in ids {
+                    if st.on { if db.liked[id] == nil { db.liked[id] = Date(timeIntervalSince1970: st.at) } }
+                    else { db.liked[id] = nil }
+                }
+            }
+            // Plays from other devices
+            for (fp, total) in newApplied {
+                guard let id = byFP[fp]?.first else { continue }
+                let delta = total - (oldApplied[fp] ?? 0)
+                if delta != 0 { db.playCounts[id] = max(0, (db.playCounts[id] ?? 0) + delta) }
+            }
+            for (fp, t) in m.lastPlayed {
+                guard let id = byFP[fp]?.first else { continue }
+                let d = Date(timeIntervalSince1970: t)
+                if (db.lastPlayed[id] ?? .distantPast) < d { db.lastPlayed[id] = d }
+            }
+            // Folders, then playlists, then the tree order.
+            for (id, it) in m.items where it.folder {
+                if it.deleted { if db.folders[id] != nil { db.delete(.folder(id)) }; continue }
+                if db.folders[id] == nil { db.folders[id] = LibraryFolder(id: id, name: it.name, parentID: nil) }
+                db.folders[id]?.name = it.name
+                db.folders[id]?.parentID = it.parent
+            }
+            for (id, it) in m.items where !it.folder {
+                if it.deleted { if db.playlists[id] != nil { db.delete(.playlist(id)) }; continue }
+                let songs = (it.songs ?? []).compactMap { byFP[$0]?.first }
+                if db.playlists[id] == nil { db.playlists[id] = Playlist(id: id, name: it.name, parentID: it.parent, songIDs: songs) }
+                if db.playlists[id]?.songIDs != songs || db.playlists[id]?.name != it.name {
+                    db.playlists[id]?.songIDs = songs
+                    db.playlists[id]?.name = it.name
+                    db.playlists[id]?.updated = Date(timeIntervalSince1970: it.at)
+                }
+                db.playlists[id]?.parentID = it.parent
+                db.playlists[id]?.summary = it.summary ?? ""
+            }
+            let live = m.items.filter { !$0.value.deleted }
+            func children(of parent: String?) -> [LibraryItemID] {
+                live.filter { $0.value.parent == parent }
+                    .sorted { $0.value.index != $1.value.index ? $0.value.index < $1.value.index : $0.key < $1.key }
+                    .compactMap { id, it in it.folder ? (db.folders[id] != nil ? .folder(id) : nil) : (db.playlists[id] != nil ? .playlist(id) : nil) }
+            }
+            // Items that exist here but not in the merged state (shouldn't happen) stay at the end.
+            let known = Set(live.keys)
+            db.rootItems = children(of: nil) + db.rootItems.filter { !known.contains($0.rawID) }
+            for fid in Array(db.folders.keys) {
+                let extra = db.folders[fid]?.children.filter { !known.contains($0.rawID) } ?? []
+                db.folders[fid]?.children = children(of: fid) + extra
+            }
+            db.repairTree()
+        }
+        applied = newApplied
+
+        // Settings
+        var reload = false
+        for (defaults, key) in settingKeys {
+            guard let st = m.settings[key] else { continue }
+            let current = defaults.object(forKey: key)
+            let currentData = (current as? Data) ?? current.flatMap { try? PropertyListSerialization.data(fromPropertyList: $0, format: .binary, options: 0) }
+            guard currentData != st.value else { continue }
+            if key.hasPrefix("pulse.") || key == "watch.prefs" { defaults.set(st.value, forKey: key) }
+            else if let v = try? PropertyListSerialization.propertyList(from: st.value, format: nil) { defaults.set(v, forKey: key) }
+            reload = true
+        }
+        if reload { services.reloadSyncedSettings() }
+    }
+}

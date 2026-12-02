@@ -70,6 +70,19 @@ struct SettingsView: View {
                 Text("Da Barre reads your own files. Removing a folder only removes it from Da Barre - your files stay where they are.")
             }
 
+            Section {
+                Button { ui.receive = ReceiveRequest() } label: { Label("Get playlists from your PC", systemImage: "laptopcomputer.and.arrow.down") }
+                Toggle(isOn: Binding(get: { CloudSync.shared.enabled }, set: { CloudSync.shared.enabled = $0 })) {
+                    Label("iCloud sync", systemImage: "icloud")
+                    Text(CloudSync.shared.statusText)
+                }
+                if CloudSync.shared.enabled {
+                    Button { CloudSync.shared.sync() } label: { Label("Sync now", systemImage: "arrow.triangle.2.circlepath") }
+                }
+            } header: { Text("Sync") } footer: {
+                Text("iCloud keeps your iPhone and iPad matched: playlists, folders, likes, play counts and settings. Each device keeps its own song files; get them onto a device from your PC or the Files app, and they fill into the playlists automatically.")
+            }
+
             Section("Appearance") {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {

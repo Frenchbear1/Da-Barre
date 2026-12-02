@@ -40,6 +40,15 @@
 	<!-- Keep playing with the screen locked / app in the background. -->
 	<key>FreesoundAPIKey</key>
 	<string>$(FREESOUND_API_KEY)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan the code on your PC to get playlists over Wi-Fi.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Da Barre downloads playlists your PC sends over your Wi-Fi.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>When a song has no lyrics anywhere online, Da Barre listens to the song file on your iPhone to write down the words. Nothing is uploaded.</string>
 	<key>UIBackgroundModes</key>
@@ -84,6 +93,7 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>public.json</string>
+				<string>public.zip-archive</string>
 			</array>
 		</dict>
 	</array>

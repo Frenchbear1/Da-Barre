@@ -57,10 +57,18 @@ final class AppServices {
         player.onStateChange = { [weak self] change in self?.playerChanged(change) }
         library.onDidChange = { [weak self] in self?.libraryChanged() }
         watch.activate(services: self)
+        CloudSync.shared.start(services: self)
         libraryChanged()
         playerChanged(.track)
         // Pick up files dropped into Pulse's folder in Files, and changes in linked folders.
         Task { await library.rescanAll(); await VideoLibrary.shared.rescan(); _ = await library.enrichFromMusicBrainz(); await library.fillMissingGenres() }
+    }
+
+    /// Settings changed on another device (iCloud sync): pick them up live.
+    func reloadSyncedSettings() {
+        appearance = SettingsStore<AppearanceSettings>(key: "pulse.appearance").load(or: appearance)
+        player.settings = SettingsStore<PlaybackSettings>(key: "pulse.playback").load(or: player.settings)
+        watch.reloadPrefs()
     }
 
     // MARK: - Fan-out of state changes
@@ -126,6 +134,10 @@ final class AppServices {
                 ui.selectedTab = .library
                 ui.push(.liked)
             }
+            if url.host == "receive", let link = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "url" })?.value.flatMap(URL.init(string:)) {
+                ui.showNowPlaying = false
+                ui.receive = ReceiveRequest(link: link)
+            }
             if url.host == "playlist", let id = url.pathComponents.dropFirst().first {
                 ui.showNowPlaying = false
                 ui.selectedTab = .library
@@ -133,6 +145,8 @@ final class AppServices {
             }
             return
         }
+        if url.scheme == "pulse" || url.scheme == "dabarre" { return }
+        if url.pathExtension.lowercased() == "zip" { ui.showNowPlaying = false; ui.receive = ReceiveRequest(file: url); return }
         if url.pathExtension.lowercased() == "json" {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -173,6 +187,8 @@ enum AppTab: Hashable { case home, library, free, search, settings }
 @MainActor @Observable
 final class UIState {
     var showNowPlaying = false
+    /// "Get playlists from your PC" sheet.
+    var receive: ReceiveRequest?
     var showQueue = false
     var toast: String? {
         didSet {

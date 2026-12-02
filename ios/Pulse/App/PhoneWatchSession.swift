@@ -33,6 +33,10 @@ final class PhoneWatchSession: NSObject {
         return isReachable ? "Connected" : "Ready"
     }
 
+    func reloadPrefs() {
+        if let d = UserDefaults.standard.data(forKey: "watch.prefs"), let p = try? JSONDecoder().decode(WatchPrefs.self, from: d) { prefs = p }
+    }
+
     func activate(services: AppServices) {
         self.services = services
         guard WCSession.isSupported() else { return }

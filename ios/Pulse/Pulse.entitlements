@@ -16,6 +16,10 @@
 	     comment it out when running on your own iPhone. Simulator builds aren't provisioned
 	     the same way, so you can keep it there and test with the iOS Simulator's
 	     I/O > External Displays > CarPlay window. -->
+	<!-- iCloud key-value storage: keeps playlists, likes, stats and settings matched on iPhone and iPad. -->
+	<key>com.apple.developer.ubiquity-kvstore-identifier</key>
+	<string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>
+
 	<key>com.apple.developer.carplay-audio</key>
 	<true/>
 </dict>
