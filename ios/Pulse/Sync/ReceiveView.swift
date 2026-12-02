@@ -56,7 +56,7 @@ struct ReceiveView: View {
                             Button("Get") { if let u = URL(string: pasted.trimmingCharacters(in: .whitespaces)) { Task { await fetch(u) } } }
                                 .disabled(URL(string: pasted.trimmingCharacters(in: .whitespaces))?.host == nil)
                         }
-                        Button { pickFile = true } label: { Label("Open a share file instead", systemImage: "doc.zipper") }
+                        Button { pickFile = true } label: { Label("Open a share file or folder instead", systemImage: "folder") }
                     }
                     if let error {
                         Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
@@ -78,7 +78,7 @@ struct ReceiveView: View {
                         .padding()
                 }
             }
-            .fileImporter(isPresented: $pickFile, allowedContentTypes: [.zip]) { r in
+            .fileImporter(isPresented: $pickFile, allowedContentTypes: [.zip, .folder]) { r in
                 if case .success(let u) = r { Task { await importFile(u) } }
             }
             .task {
@@ -105,9 +105,44 @@ struct ReceiveView: View {
     }
 
     private func fetch(_ link: URL) async {
-        // The code on the PC points at a little landing page; the file sits next to it.
-        let url = link.pathExtension.isEmpty ? link.appendingPathComponent("share.zip") : link
-        busy = true; error = nil; status = "Downloading from your PC…"
+        busy = true; error = nil; status = "Connecting to your PC…"
+        // Newer PCs share live: a manifest, then each song on its own (only the ones this phone doesn't have).
+        let base = link.pathExtension.isEmpty ? (link.absoluteString.hasSuffix("/") ? link : URL(string: link.absoluteString + "/")!) : link.deletingLastPathComponent()
+        do {
+            var req = URLRequest(url: base.appendingPathComponent("manifest.json"), timeoutInterval: 20)
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+            let (mdata, mresp) = try await URLSession.shared.data(for: req)
+            if (mresp as? HTTPURLResponse)?.statusCode == 200, let need = library.missingShareFiles(mdata) {
+                let folder = FileManager.default.temporaryDirectory.appendingPathComponent("share-\(UUID().uuidString)", isDirectory: true)
+                try FileManager.default.createDirectory(at: folder.appendingPathComponent("audio"), withIntermediateDirectories: true)
+                defer { try? FileManager.default.removeItem(at: folder) }
+                try mdata.write(to: folder.appendingPathComponent("manifest.json"))
+                var n = 0
+                for (_, file) in need.sorted(by: { $0.key.localizedStandardCompare($1.key) == .orderedAscending }) {
+                    n += 1
+                    let label = "Getting new songs… \(n) of \(need.count)"
+                    status = label
+                    let delegate = ProgressDelegate { p in Task { @MainActor in status = "\(label) (\(Int(p * 100))%)" } }
+                    let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+                    let (tmp, resp) = try await session.download(from: base.appendingPathComponent(file))
+                    session.finishTasksAndInvalidate()
+                    guard (resp as? HTTPURLResponse)?.statusCode == 200 else { continue }
+                    let dest = folder.appendingPathComponent(file)
+                    try? FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try FileManager.default.moveItem(at: tmp, to: dest)
+                }
+                await importFile(folder, move: true)
+                return
+            }
+        } catch {
+            if (error as NSError).code == NSURLErrorCannotConnectToHost || (error as NSError).code == NSURLErrorTimedOut {
+                self.error = "Couldn't reach your PC. Check that both are on the same Wi-Fi, and allow Da Barre on the local network (Settings › Privacy › Local Network)."
+                busy = false; return
+            }
+        }
+        // Older PCs: one zip file.
+        let url = link.pathExtension.isEmpty ? base.appendingPathComponent("share.zip") : link
+        status = "Downloading from your PC…"
         let delegate = ProgressDelegate { p in Task { @MainActor in status = "Downloading from your PC… \(Int(p * 100))%" } }
         let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
         do {
@@ -127,10 +162,10 @@ struct ReceiveView: View {
         }
     }
 
-    private func importFile(_ url: URL) async {
+    private func importFile(_ url: URL, move: Bool = false) async {
         busy = true; error = nil; status = "Reading the share…"
         do {
-            done = try await library.importShare(url) { s in status = s }
+            done = try await library.importShare(url, move: move || request.deleteAfter) { s in status = s }
             if request.deleteAfter { try? FileManager.default.removeItem(at: url) }
         } catch {
             self.error = error.localizedDescription

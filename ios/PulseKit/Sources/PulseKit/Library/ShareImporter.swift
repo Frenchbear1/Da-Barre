@@ -1,7 +1,7 @@
 #if os(iOS)
 import Foundation
 
-/// Reads a Da Barre share (.zip made by "Share playlists" / "Send to phone" on Windows or the web app):
+/// Reads a Da Barre share (.zip or folder made by "Share playlists" / "Send to phone" on Windows or the web app):
 /// manifest.json (playlists, folders, likes, lyrics, song info) plus the song files.
 /// Songs you already have are matched by title, artist and length instead of being copied twice.
 public enum ShareImporter {
@@ -78,8 +78,49 @@ public enum ShareImporter {
         }
     }
 
-    /// True for a Da Barre share (.zip with a manifest), e.g. one copied in over the cable.
+    /// A share is either one .zip or a plain folder (manifest.json + audio/…), e.g. dropped in with
+    /// Apple Devices or downloaded song by song over Wi-Fi.
+    enum Source {
+        case zip(Zip)
+        case folder(URL, move: Bool)
+
+        init(_ url: URL, move: Bool) throws {
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                self = .folder(url, move: move)
+            } else { self = .zip(try Zip(url)) }
+        }
+
+        func data(_ name: String) throws -> Data? {
+            switch self {
+            case .zip(let z): return try z.data(name)
+            case .folder(let u, _): return try? Data(contentsOf: u.appendingPathComponent(name))
+            }
+        }
+        func has(_ name: String) -> Bool {
+            switch self {
+            case .zip(let z): return z.entries[name] != nil
+            case .folder(let u, _): return FileManager.default.fileExists(atPath: u.appendingPathComponent(name).path)
+            }
+        }
+        func extract(_ name: String, to dest: URL) throws {
+            switch self {
+            case .zip(let z): try z.extract(name, to: dest)
+            case .folder(let u, let move):
+                let src = u.appendingPathComponent(name)
+                if move, (try? FileManager.default.moveItem(at: src, to: dest)) != nil { return }
+                try FileManager.default.copyItem(at: src, to: dest)
+            }
+        }
+    }
+
+    /// True for a Da Barre share (.zip or folder with a manifest), e.g. one copied in over the cable.
     public static func isShare(_ url: URL) -> Bool {
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+            guard let d = try? Data(contentsOf: url.appendingPathComponent("manifest.json")) else { return false }
+            return (try? JSONDecoder().decode(Manifest.self, from: d)) != nil
+        }
         guard url.pathExtension.lowercased() == "zip", let z = try? Zip(url) else { return false }
         return z.entries["manifest.json"] != nil
     }
@@ -98,10 +139,28 @@ public enum ShareImporter {
 extension LibraryStore {
     /// Imports a share: copies new songs into "From your PC", recreates playlists and folders,
     /// applies likes and lyrics.
-    public func importShare(_ zipURL: URL, progress: ((String) -> Void)? = nil) async throws -> ShareImporter.Result {
+    /// Which songs of a share this device doesn't have yet: [manifest key: file path in the share].
+    /// Used over Wi-Fi so only those are downloaded.
+    public func missingShareFiles(_ manifest: Data) -> [String: String]? {
+        guard let m = try? JSONDecoder().decode(ShareImporter.Manifest.self, from: manifest) else { return nil }
+        var idx: [String: [Song]] = [:]
+        for s in db.songs.values { idx[ShareImporter.fingerprint(s.title, s.displayArtist), default: []].append(s) }
+        var out: [String: String] = [:]
+        for (key, t) in m.tracks {
+            guard let file = t.file else { continue }
+            let cands = idx[ShareImporter.fingerprint(t.title ?? "", t.artist ?? "")] ?? []
+            let d = t.duration ?? 0
+            let have = cands.contains { d == 0 || abs($0.duration - d) < 6 }
+            if !have { out[key] = file }
+        }
+        return out
+    }
+
+    /// `move`: files in a share folder may be moved instead of copied (the folder is deleted afterwards).
+    public func importShare(_ zipURL: URL, move: Bool = false, progress: ((String) -> Void)? = nil) async throws -> ShareImporter.Result {
         let scoped = zipURL.startAccessingSecurityScopedResource()
         defer { if scoped { zipURL.stopAccessingSecurityScopedResource() } }
-        let zip = try ShareImporter.Zip(zipURL)
+        let zip = try ShareImporter.Source(zipURL, move: move)
         guard let mdata = try zip.data("manifest.json"),
               let m = try? JSONDecoder().decode(ShareImporter.Manifest.self, from: mdata) else { throw ShareImporter.Failure.notShare }
         var result = ShareImporter.Result()
@@ -126,7 +185,7 @@ extension LibraryStore {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var copied = 0
         for (n, (_, t)) in m.tracks.sorted(by: { $0.key < $1.key }).enumerated() {
-            guard let file = t.file, find(t, in: idx) == nil else { continue }
+            guard let file = t.file, zip.has(file), find(t, in: idx) == nil else { continue }
             progress?("Copying songs… \(n + 1) of \(m.tracks.count)")
             let ext = (file as NSString).pathExtension.isEmpty ? "mp3" : (file as NSString).pathExtension
             var dest = folder.appendingPathComponent(ShareImporter.safe("\(t.artist ?? "") - \(t.title ?? "Song")") + "." + ext)

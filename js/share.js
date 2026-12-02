@@ -79,6 +79,42 @@ export async function buildShare(nodeIds, opt, sink, onProgress) {
   await z.finish(); onProgress?.(keys.size, keys.size);
   return { playlists: pls.length, songs: keys.size, ids: [...keys.keys()] };
 }
+/** The manifest plus where each song file is on this PC: nothing is read or copied yet. */
+export function planShare(nodeIds, opt) {
+  const pls = collect(nodeIds); const keys = new Map(); const tracks = {}; const files = [];
+  for (const pl of pls) for (const id of pl.tracks) if (lib.track(id) && !keys.has(id)) keys.set(id, 't' + keys.size);
+  for (const [id, key] of keys) {
+    const t = lib.track(id);
+    const meta = { title: t.title, artist: t.artist, album: t.album, year: t.year, genre: t.genre, duration: t.duration, track: t.track, disc: t.disc };
+    if (opt.likes && lib.isLiked(id)) meta.liked = lib.db.liked[id];
+    if (opt.lyrics && lib.db.lyrics[id]) meta.lyrics = lib.db.lyrics[id];
+    if (t.ext) meta.url = t.url;
+    else if (opt.audio && !opt.skip?.(t)) {
+      const root = app.P.roots?.get(t.root);
+      if (root) {
+        const ext = (t.rel || t.name || '').match(/\.([a-z0-9]{2,5})$/i)?.[1]?.toLowerCase() || 'mp3';
+        meta.file = `audio/${key}.${ext}`; files.push({ rel: meta.file, src: (root.path + '/' + t.rel).replace(/\\/g, '/'), id });
+      }
+    }
+    tracks[key] = meta;
+  }
+  const manifest = { pulse: 1, created: Date.now(), from: 'Windows', playlists: pls.map((p) => ({ name: p.name, desc: p.desc || '', path: opt.folders ? pathOf(p.id) : [], cover: p.cover && /^data:/.test(p.cover) ? p.cover : null, tracks: p.tracks.map((id) => keys.get(id)).filter(Boolean) })), tracks };
+  return { manifest, files, pls, ids: [...keys.keys()] };
+}
+
+/** Writes the share as a plain folder (manifest.json + audio/…) by copying files natively: fast, no packing. */
+async function saveFolder(plan, dest, onProgress) {
+  try { await N().filesystem.createDirectory(dest); } catch {}
+  try { await N().filesystem.createDirectory(dest + '/audio'); } catch {}
+  let i = 0;
+  for (const f of plan.files) {
+    onProgress?.(++i, plan.files.length);
+    try { await N().filesystem.copy(f.src, dest + '/' + f.rel, { overwrite: true }); }
+    catch { try { await N().filesystem.writeBinaryFile(dest + '/' + f.rel, await N().filesystem.readBinaryFile(f.src)); } catch (e) { console.warn('skip', f.src, e); } }
+  }
+  await N().filesystem.writeFile(dest + '/manifest.json', JSON.stringify(plan.manifest));
+}
+
 const memSink = () => { const parts = []; return { parts, write: (u8) => { parts.push(u8); } }; };
 async function fileSink(path) {
   let first = true, buf = [], n = 0;
@@ -148,31 +184,46 @@ export async function importShare(file, onProgress) {
 
 // ---------- Send to phone over Wi-Fi (Windows) ----------
 let server = null;
-async function serveOnWifi(path, name, onEvent) {
+/** Shares on your Wi-Fi right away: the phone reads manifest.json, then fetches only the songs it doesn't have,
+ *  each straight from where it is on this PC (nothing is packed first). */
+async function serveLive(plan, onEvent) {
   const token = Math.random().toString(36).slice(2, 10);
-  const ps = `$ErrorActionPreference='Stop'
-$file='${path.replace(/\//g, '\\').replace(/'/g, "''")}'; $name='${name.replace(/'/g, "''")}'; $tok='${token}'
+  const dir = app.P.dataDir + '/share'; try { await N().filesystem.createDirectory(dir); } catch {}
+  const manPath = dir + '/live-manifest.json', mapPath = dir + '/live-map.json';
+  await N().filesystem.writeFile(manPath, JSON.stringify(plan.manifest));
+  await N().filesystem.writeFile(mapPath, JSON.stringify(Object.fromEntries(plan.files.map((f) => [f.rel, f.src.replace(/\//g, '\\')]))));
+  const q = (p) => p.replace(/\//g, '\\').replace(/'/g, "''");
+  const ps = `$ErrorActionPreference='Continue'
+$man='${q(manPath)}'; $tok='${token}'
+$map=@{}; (Get-Content -Raw -LiteralPath '${q(mapPath)}' | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $map[$_.Name]=$_.Value }
 $ip=(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' -and $_.PrefixOrigin -ne 'WellKnown' } | Sort-Object InterfaceMetric | Select-Object -First 1).IPAddress
 $l=[System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, 0); $l.Start(); $port=$l.LocalEndpoint.Port
 [Console]::Out.WriteLine("READY $ip $port $tok"); [Console]::Out.Flush()
-$deadline=(Get-Date).AddMinutes(20)
+$deadline=(Get-Date).AddMinutes(30); $served=0
+function Send($s, $code, $type, $bytes) { $hdr="HTTP/1.1 $code\`r\`nContent-Type: $type\`r\`nContent-Length: $($bytes.Length)\`r\`nConnection: close\`r\`n\`r\`n"; $b=[Text.Encoding]::ASCII.GetBytes($hdr); $s.Write($b,0,$b.Length); if ($bytes.Length) { $s.Write($bytes,0,$bytes.Length) } }
 while ((Get-Date) -lt $deadline) {
-  if (-not $l.Pending()) { Start-Sleep -Milliseconds 200; continue }
-  $c=$l.AcceptTcpClient(); $s=$c.GetStream(); $r=New-Object System.IO.StreamReader($s); $line=$r.ReadLine()
-  while (($x=$r.ReadLine()) -ne '' -and $x -ne $null) {}
-  if ($line -match "^GET /$tok/? ") {
-    $zip="http://$($ip):$($port)/$tok/share.zip"; $open="pulse://receive?url="+[Uri]::EscapeDataString($zip)
-    $html="<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Da Barre</title><body style='font-family:-apple-system,Segoe UI,sans-serif;background:#111;color:#eee;padding:32px 24px;text-align:center'><h2 style='margin:0 0 6px'>Da Barre</h2><p style='opacity:.7;margin:0 0 28px'>Playlists from your PC</p><a href='$open' style='display:block;background:#a78bfa;color:#000;padding:18px;border-radius:16px;font-weight:700;font-size:18px;text-decoration:none'>Open in Da Barre</a><p style='margin-top:26px'><a href='share.zip' style='color:#a78bfa'>Download the file instead</a></p></body>"
-    $hb=[Text.Encoding]::UTF8.GetBytes($html); $hdr="HTTP/1.1 200 OK\`r\`nContent-Type: text/html; charset=utf-8\`r\`nContent-Length: $($hb.Length)\`r\`nConnection: close\`r\`n\`r\`n"
-    $b=[Text.Encoding]::ASCII.GetBytes($hdr); $s.Write($b,0,$b.Length); $s.Write($hb,0,$hb.Length)
-  } elseif ($line -match "^GET /$tok/") {
-    $len=(Get-Item $file).Length; $hdr="HTTP/1.1 200 OK\`r\`nContent-Type: application/zip\`r\`nContent-Length: $len\`r\`nContent-Disposition: attachment; filename=\`"$([Uri]::EscapeDataString($name))\`"\`r\`nConnection: close\`r\`n\`r\`n"
-    $b=[Text.Encoding]::ASCII.GetBytes($hdr); $s.Write($b,0,$b.Length)
-    [Console]::Out.WriteLine("SENDING"); [Console]::Out.Flush()
-    $fs=[IO.File]::OpenRead($file); $fs.CopyTo($s); $fs.Close()
-    [Console]::Out.WriteLine("SENT"); [Console]::Out.Flush()
-  } else { $b=[Text.Encoding]::ASCII.GetBytes("HTTP/1.1 404 Not Found\`r\`nContent-Length: 0\`r\`nConnection: close\`r\`n\`r\`n"); $s.Write($b,0,$b.Length) }
-  $c.Close()
+  if (-not $l.Pending()) { Start-Sleep -Milliseconds 100; continue }
+  $c=$l.AcceptTcpClient()
+  try {
+    $s=$c.GetStream(); $r=New-Object System.IO.StreamReader($s); $line=$r.ReadLine()
+    while (($x=$r.ReadLine()) -ne '' -and $x -ne $null) {}
+    $path = if ($line -match '^GET (\S+) ') { [Uri]::UnescapeDataString($matches[1]) } else { '' }
+    if ($path -eq "/$tok" -or $path -eq "/$tok/") {
+      $base="http://$($ip):$($port)/$tok/"; $open="pulse://receive?url="+[Uri]::EscapeDataString($base)
+      $html="<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Da Barre</title><body style='font-family:-apple-system,Segoe UI,sans-serif;background:#111;color:#eee;padding:32px 24px;text-align:center'><h2 style='margin:0 0 6px'>Da Barre</h2><p style='opacity:.7;margin:0 0 28px'>Playlists from your PC</p><a href='$open' style='display:block;background:#a78bfa;color:#000;padding:18px;border-radius:16px;font-weight:700;font-size:18px;text-decoration:none'>Open in Da Barre</a></body>"
+      Send $s '200 OK' 'text/html; charset=utf-8' ([Text.Encoding]::UTF8.GetBytes($html))
+      [Console]::Out.WriteLine("OPENED"); [Console]::Out.Flush()
+    } elseif ($path -eq "/$tok/manifest.json") {
+      Send $s '200 OK' 'application/json' ([IO.File]::ReadAllBytes($man))
+      [Console]::Out.WriteLine("MANIFEST"); [Console]::Out.Flush()
+    } elseif ($path.StartsWith("/$tok/") -and $map.ContainsKey($path.Substring($tok.Length + 2))) {
+      $file=$map[$path.Substring($tok.Length + 2)]; $len=(Get-Item -LiteralPath $file).Length
+      $hdr="HTTP/1.1 200 OK\`r\`nContent-Type: application/octet-stream\`r\`nContent-Length: $len\`r\`nConnection: close\`r\`n\`r\`n"
+      $b=[Text.Encoding]::ASCII.GetBytes($hdr); $s.Write($b,0,$b.Length)
+      $fs=[IO.File]::OpenRead($file); $fs.CopyTo($s); $fs.Close(); $served++
+      [Console]::Out.WriteLine("FILE $served"); [Console]::Out.Flush()
+    } else { Send $s '404 Not Found' 'text/plain' (New-Object byte[] 0) }
+  } catch { } finally { $c.Close() }
 }
 $l.Stop()`;
   const b64 = btoa(String.fromCharCode(...new Uint8Array(new Uint16Array([...ps].map((c) => c.charCodeAt(0))).buffer)));
@@ -181,8 +232,12 @@ $l.Stop()`;
   const id = server.id;
   N().events.on('spawnedProcess', (e) => {
     if (e.detail.id !== id) return; const d = String(e.detail.data || '');
-    if (e.detail.action === 'stdOut') for (const line of d.split(/\r?\n/)) { const m = /^READY (\S+) (\d+) (\S+)/.exec(line); if (m) onEvent({ type: 'ready', url: `http://${m[1]}:${m[2]}/${m[3]}/` }); if (line === 'SENDING') onEvent({ type: 'sending' }); if (line === 'SENT') onEvent({ type: 'sent' }); }
-    if (e.detail.action === 'stdErr') onEvent({ type: 'error', msg: d.slice(0, 200) });
+    if (e.detail.action === 'stdOut') for (const line of d.split(/\r?\n/)) {
+      const m = /^READY (\S+) (\d+) (\S+)/.exec(line); if (m) onEvent({ type: 'ready', url: `http://${m[1]}:${m[2]}/${m[3]}/` });
+      if (line === 'MANIFEST') onEvent({ type: 'connected' });
+      const f = /^FILE (\d+)/.exec(line); if (f) onEvent({ type: 'file', n: +f[1] });
+    }
+    if (e.detail.action === 'stdErr' && d.trim()) onEvent({ type: 'error', msg: d.slice(0, 200) });
     if (e.detail.action === 'exit') { if (server?.id === id) server = null; }
   });
 }
@@ -194,7 +249,7 @@ export function shareDialog(preselect = []) {
   const rows = []; const walk = (ids, d) => { for (const id of ids) { const n = lib.node(id); if (!n) continue; rows.push(`<label class="sh-row" style="padding-left:${10 + d * 20}px"><input type="checkbox" data-n="${n.id}" ${sel.has(n.id) ? 'checked' : ''}><span class="sh-cv">${collectionCover(n, lib.nodeTracks(n.id))}</span><span class="sh-tx"><b>${esc(n.name)}</b><small>${n.type === 'folder' ? 'Folder · ' + lib.nodeTracks(n.id).length + ' songs' : n.tracks.length + ' songs'}</small></span><span class="sh-badge" data-badge="${n.id}"></span></label>`); if (n.type === 'folder') walk(n.children, d + 1); } };
   walk(lib.db.rootNodes, 0);
   const m = modal(`<h2>Share playlists <button class="ib sm" data-close>${ico('x')}</button></h2>
-    <p class="set-note" style="margin-top:0">Makes one file with the playlists, their folders and your choice of extras. Import it in Da Barre on your iPhone, iPad or another PC — songs it already has are matched instead of copied.</p>
+    <p class="set-note" style="margin-top:0">Pick playlists, then send them to your iPhone: over Wi-Fi (live, only the songs it doesn’t have), as a folder you drag into Apple Devices, or by cable. Songs it already has are matched instead of copied.</p>
     <div class="sh-list">${rows.join('') || '<div class="tree-empty">Make a playlist first.</div>'}</div>
     <div class="sh-opts">
       <label><input type="checkbox" data-o="audio" checked> Include the song files</label>
@@ -205,7 +260,7 @@ export function shareDialog(preselect = []) {
     </div>
     <div class="sh-phone"></div>
     <div class="sh-status"></div>
-    <div class="row">${app.isDesktop ? `<button class="pill solid" data-cable title="Fastest: straight into On My iPhone › Da Barre">${ico('laptop')}Send by cable</button><button class="pill" data-wifi>${ico('devices')}Wi-Fi</button>` : ''}<button class="pill${app.isDesktop ? '' : ' solid'}" data-save>${ico('download')}${app.isDesktop ? 'Save file' : 'Share file'}</button></div>`);
+    <div class="row">${app.isDesktop ? `<button class="pill" data-cable title="Straight into On My iPhone › Da Barre">${ico('laptop')}Send by cable</button><button class="pill" data-wifi>${ico('devices')}Wi-Fi</button>` : ''}<button class="pill solid" data-save>${ico('download')}${app.isDesktop ? 'Save folder' : 'Share file'}</button></div>${app.isDesktop ? '<p class="sh-alt"><a data-zip>Or save it as one file (.zip)</a></p>' : ''}`);
   m.classList.add('share-modal');
   hydrate(m);
   // What's already on the iPhone: read over the cable when it's plugged in, otherwise what was sent before.
@@ -240,60 +295,87 @@ export function shareDialog(preselect = []) {
   const chosen = () => [...m.querySelectorAll('[data-n]:checked')].map((x) => x.dataset.n);
   const opts = () => Object.fromEntries([...m.querySelectorAll('[data-o]')].map((x) => [x.dataset.o, x.checked]));
   const prog = (i, n, title) => { st.textContent = n ? `Packing ${i} of ${n}${title ? ` — ${title}` : ''}…` : ''; };
-  const run = async (wifi, cable = false) => {
+  const busy = (on) => m.querySelectorAll('.row button').forEach((b) => (b.disabled = on));
+  const remember = (ids) => { const s0 = sent(); for (const id of ids) { const t = lib.track(id); if (t) s0[songKey(t.title, t.artist)] = Date.now(); } localStorage.setItem(SENT, JSON.stringify(s0)); };
+  const skipFn = (o) => (o.skip ? (t) => known(t) : undefined);
+  // mode: 'folder' | 'zip' | 'wifi' | 'cable'
+  const run = async (mode) => {
     const ids = chosen(); if (!ids.length) { toast('Pick at least one playlist'); return; }
-    const pls = collect(ids); const name = shareName(pls); m.querySelectorAll('.row button').forEach((b) => (b.disabled = true));
-    if (cable) {
-      // Walk through Apple Devices / plug in / Trust / app first; continues by itself once everything is ticked off.
-      let ready = null; m.classList.add('cabling');
-      try { ready = await (await import('./usbphone.js')).cableReady(st, () => !m.isConnected); }
-      catch (e) { st.innerHTML = `<b>Couldn’t set up the cable.</b> ${esc(e.message || String(e))}`; m.querySelectorAll('.row button').forEach((b) => (b.disabled = false)); return; }
-      m.classList.remove('cabling');
-      if (!ready) { m.querySelectorAll('.row button').forEach((b) => (b.disabled = false)); return; }
-      refreshPhone();
-    }
+    busy(true);
     try {
-      if (app.isDesktop) {
-        let path;
-        if (wifi || cable) { try { await N().filesystem.createDirectory(app.P.dataDir + '/share'); } catch {} path = app.P.dataDir + '/share/' + name; }
-        else { path = await N().os.showSaveDialog('Save Da Barre share', { defaultPath: name, filters: [{ name: 'Da Barre share', extensions: ['zip'] }] }); if (!path) return; path = path.replace(/\\/g, '/'); if (!/\.zip$/i.test(path)) path += '.zip'; }
-        const o = opts(); if (o.skip && (wifi || cable)) o.skip = (t) => known(t); else delete o.skip;
-        const r = await buildShare(ids, o, await fileSink(path), prog);
-        const remember = () => { const s0 = sent(); for (const id of r.ids) { const t = lib.track(id); if (t) s0[songKey(t.title, t.artist)] = Date.now(); } localStorage.setItem(SENT, JSON.stringify(s0)); };
-        if (cable) {
-          const { sendByCable } = await import('./usbphone.js');
-          try {
-            const mb = (b) => (b / 1048576).toFixed(b < 1e8 ? 1 : 0) + ' MB';
-            const d = await sendByCable(path, name, (t) => { st.innerHTML = `<span class="spin"></span> ${esc(t)}`; },
-              (done, total) => { st.innerHTML = `<div class="cable-prog"><b>Copying over the cable… ${Math.round(done * 100 / Math.max(1, total))}%</b><div class="bar"><i style="width:${(done * 100 / Math.max(1, total)).toFixed(1)}%"></i></div><small>${mb(done)} of ${mb(total)}</small></div>`; });
-            st.innerHTML = `<b>Sent to ${esc(d.name)} ✓</b> Open Da Barre on the iPhone and it adds ${r.playlists} playlist${r.playlists === 1 ? '' : 's'} (${r.songs} songs) by itself.`;
-            toast('Sent over the cable'); remember(); setTimeout(refreshPhone, 8000);
-          } catch (e) { st.innerHTML = `<b>Couldn’t send by cable.</b> ${esc(e.message || String(e))}`; }
-          finally { N().filesystem.remove(path).catch(() => {}); }
-          return;
-        }
-        if (!wifi) { st.textContent = `Saved ${r.playlists} playlist${r.playlists === 1 ? '' : 's'} (${r.songs} songs). Send the file any way you like, then open it from Da Barre on your phone. Or by cable: in Apple Devices › your iPhone › Files › Da Barre, drag the file in and Da Barre imports it by itself.`; return; }
-        st.innerHTML = '<span class="spin"></span> Starting the share on your Wi-Fi…';
-        await serveOnWifi(path, name, async (ev) => {
-          if (ev.type === 'ready') {
-            const { default: qrcode } = await import('./vendor/qrcode.js'); const q = qrcode(0, 'M'); q.addData(ev.url); q.make();
-            st.innerHTML = `<div class="sh-qr">${q.createSvgTag({ cellSize: 5, margin: 2, scalable: true })}<div><b>Scan with your iPhone’s camera</b><p>Same Wi-Fi needed. Tap <b>Open in Da Barre</b> and the playlists, songs, likes and lyrics come straight in. (Or in Da Barre on the phone: Settings → <b>Get playlists from your PC</b> → Scan.)</p><code>${esc(ev.url)}</code><small>The link works for 20 minutes. If Windows asks about PowerShell and private networks, allow it.</small></div></div>`;
-          } else if (ev.type === 'sending') st.querySelector('b') && (st.querySelector('b').textContent = 'Sending to your phone…');
-          else if (ev.type === 'sent') { st.querySelector('b') && (st.querySelector('b').textContent = 'Sent ✓ — your phone is adding it now'); toast('Sent to your phone'); remember(); badges(); }
-          else if (ev.type === 'error') st.textContent = 'Couldn’t start the Wi-Fi share: ' + ev.msg;
-        });
-      } else {
-        const sink = memSink(); const r = await buildShare(ids, opts(), sink, prog);
+      if (!app.isDesktop) {
+        const sink = memSink(); const r = await buildShare(ids, opts(), sink, prog); const name = shareName(collect(ids));
         const file = new File([new Blob(sink.parts, { type: 'application/zip' })], name, { type: 'application/zip' });
         if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: name }).catch(() => {}); st.textContent = `Ready: ${r.playlists} playlists, ${r.songs} songs.`; }
         else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); st.textContent = `Downloaded ${name}.`; }
+        return;
       }
+      const o = opts();
+      if (mode === 'wifi') {
+        // The phone picks what it's missing itself, so every song is offered; nothing is packed first.
+        const plan = planShare(ids, { ...o, skip: undefined });
+        st.innerHTML = '<span class="spin"></span> Starting the share on your Wi-Fi…';
+        let total = 0;
+        await serveLive(plan, async (ev) => {
+          if (ev.type === 'ready') {
+            const { default: qrcode } = await import('./vendor/qrcode.js'); const q = qrcode(0, 'M'); q.addData(ev.url); q.make();
+            st.innerHTML = `<div class="sh-qr">${q.createSvgTag({ cellSize: 5, margin: 2, scalable: true })}<div><b data-live>Scan with your iPhone’s camera</b><p>Same Wi-Fi needed. Tap <b>Open in Da Barre</b>: your iPhone gets the playlists and only the songs it doesn’t have yet, one by one. (Or in Da Barre on the phone: Settings → <b>Get playlists from your PC</b> → Scan.)</p><code>${esc(ev.url)}</code><small>The link works for 30 minutes. If Windows asks about PowerShell and private networks, allow it.</small></div></div>`;
+          } else if (ev.type === 'connected') { const b = st.querySelector('[data-live]'); if (b) b.textContent = 'Your iPhone is connected: getting the songs it needs…'; }
+          else if (ev.type === 'file') { total = ev.n; const b = st.querySelector('[data-live]'); if (b) b.textContent = `Sent ${total} song${total === 1 ? '' : 's'} so far…`; }
+          else if (ev.type === 'error') st.insertAdjacentHTML('beforeend', `<p class="cs-note">${esc(ev.msg)}</p>`);
+        });
+        remember(plan.ids); busy(false);
+        return;
+      }
+      if (mode === 'folder') {
+        const plan = planShare(ids, { ...o, skip: skipFn(o) });
+        const folderName = shareName(plan.pls).replace(/\.zip$/, '');
+        const downloads = (await N().os.getPath('downloads')).replace(/\\/g, '/');
+        let dest = downloads + '/' + folderName, k = 2;
+        while (true) { try { await N().filesystem.getStats(dest); dest = `${downloads}/${folderName} (${k++})`; } catch { break; } }
+        await saveFolder(plan, dest, (i, n) => { st.textContent = `Copying songs ${i} of ${n}…`; });
+        remember(plan.ids);
+        st.innerHTML = `<b>Saved “${esc(dest.split('/').pop())}” in Downloads ✓</b> ${plan.pls.length} playlist${plan.pls.length === 1 ? '' : 's'}, ${plan.files.length} song file${plan.files.length === 1 ? '' : 's'}.
+          <ol class="sh-steps"><li>Open <b>Apple Devices</b>, click your iPhone, then <b>Files</b>.</li><li>Drag the folder onto <b>Da Barre</b>.</li><li>Open Da Barre on the iPhone: it adds everything by itself.</li></ol>
+          <button class="pill sm" data-show>${ico('folder')}Show folder</button>`;
+        st.querySelector('[data-show]').onclick = () => N().os.execCommand(`explorer "${dest.replace(/\//g, '\\')}"`, { background: true });
+        N().os.execCommand(`explorer "${dest.replace(/\//g, '\\')}"`, { background: true }).catch(() => {});
+        return;
+      }
+      if (mode === 'cable') {
+        let ready = null; m.classList.add('cabling');
+        try { ready = await usb.cableReady(st, () => !m.isConnected); }
+        catch (e) { st.innerHTML = `<b>Couldn’t set up the cable.</b> ${esc(e.message || String(e))} You can use <b>Save folder</b> and drag it into Apple Devices instead.`; return; }
+        finally { m.classList.remove('cabling'); }
+        if (!ready) return;
+        refreshPhone();
+      }
+      // zip (Save as one file) and cable both make one file
+      const pls = collect(ids); const name = shareName(pls);
+      let path;
+      if (mode === 'cable') { try { await N().filesystem.createDirectory(app.P.dataDir + '/share'); } catch {} path = app.P.dataDir + '/share/' + name; }
+      else { path = await N().os.showSaveDialog('Save Da Barre share', { defaultPath: name, filters: [{ name: 'Da Barre share', extensions: ['zip'] }] }); if (!path) return; path = path.replace(/\\/g, '/'); if (!/\.zip$/i.test(path)) path += '.zip'; }
+      const oo = { ...o }; if (oo.skip) oo.skip = (t) => known(t); else delete oo.skip;
+      const r = await buildShare(ids, oo, await fileSink(path), prog);
+      if (mode === 'cable') {
+        try {
+          const mb = (b) => (b / 1048576).toFixed(b < 1e8 ? 1 : 0) + ' MB';
+          const d = await usb.sendByCable(path, name, (t) => { st.innerHTML = `<span class="spin"></span> ${esc(t)}`; },
+            (done, total) => { st.innerHTML = `<div class="cable-prog"><b>Copying over the cable… ${Math.round(done * 100 / Math.max(1, total))}%</b><div class="bar"><i style="width:${(done * 100 / Math.max(1, total)).toFixed(1)}%"></i></div><small>${mb(done)} of ${mb(total)}</small></div>`; });
+          st.innerHTML = `<b>Sent to ${esc(d.name)} ✓</b> Open Da Barre on the iPhone and it adds ${r.playlists} playlist${r.playlists === 1 ? '' : 's'} (${r.songs} songs) by itself.`;
+          toast('Sent over the cable'); remember(r.ids); setTimeout(refreshPhone, 8000);
+        } catch (e) { st.innerHTML = `<b>Couldn’t send by cable.</b> ${esc(e.message || String(e))}`; }
+        finally { N().filesystem.remove(path).catch(() => {}); }
+        return;
+      }
+      st.textContent = `Saved ${r.playlists} playlist${r.playlists === 1 ? '' : 's'} (${r.songs} songs) as one file. Drag it onto Da Barre in Apple Devices › your iPhone › Files, or open it from Da Barre on your phone.`;
     } catch (e) { st.textContent = 'Couldn’t make the share: ' + (e.message || e); }
-    finally { m.querySelectorAll('.row button').forEach((b) => (b.disabled = false)); }
+    finally { if (mode !== 'wifi') busy(false); }
   };
-  m.querySelector('[data-save]').onclick = () => run(false);
-  m.querySelector('[data-wifi]')?.addEventListener('click', () => run(true));
-  m.querySelector('[data-cable]')?.addEventListener('click', () => run(false, true));
+  m.querySelector('[data-save]').onclick = () => run(app.isDesktop ? 'folder' : 'zip');
+  m.querySelector('[data-zip]')?.addEventListener('click', () => run('zip'));
+  m.querySelector('[data-wifi]')?.addEventListener('click', () => run('wifi'));
+  m.querySelector('[data-cable]')?.addEventListener('click', () => run('cable'));
   m.addEventListener('change', (e) => { const c = e.target.closest('[data-n]'); if (!c) return; const n = lib.node(c.dataset.n); if (n?.type === 'folder') { const all = []; const w = (x) => { all.push(x.id); x.children?.forEach((k) => w(lib.node(k))); }; w(n); all.forEach((id) => { const b = m.querySelector(`[data-n="${id}"]`); if (b) b.checked = c.checked; }); } });
 }
 export function importDialog() {

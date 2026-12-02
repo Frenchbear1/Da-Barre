@@ -162,7 +162,7 @@ export async function cableReady(box, cancelled = () => false) {
     if (e.target.closest('[data-cs-cancel]')) stop = true;
   };
   draw();
-  let paired = false, asked = false;
+  let paired = false, asked = false, looks = 0;
   while (!cancelled() && !stop) {
     note = '';
     // 1. driver
@@ -172,7 +172,10 @@ export async function cableReady(box, cancelled = () => false) {
     // 2. device
     let dev = null;
     if (state.driver === 'ok') {
-      try { const { devices } = await findDevices(); dev = devices[0] || null; } catch (e) { note = e.message; }
+      try {
+        const { devices, raw } = await findDevices(); dev = devices[0] || null;
+        if (!dev && ++looks > 3) note = `Still can’t see an iPhone. Try another cable or USB port, unlock the phone, and close Apple Devices if it’s syncing. Or use <b>Save folder</b> and drag it into Apple Devices instead.${raw ? `<br><small>Details: ${raw.replace(/[<>&]/g, '').slice(0, 300)}</small>` : ''}`;
+      } catch (e) { note = e.message; }
     }
     state.plug = dev ? 'ok' : 'wait';
     // 3. trust

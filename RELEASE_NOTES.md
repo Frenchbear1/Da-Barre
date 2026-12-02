@@ -1,1 +1,2 @@
-- Send by cable: fixed the cable tools not unpacking (they were blocked by a permission)
+- Share: Save folder copies just the picked playlists to Downloads, ready to drag into Apple Devices
+- Wi-Fi share starts instantly and sends songs live, only the ones your iPhone doesn't have

@@ -80,15 +80,21 @@ final class AppServices {
         guard ui.receive == nil else { return }
         let fm = FileManager.default, docs = LibraryStore.documentsURL
         let incoming = docs.appendingPathComponent("Incoming", isDirectory: true)
+        // Share files (.zip) and share folders (manifest.json inside), dropped in with Apple Devices or sent by cable.
+        let isFolderShare: (URL) -> Bool = { u in (try? u.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true && fm.fileExists(atPath: u.appendingPathComponent("manifest.json").path) }
         var zips = ((try? fm.contentsOfDirectory(at: incoming, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.pathExtension.lowercased() == "zip" }
+            .filter { $0.pathExtension.lowercased() == "zip" || isFolderShare($0) }
         zips += ((try? fm.contentsOfDirectory(at: docs, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.pathExtension.lowercased() == "zip" }
-        // Still being copied in (changed in the last few seconds)? Look again shortly.
-        let settled = zips.filter { u in
-            let d = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-            return Date().timeIntervalSince(d) > 4
+            .filter { $0.pathExtension.lowercased() == "zip" || isFolderShare($0) }
+        // Still being copied in (anything in it changed in the last few seconds)? Look again shortly.
+        let newest: (URL) -> Date = { u in
+            var d = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            if isFolderShare(u), let e = fm.enumerator(at: u, includingPropertiesForKeys: [.contentModificationDateKey]) {
+                for case let f as URL in e { if let m = (try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate, m > d { d = m } }
+            }
+            return d
         }
+        let settled = zips.filter { Date().timeIntervalSince(newest($0)) > 4 }
         if settled.count < zips.count {
             Task { try? await Task.sleep(for: .seconds(4)); self.checkIncoming() }
         }
