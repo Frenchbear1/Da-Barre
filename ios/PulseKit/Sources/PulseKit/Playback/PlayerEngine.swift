@@ -620,6 +620,7 @@ public final class PlayerEngine {
             d.gaplessNext = nil
             currentSongID = next.songID
             duration = d.fileDuration
+            currentTime = 0          // the new song starts at 0 (not the end of the last one) everywhere: CarPlay, Lock Screen, widgets
             countedPlay = false
             artworkImage = library?.artwork.image(for: library?.song(next.songID)?.artworkKey, size: .large)
             publishNowPlaying()
@@ -658,6 +659,7 @@ public final class PlayerEngine {
         active = 1 - active
         currentSongID = nextID
         duration = to.fileDuration
+        currentTime = 0          // not the old song's position (that made the bar start part-way through)
         countedPlay = false
         artworkImage = library.artwork.image(for: song.artworkKey, size: .large)
         publishNowPlaying()

@@ -19,7 +19,7 @@ struct SettingsView: View {
     @AppStorage(Freesound.keyDefaultsKey) private var freesoundKey = ""
     @State private var mbProgress: (Int, Int)?
     @State private var showFreesoundGuide = false
-    @AppStorage("carplay.lyricsDelayControls") private var carDelayControls = true
+    @AppStorage(CarPlayLyrics.styleKey) private var carLyricsStyle: String = CarPlayLyrics.Style.focused.rawValue
 
     enum Importer {
         case folder, songs, backup
@@ -160,7 +160,9 @@ struct SettingsView: View {
                     Text("List").tag("list")
                     Text("Covers").tag("covers")
                 }
-                Toggle("Delay buttons on CarPlay lyrics", isOn: $carDelayControls)
+                Picker("CarPlay lyrics", selection: $carLyricsStyle) {
+                    ForEach(CarPlayLyrics.Style.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+                }
                 Stepper(value: $carLyricsDelay, in: -2...3, step: 0.1) {
                     LabeledContent("Lyrics delay", value: carLyricsDelay == 0 ? "None" : String(format: "%+.1f s", carLyricsDelay))
                 }

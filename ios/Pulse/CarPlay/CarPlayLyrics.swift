@@ -10,9 +10,19 @@ import PulseKit
 final class CarPlayLyrics {
     static let delayKey = "carplay.lyricsDelay"
     static var delay: TimeInterval { UserDefaults.standard.double(forKey: delayKey) }
-    /// Show the − / + / Hide row on the lyrics screen. "Hide" turns this off; Settings > CarPlay turns it back on.
-    static let controlsKey = "carplay.lyricsDelayControls"
-    static var showControls: Bool { UserDefaults.standard.object(forKey: controlsKey) as? Bool ?? true }
+    /// How the lines are laid out (Settings › CarPlay › CarPlay lyrics).
+    static let styleKey = "carplay.lyricsStyle"
+    enum Style: String, CaseIterable {
+        case focused, bright, top
+        var label: String {
+            switch self {
+            case .focused: "Current line in the middle, others dimmed"
+            case .bright: "Current line in the middle, all bright"
+            case .top: "Current line at the top"
+            }
+        }
+    }
+    static var style: Style { Style(rawValue: UserDefaults.standard.string(forKey: styleKey) ?? "") ?? .focused }
 
     let template = CPListTemplate(title: "Lyrics", sections: [])
     private var lyrics: Lyrics?
@@ -56,27 +66,35 @@ final class CarPlayLyrics {
 
     private func render() {
         guard loaded else { return }
-        let cap = max(4, Int(CPListTemplate.maximumItemCount))
         guard let l = lyrics, let lines = l.synced, !lines.isEmpty else {
-            // Plain lyrics or none: still show the controls on top.
-            let key = "plain|\(services.player.isPlaying)"
+            let key = "plain"
             guard key != shownKey else { return }
             shownKey = key
+            let cap = max(4, Int(CPListTemplate.maximumItemCount))
             let plain = (lyrics?.plain ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            let rows = plain.isEmpty ? [CPListItem(text: "No lyrics for this song", detailText: nil)]
-                                     : plain.prefix(cap - 1).map { CPListItem(text: $0, detailText: nil) }
-            template.updateSections([CPListSection(items: rows), CPListSection(items: [controlsRow()])])
+            template.updateSections(plain.isEmpty ? [] : [CPListSection(items: plain.prefix(cap).map { CPListItem(text: $0, detailText: nil) })])
             return
         }
+        let style = Self.style
         let i = l.activeLineIndex(at: services.player.currentTime - Self.delay) ?? -1
-        let key = "\(i)|\(Self.delay)|\(Self.showControls)|\(services.player.isPlaying)"
+        let key = "\(i)|\(Self.delay)|\(style.rawValue)"
         guard key != shownKey else { return }
         shownKey = key
-        // teleprompter: the current line first, then what's coming
-        let from = max(0, i)
-        let items = (from..<min(lines.count, from + min(cap, 5))).map { k -> CPListItem in
+        // Just the lyrics (the car's own Now Playing controls stay at the top). In the middle styles the
+        // line being sung sits third, with the two before it above and what's coming below.
+        let before = style == .top ? 0 : 2
+        let from = max(0, i - before)
+        let to = min(lines.count, from + 5)
+        let items = (from..<to).map { k -> CPListItem in
             let line = lines[k]
-            let item = CPListItem(text: line.text.isEmpty ? "♪" : line.text, detailText: nil)
+            let text = line.text.isEmpty ? "♪" : line.text
+            let item: CPListItem
+            if k == i || style != .focused {
+                item = CPListItem(text: text, detailText: nil)
+            } else {
+                // Dimmed: CarPlay draws the second line of a row smaller and grey.
+                item = CPListItem(text: nil, detailText: text)
+            }
             if k == i { item.isPlaying = true; item.playingIndicatorLocation = .leading }
             item.handler = { [weak self] _, done in
                 self?.services.player.seek(to: max(0, line.time))
@@ -84,51 +102,7 @@ final class CarPlayLyrics {
             }
             return item
         }
-        // Lyrics first, then the song controls and (until hidden) the delay row underneath.
-        var bottom: [CPListTemplateItem] = [controlsRow()]
-        if Self.showControls { bottom.append(delayRow()) }
-        let sections = [CPListSection(items: items), CPListSection(items: bottom)]
-        template.updateSections(sections)
-    }
-
-    /// ⏮ ⏯ ⏭ under the lyrics, so you don't have to go back to Now Playing to skip or pause.
-    private func controlsRow() -> CPListImageRowItem {
-        let player = services.player
-        let title = player.currentSong.map { "\($0.title) · \($0.displayArtist)" } ?? "Not playing"
-        let row = CPListImageRowItem(text: title,
-                                     images: [.carTile("backward.fill"), .carTile(player.isPlaying ? "pause.fill" : "play.fill"), .carTile("forward.fill")],
-                                     imageTitles: ["Previous", player.isPlaying ? "Pause" : "Play", "Next"])
-        row.listImageRowHandler = { [weak self] _, index, done in
-            guard let self else { done(); return }
-            let p = self.services.player
-            switch index {
-            case 0: p.previous()
-            case 1: p.togglePlayPause()
-            default: p.next()
-            }
-            self.shownKey = ""; self.render()
-            done()
-        }
-        return row
-    }
-
-    /// Lyrics delay −/+ and Hide, side by side above the lyrics. Once the delay is right, Hide removes the row;
-    /// Settings > CarPlay > "Delay buttons on CarPlay lyrics" brings it back.
-    private func delayRow() -> CPListImageRowItem {
-        let d = Self.delay
-        let label = d == 0 ? "Lyrics delay: none" : String(format: "Lyrics delay: %+.1f s", d)
-        let row = CPListImageRowItem(text: label, images: [.carTile("minus"), .carTile("plus"), .carTile("eye.slash")], imageTitles: ["Earlier", "Later", "Hide"])
-        row.listImageRowHandler = { [weak self] _, index, done in
-            let ud = UserDefaults.standard
-            switch index {
-            case 0: ud.set(max(-2, ((Self.delay - 0.1) * 10).rounded() / 10), forKey: Self.delayKey)
-            case 1: ud.set(min(3, ((Self.delay + 0.1) * 10).rounded() / 10), forKey: Self.delayKey)
-            default: ud.set(false, forKey: Self.controlsKey)
-            }
-            self?.shownKey = ""; self?.render()
-            done()
-        }
-        return row
+        template.updateSections([CPListSection(items: items)])
     }
 }
 

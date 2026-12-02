@@ -118,14 +118,14 @@ final class CarPlayCoordinator: NSObject {
         nowTab.updateSections(nowTabSections())
     }
 
-    /// Now Playing tab: the current song (tap to open the full player), then Up Next.
+    /// Now Playing tab: the current song and Up Next, as a list (the car's own Now Playing button opens the
+    /// full player). Tapping the current song pauses / plays.
     private func nowTabSections() -> [CPListSection] {
         guard let s = player.currentSong else { return [] }
         let cur = listItem(text: s.title, detailText: s.displayArtist, image: artwork(s.artworkKey))
-        cur.isPlaying = true
+        cur.isPlaying = player.isPlaying
         cur.playingIndicatorLocation = .trailing
-        cur.accessoryType = .disclosureIndicator
-        cur.handler = { [weak self] _, done in self?.showNowPlaying(animated: true); done() }
+        cur.handler = { [weak self] _, done in self?.player.togglePlayPause(); done() }
         return [CPListSection(items: [cur], header: "Playing", sectionIndexTitle: nil)] + upNextSections()
     }
 
@@ -164,8 +164,9 @@ final class CarPlayCoordinator: NSObject {
             }
         ]
         var sections = [CPListSection(items: rows)]
-        if videoCapable, !VideoLibrary.shared.visible.isEmpty {
-            let v = navRow("Videos", "\(VideoLibrary.shared.visible.count) · plays while parked", symbol: "film.stack") { [weak self] in self?.videosList() }
+        if !VideoLibrary.shared.visible.isEmpty {
+            let detail = videoCapable ? "\(VideoLibrary.shared.visible.count) · picture while parked" : "\(VideoLibrary.shared.visible.count) · sound only in this car"
+            let v = navRow("Videos", detail, symbol: "film.stack") { [weak self] in self?.videosList() }
             sections.append(CPListSection(items: [v]))
         }
         return sections
@@ -195,9 +196,7 @@ final class CarPlayCoordinator: NSObject {
         let source = PlaybackSource(kind: item.isFolder ? .folder : .playlist, label: name, reference: item.rawID)
         let t: CPListTemplate
         if item.isFolder {
-            var sections = [CPListSection(items: [playShuffleRow(ids, source: source)])]
-            sections.append(CPListSection(items: folderItems(in: item.rawID)))
-            t = CPListTemplate(title: name, sections: sections)
+            t = CPListTemplate(title: name, sections: [CPListSection(items: (ids.isEmpty ? [] : playShuffleRows(ids, source: source)) + folderItems(in: item.rawID))])
         } else {
             t = trackList(title: name, ids: ids, source: source)
         }
@@ -216,8 +215,8 @@ final class CarPlayCoordinator: NSObject {
         let covers = Array(covers.prefix(per * 10))   // keep artwork memory sane in the car
         return stride(from: 0, to: covers.count, by: per).map { start in
             let chunk = Array(covers[start..<min(covers.count, start + per)])
-            let text = covers.count <= per ? title : "\(title) · \(start / per + 1)"
-            let row = CPListImageRowItem(text: text, images: chunk.map(\.image), imageTitles: chunk.map(\.name))
+            // One heading over the whole grid; the rows after it have none.
+            let row = CPListImageRowItem(text: start == 0 ? title : "", images: chunk.map(\.image), imageTitles: chunk.map(\.name))
             row.listImageRowHandler = { _, index, done in
                 if chunk.indices.contains(index) { chunk[index].open() }
                 done()
@@ -247,26 +246,23 @@ final class CarPlayCoordinator: NSObject {
         return sections
     }
 
-    /// "Play" and "Shuffle" side by side at the top of a song list.
-    private func playShuffleRow(_ ids: [SongID], source: PlaybackSource) -> CPListImageRowItem {
-        let row = CPListImageRowItem(text: "\(ids.count) songs", images: [.carTile("play.fill"), .carTile("shuffle")], imageTitles: ["Play", "Shuffle"])
-        row.listImageRowHandler = { [weak self] _, index, done in
-            guard let self else { done(); return }
-            if index == 0 { self.player.play(ids, startingAt: 0, from: source) } else { self.player.play(ids, from: source, shuffle: true) }
-            self.showNowPlaying(animated: true)
-            done()
-        }
-        return row
+    /// Slim "Play" and "Shuffle" rows at the top of a song list (the songs follow right under).
+    private func playShuffleRows(_ ids: [SongID], source: PlaybackSource) -> [CPListItem] {
+        let play = listItem(text: "Play", detailText: "\(ids.count) songs", image: UIImage(systemName: "play.fill"))
+        play.handler = { [weak self] _, done in self?.player.play(ids, startingAt: 0, from: source); self?.showNowPlaying(animated: true); done() }
+        let shuffle = listItem(text: "Shuffle", detailText: nil, image: UIImage(systemName: "shuffle"))
+        shuffle.handler = { [weak self] _, done in self?.player.play(ids, from: source, shuffle: true); self?.showNowPlaying(animated: true); done() }
+        return [play, shuffle]
     }
 
     // MARK: Track lists
 
     private func trackList(title: String, ids: [SongID], source: PlaybackSource) -> CPListTemplate {
-        let shuffle = playShuffleRow(ids, source: source)
-        let rows = capped(ids, reserve: 1).enumerated().compactMap { i, id in
+        let top = ids.isEmpty ? [] : playShuffleRows(ids, source: source)
+        let rows = capped(ids, reserve: 2).enumerated().compactMap { i, id in
             library.song(id).map { songRow($0, list: ids, index: i, source: source) }
         }
-        let t = CPListTemplate(title: title, sections: [CPListSection(items: [shuffle]), CPListSection(items: rows)])
+        let t = CPListTemplate(title: title, sections: [CPListSection(items: top + rows)])
         t.emptyViewTitleVariants = ["No songs"]
         return t
     }
@@ -429,6 +425,12 @@ final class CarPlayCoordinator: NSObject {
         ic.pushTemplate(CPNowPlayingTemplate.shared, animated: animated, completion: nil)
     }
 
+    /// Back out of a pushed Up Next screen; in the Now Playing tab itself there's nothing to pop.
+    private func popIfPushed() {
+        guard let ic = interface, (ic.templates.count) > 1 else { return }
+        ic.popTemplate(animated: true, completion: nil)
+    }
+
     private func upNextTemplate() -> CPListTemplate {
         let t = CPListTemplate(title: "Up Next", sections: upNextSections())
         t.emptyViewTitleVariants = ["Nothing queued"]
@@ -440,13 +442,13 @@ final class CarPlayCoordinator: NSObject {
         let upNext = q.upNext.enumerated().compactMap { i, id -> CPListItem? in
             guard let s = library.song(id) else { return nil }
             let r = listItem(text: s.title, detailText: s.displayArtist, image: artwork(s.artworkKey))
-            r.handler = { [weak self] _, done in self?.player.jumpToUpNext(i); self?.interface?.popTemplate(animated: true, completion: nil); done() }
+            r.handler = { [weak self] _, done in self?.player.jumpToUpNext(i); self?.popIfPushed(); done() }
             return r
         }
         let rest = q.upcoming(max: 60).compactMap { e -> CPListItem? in
             guard let s = library.song(e.id) else { return nil }
             let r = listItem(text: s.title, detailText: s.displayArtist, image: artwork(s.artworkKey))
-            r.handler = { [weak self] _, done in self?.player.jumpToContext(orderPosition: e.orderPosition); self?.interface?.popTemplate(animated: true, completion: nil); done() }
+            r.handler = { [weak self] _, done in self?.player.jumpToContext(orderPosition: e.orderPosition); self?.popIfPushed(); done() }
             return r
         }
         var sections: [CPListSection] = []
@@ -472,13 +474,8 @@ extension CarPlayCoordinator: CPNowPlayingTemplateObserver {
 }
 
 extension CarPlayCoordinator: CPTabBarTemplateDelegate {
-    /// Picking the Now Playing tab goes straight to the full player (Back returns to the tab's list).
-    nonisolated func tabBarTemplate(_ tabBarTemplate: CPTabBarTemplate, didSelect selectedTemplate: CPTemplate) {
-        MainActor.assumeIsolated {
-            guard selectedTemplate === nowTab, player.currentSongID != nil else { return }
-            showNowPlaying(animated: true)
-        }
-    }
+    /// The Now Playing tab stays a list (now playing + up next).
+    nonisolated func tabBarTemplate(_ tabBarTemplate: CPTabBarTemplate, didSelect selectedTemplate: CPTemplate) {}
 }
 
 extension CarPlayCoordinator: CPSessionConfigurationDelegate {}
