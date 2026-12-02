@@ -28,6 +28,24 @@ final class WatchStorage {
     init() {
         manifests = JSONFile.read([WatchSyncManifest].self, from: manifestURL) ?? []
         rescanFiles()
+        pruneOrphans()
+    }
+
+    /// Songs you can actually play offline (in a downloaded playlist and fully arrived), each once.
+    var downloadedSongCount: Int {
+        Set(manifests.flatMap { m in m.items.map(\.id) }).intersection(files.keys).count
+    }
+
+    /// Files no playlist uses any more (e.g. one that arrived after its playlist was removed). Only
+    /// files older than 10 minutes, so a song that's still on its way before its playlist isn't lost.
+    func pruneOrphans() {
+        let keep = Set(manifests.flatMap { $0.items.map(\.id) })
+        for (id, url) in files where !keep.contains(id) {
+            let d = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            guard Date().timeIntervalSince(d) > 600 else { continue }
+            try? FileManager.default.removeItem(at: url)
+            files[id] = nil
+        }
     }
 
     // MARK: Queries
@@ -76,7 +94,10 @@ final class WatchStorage {
         manifests = []
         recentlyRemoved.formUnion(all)
         save()
-        deleteFiles(all.union(files.keys))
+        // Everything in the folder goes, not just what playlists listed.
+        let urls = (try? FileManager.default.contentsOfDirectory(at: Self.directory, includingPropertiesForKeys: nil)) ?? []
+        for u in urls where u.lastPathComponent != "manifests.json" { try? FileManager.default.removeItem(at: u) }
+        files = [:]
         WatchSessionManager.shared.cancelSync("*")
     }
 

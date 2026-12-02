@@ -178,7 +178,9 @@ public final class LibraryStore {
 
     /// Finds the iCloud Drive folder (slow the first time, so off the main thread), makes sure it shows
     /// up in Files, adds it as a library root, and asks iCloud to download songs that are only in the cloud.
-    public func connectICloudDrive() async {
+    /// `wanted`: relative paths (inside iCloud Drive › Da Barre) this device should keep; nil = all.
+    /// Songs not wanted are removed from this device to save space (they stay in iCloud).
+    public func connectICloudDrive(wanted: Set<String>? = nil, keep playing: String? = nil) async {
         guard UserDefaults.standard.object(forKey: "icloud.drive") as? Bool ?? true else { return }
         let url: URL? = await Task.detached {
             guard let c = FileManager.default.url(forUbiquityContainerIdentifier: nil) else { return nil }
@@ -194,8 +196,11 @@ public final class LibraryStore {
                 db.roots.insert(LibraryRoot(id: LibraryRoot.iCloudID, name: "iCloud Drive", kind: .iCloudDrive), at: at)
             }
         }
+        if let wanted {
+            await Task.detached { Self.evictUnwanted(in: url, wanted: wanted, keep: playing) }.value
+        }
         for attempt in 0..<20 {
-            let pending = await Task.detached { Self.downloadCloudOnlyFiles(in: url) }.value
+            let pending = await Task.detached { Self.downloadCloudOnlyFiles(in: url, wanted: wanted) }.value
             await rescan(rootID: LibraryRoot.iCloudID)
             if pending == 0 { break }
             try? await Task.sleep(for: .seconds(attempt < 3 ? 10 : 30))   // more songs arrive as they download
@@ -203,17 +208,38 @@ public final class LibraryStore {
     }
 
     /// Starts downloading ".Song.mp3.icloud" placeholders; returns how many are still in the cloud.
-    nonisolated static func downloadCloudOnlyFiles(in folder: URL) -> Int {
+    nonisolated static func downloadCloudOnlyFiles(in folder: URL, wanted: Set<String>? = nil) -> Int {
         guard let e = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) else { return 0 }
         var pending = 0
         for case let u as URL in e {
             let name = u.lastPathComponent
             guard name.hasPrefix("."), name.hasSuffix(".icloud") else { continue }
             let real = u.deletingLastPathComponent().appendingPathComponent(String(name.dropFirst().dropLast(7)))
+            let rel = relativePath(of: real, in: folder)
+            // Always fetch Da Barre's own small files (.dabarre/...); songs only if wanted.
+            if let wanted, !rel.hasPrefix(".dabarre/"), !wanted.contains(rel) { continue }
             try? FileManager.default.startDownloadingUbiquitousItem(at: real)
             pending += 1
         }
         return pending
+    }
+
+    /// Removes the local copy of songs this device doesn't keep (they stay in iCloud Drive).
+    nonisolated static func evictUnwanted(in folder: URL, wanted: Set<String>, keep: String?) {
+        guard let e = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey]) else { return }
+        for case let u as URL in e {
+            let name = u.lastPathComponent
+            if name.hasPrefix(".") { if (try? u.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true { e.skipDescendants() }; continue }
+            guard (try? u.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+            let rel = relativePath(of: u, in: folder)
+            guard !wanted.contains(rel), rel != keep, FolderScanner.audioExtensions.contains(u.pathExtension.lowercased()) else { continue }
+            try? FileManager.default.evictUbiquitousItem(at: u)
+        }
+    }
+
+    nonisolated static func relativePath(of url: URL, in folder: URL) -> String {
+        let a = url.standardizedFileURL.resolvingSymlinksInPath().path, b = folder.standardizedFileURL.resolvingSymlinksInPath().path
+        return a.hasPrefix(b + "/") ? String(a.dropFirst(b.count + 1)) : url.lastPathComponent
     }
     public static var importedURL: URL {
         let u = documentsURL.appendingPathComponent("Imported", isDirectory: true)

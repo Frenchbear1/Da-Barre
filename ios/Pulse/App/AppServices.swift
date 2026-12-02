@@ -70,7 +70,7 @@ final class AppServices {
         libraryChanged()
         playerChanged(.track)
         // Pick up files dropped into Pulse's folder in Files, and changes in linked folders.
-        Task { await library.rescanAll(); Task { await library.connectICloudDrive() }; await VideoLibrary.shared.rescan(); _ = await library.enrichFromMusicBrainz(); await library.fillMissingGenres() }
+        Task { await library.rescanAll(); Task { await self.applyICloudChoices() }; await VideoLibrary.shared.rescan(); _ = await library.enrichFromMusicBrainz(); await library.fillMissingGenres() }
     }
 
     /// Shares that arrived by cable (Windows "Send by cable", or dragged into Apple Devices › Files ›
@@ -162,8 +162,54 @@ final class AppServices {
         }
     }
 
+    /// iCloud Drive › Da Barre › .dabarre/index.json: which playlists each iCloud song is in (and liked),
+    /// so a device that only keeps some playlists knows which songs to download. Written by devices that
+    /// keep everything.
+    @ObservationIgnored private var indexTask: Task<Void, Never>?
+    private func writeICloudIndex() {
+        guard !CloudSync.shared.choices.onlyChosen, let root = LibraryStore.iCloudDocumentsURL else { return }
+        indexTask?.cancel()
+        let db = library.db
+        var paths: [String: [String]] = [:]
+        for (pid, p) in db.playlists { for sid in p.songIDs { if let s = db.songs[sid], s.rootID == LibraryRoot.iCloudID { paths[s.relativePath, default: []].append(pid) } } }
+        let liked = db.liked.keys.compactMap { db.songs[$0] }.filter { $0.rootID == LibraryRoot.iCloudID }.map(\.relativePath)
+        indexTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            let dir = root.appendingPathComponent(".dabarre", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let body: [String: Any] = ["version": 1, "paths": paths, "liked": liked]
+            if let data = try? JSONSerialization.data(withJSONObject: body) {
+                try? data.write(to: dir.appendingPathComponent("index.json"), options: .atomic)
+            }
+        }
+    }
+
+    /// Applies Settings › Sync › Choose what syncs to iCloud Drive: everything, or only the chosen
+    /// playlists' songs on this device (the rest is removed locally and stays in iCloud).
+    func applyICloudChoices() async {
+        let c = CloudSync.shared.choices
+        var wanted: Set<String>?
+        if c.onlyChosen, let root = LibraryStore.iCloudDocumentsURL {
+            let url = root.appendingPathComponent(".dabarre/index.json")
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+            guard let d = try? Data(contentsOf: url), let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
+                // The list from your iPhone hasn't arrived yet: change nothing, look again shortly.
+                Task { try? await Task.sleep(for: .seconds(20)); await self.applyICloudChoices() }
+                return
+            }
+            var set = Set<String>()
+            for (path, pids) in (j["paths"] as? [String: [String]]) ?? [:] where !c.chosen.isDisjoint(with: pids) { set.insert(path) }
+            if c.includeLiked { set.formUnion((j["liked"] as? [String]) ?? []) }
+            wanted = set
+        }
+        let playing = player.currentSong.flatMap { $0.rootID == LibraryRoot.iCloudID ? $0.relativePath : nil }
+        await library.connectICloudDrive(wanted: wanted, keep: playing)
+    }
+
     private func libraryChanged() {
         writeInventory()
+        writeICloudIndex()
         widgets.publish(library.makeSnapshot())
         CarPlayCoordinator.shared.libraryChanged()
         watch.sendPlaylistList()

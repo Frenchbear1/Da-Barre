@@ -68,8 +68,6 @@ struct NowPlayingPage: View {
     @Environment(WatchPlayer.self) private var player
     @State private var showQueue = false
     @State private var showDevices = false
-    @State private var volume = 0.8
-    @State private var volumeTask: Task<Void, Never>?
     @State private var watchLikes: Set<SongID> = []
 
     var body: some View {
@@ -96,13 +94,15 @@ struct NowPlayingPage: View {
         }
         .sheet(isPresented: $showQueue) { QueueSheet() }
         .sheet(isPresented: $showDevices) { DeviceSheet() }
-        .focusable()
-        .digitalCrownRotation($volume, from: 0, through: 1, by: 0.02, sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
-        .onChange(of: volume) { _, v in
-            // The crown only changes the watch's own player. It never touches Da Barre's volume on the
-            // iPhone, which stays where you set it (it used to drift down to 0 from crown turns).
-            guard session.prefs.crownVolume, player.isActive else { return }
-            player.setVolume(Float(v))
+        .overlay(alignment: .trailing) {
+            // Apple's own volume control: turn the crown and its ring shows the real volume of whatever
+            // is playing (this watch, or your iPhone when it's playing there).
+            if session.prefs.crownVolume {
+                SystemVolume(local: player.isActive, tint: watchAccent)
+                    .frame(width: 26, height: 26)
+                    .padding(.trailing, 2)
+                    .id(player.isActive)      // switch between watch and iPhone volume
+            }
         }
     }
 
@@ -339,8 +339,8 @@ struct DeviceSheet: View {
                     if let m = storage.manifests.first(where: { $0.name == src.sourceLabel }) { player.play(m, startAt: src.songID) }
                     else { player.playAllDownloads() }
                     dismiss()
-                } label: { device("This watch", "applewatch", on: player.isActive, note: storage.files.isEmpty ? "Download music first" : "\(storage.files.count) songs downloaded") }
-                .disabled(storage.files.isEmpty)
+                } label: { device("This watch", "applewatch", on: player.isActive, note: storage.downloadedSongCount == 0 ? "Download music first" : "\(storage.downloadedSongCount) songs downloaded") }
+                .disabled(storage.downloadedSongCount == 0)
                 Button {
                     let id = player.playlistID, song = player.current?.id
                     player.stop()
@@ -405,6 +405,10 @@ struct LibraryView: View {
                 Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }
                     .accessibilityLabel("Search")
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink { WatchSettingsView() } label: { Image(systemName: "gearshape") }
+                    .accessibilityLabel("Settings")
+            }
         }
         .sheet(isPresented: $showSearch) { NavigationStack { SearchSheet() } }
         .navigationDestination(for: LibraryEntry.self) { PlaylistPage(entry: $0) }
@@ -421,7 +425,7 @@ struct LibraryView: View {
                     .frame(width: 30, height: 30).background(watchAccent, in: Circle())
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Shuffle downloads").font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                    Text("\(storage.files.count) songs").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    Text("\(storage.downloadedSongCount) songs").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
@@ -439,7 +443,7 @@ struct LibraryView: View {
 
     private var list: some View {
         List {
-            if prefs.showShuffleDownloads && !storage.files.isEmpty { shuffleButton }
+            if prefs.showShuffleDownloads && !storage.downloadedSongCount == 0 { shuffleButton }
             ForEach(entries) { e in
                 NavigationLink(value: e) { LibraryRow(entry: e, showCount: prefs.showSongCounts) }
             }
@@ -457,7 +461,7 @@ struct LibraryView: View {
         let cols = Array(repeating: GridItem(.flexible(), spacing: 6), count: max(2, min(3, prefs.gridColumns)))
         return ScrollView {
             VStack(spacing: 8) {
-                if prefs.showShuffleDownloads && !storage.files.isEmpty {
+                if prefs.showShuffleDownloads && !storage.downloadedSongCount == 0 {
                     shuffleButton.buttonStyle(.plain)
                         .padding(8).background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
@@ -763,4 +767,66 @@ struct StorageView: View {
 
 extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
+
+
+/// WatchKit's volume control (the system ring, driven by the Digital Crown). `.companion` controls the
+/// iPhone's volume, `.local` this watch's.
+struct SystemVolume: WKInterfaceObjectRepresentable {
+    let local: Bool
+    let tint: Color
+    func makeWKInterfaceObject(context: Context) -> WKInterfaceVolumeControl {
+        let v = WKInterfaceVolumeControl(origin: local ? .local : .companion)
+        v.setTintColor(UIColor(tint))
+        return v
+    }
+    func updateWKInterfaceObject(_ v: WKInterfaceVolumeControl, context: Context) {
+        v.setTintColor(UIColor(tint))
+    }
+}
+
+/// Watch settings: what's stored, remove downloads, or reset the whole watch app.
+struct WatchSettingsView: View {
+    @Environment(WatchStorage.self) private var storage
+    @Environment(WatchPlayer.self) private var player
+    @Environment(WatchSessionManager.self) private var session
+    @State private var confirmDownloads = false
+    @State private var confirmReset = false
+    @State private var done: String?
+
+    var body: some View {
+        List {
+            Section {
+                LabeledContent("Downloaded", value: "\(storage.downloadedSongCount) songs")
+                LabeledContent("Space used", value: ByteCountFormatter.string(fromByteCount: storage.usedBytes, countStyle: .file))
+                LabeledContent("iPhone", value: session.isReachable ? "Connected" : "Not nearby")
+            }
+            Section {
+                if !storage.manifests.isEmpty {
+                    NavigationLink("Manage downloads") { StorageView() }
+                }
+                Button("Remove all downloads", role: .destructive) { confirmDownloads = true }
+                    .disabled(storage.usedBytes == 0 && storage.manifests.isEmpty)
+            }
+            Section {
+                Button("Reset watch app", role: .destructive) { confirmReset = true }
+            } footer: {
+                Text("Removes every download and everything the watch remembers from your iPhone. Your iPhone library isn't touched.")
+            }
+            if let done { Text(done).font(.footnote).foregroundStyle(watchAccent).listRowBackground(Color.clear) }
+            Text("Look and layout are set on your iPhone: Settings › Apple Watch › Customize.")
+                .font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
+        }
+        .navigationTitle("Settings")
+        .confirmationDialog("Remove all downloaded music from this watch?", isPresented: $confirmDownloads) {
+            Button("Remove all", role: .destructive) { player.stop(); storage.removeAll(); done = "Downloads removed" }
+        }
+        .confirmationDialog("Reset the watch app? Downloads and everything it remembers are removed.", isPresented: $confirmReset) {
+            Button("Reset", role: .destructive) {
+                player.stop(); storage.removeAll(); session.resetCaches()
+                WatchRouter.shared.page = .library
+                done = "Watch app reset"
+            }
+        }
+    }
 }

@@ -79,6 +79,7 @@ struct SettingsView: View {
                     Text(CloudSync.shared.statusText)
                 }
                 if CloudSync.shared.enabled {
+                    NavigationLink { SyncChoicesView() } label: { Label("Choose what syncs", systemImage: "checklist") }
                     Button { CloudSync.shared.sync() } label: { Label("Sync now", systemImage: "arrow.triangle.2.circlepath") }
                 }
             } header: { Text("Sync") } footer: {

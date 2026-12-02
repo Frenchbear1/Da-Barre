@@ -56,6 +56,16 @@ final class WatchSessionManager: NSObject {
         else { WCSession.default.transferUserInfo(msg) }
     }
 
+    /// Forget everything cached from the phone (playlist list, covers, song lists, look); it all comes
+    /// back fresh the next time the iPhone is reachable.
+    func resetCaches() {
+        phonePlaylists = []; covers = [:]; tracks = [:]; requestedSyncs = []; coverRequests = []
+        prefs = WatchPrefs(); phoneArt = nil
+        for u in [Self.playlistsURL, Self.coversURL] { try? FileManager.default.removeItem(at: u) }
+        UserDefaults.standard.removeObject(forKey: "watch.prefs")
+        if isReachable { refreshPlaylists() }
+    }
+
     func loadTracks(_ playlistID: String) { if isReachable { send(.playlistTracks, value: playlistID) } }
 
     /// Play a playlist on the phone (optionally shuffled, optionally from a song).

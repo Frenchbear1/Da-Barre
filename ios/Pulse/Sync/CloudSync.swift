@@ -16,6 +16,29 @@ final class CloudSync {
     var enabled: Bool = UserDefaults.standard.object(forKey: "icloud.sync") as? Bool ?? true {
         didSet { UserDefaults.standard.set(enabled, forKey: "icloud.sync"); if enabled { sync() } }
     }
+    /// What this device takes part in (each device chooses for itself; never synced).
+    struct Choices: Codable, Equatable {
+        var playlists = true
+        var likes = true
+        var stats = true
+        var settings = true
+        /// Only the playlists picked below (and their songs from iCloud Drive) on this device.
+        var onlyChosen = false
+        var chosen: Set<String> = []
+        /// With onlyChosen: also keep Liked Songs' songs on this device.
+        var includeLiked = true
+    }
+    var choices: Choices = (UserDefaults.standard.data(forKey: "icloud.choices")).flatMap { try? JSONDecoder().decode(Choices.self, from: $0) } ?? Choices() {
+        didSet {
+            guard choices != oldValue else { return }
+            UserDefaults.standard.set(try? JSONEncoder().encode(choices), forKey: "icloud.choices")
+            sync()
+            Task { await self.services?.applyICloudChoices() }
+        }
+    }
+    /// Playlists known to iCloud (from any device), for the picker.
+    private(set) var cloudPlaylists: [(id: String, name: String, songs: Int)] = []
+
     private(set) var lastSync: Date? = UserDefaults.standard.object(forKey: "icloud.lastSync") as? Date
     private(set) var problem: String?
 
@@ -113,6 +136,9 @@ final class CloudSync {
         let merged = Self.merge(local: local, remote: remote ?? State(), me: me)
         if merged != local || merged.settings != local.settings { apply(merged, byFP: byFP, applied: &applied) }
 
+        cloudPlaylists = merged.items.filter { !$0.value.deleted && !$0.value.folder }
+            .map { (id: $0.key, name: $0.value.name, songs: $0.value.songs?.count ?? 0) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         try? JSONEncoder().encode(merged).write(to: Self.shadowURL)
         try? JSONEncoder().encode(applied).write(to: Self.appliedURL)
         if merged != remote, let json = try? JSONEncoder().encode(merged),
@@ -133,22 +159,27 @@ final class CloudSync {
         let now = Date().timeIntervalSince1970
         var s = State()
 
+        let c = choices
         // Likes
         s.likes = shadow.likes
+        if c.likes {
         let likedFPs = Set(db.liked.keys.compactMap { fpOf[$0] })
         for fp in likedFPs where shadow.likes[fp]?.on != true { s.likes[fp] = .init(on: true, at: now) }
         for (fp, st) in shadow.likes where st.on && byFP[fp] != nil && !likedFPs.contains(fp) { s.likes[fp] = .init(on: false, at: now) }
+        }
 
         // Plays: this device's own count = local count minus what other devices added.
         s.plays = shadow.plays
+        s.lastPlayed = shadow.lastPlayed
+        if c.stats {
         var own: [String: Int] = [:]
         for (id, n) in db.playCounts { if let fp = fpOf[id] { own[fp, default: 0] += n } }
         for (fp, n) in own {
             let mine = max(0, n - (applied[fp] ?? 0))
             if mine > 0 { s.plays[fp, default: [:]][me] = mine }
         }
-        s.lastPlayed = shadow.lastPlayed
         for (id, d) in db.lastPlayed { if let fp = fpOf[id] { s.lastPlayed[fp] = max(s.lastPlayed[fp] ?? 0, d.timeIntervalSince1970) } }
+        }
 
         // Playlists and folders
         s.items = shadow.items
@@ -177,18 +208,24 @@ final class CloudSync {
             }
         }
         func stamp(_ id: String, _ item: State.Item) {
+            var item = item
+            // A device that only keeps some playlists sees gaps in the order; keep the real order and place.
+            if c.onlyChosen, let old = shadow.items[id] { item.index = old.index; item.parent = old.parent }
             if let old = shadow.items[id], old.sameContent(item) { s.items[id] = old } else { s.items[id] = item }
         }
-        place(db.rootItems, parent: nil)
+        if c.playlists { place(db.rootItems, parent: nil) }
         // A library that suddenly has no playlists at all was reset, not emptied on purpose: don't spread that.
         let wasReset = seen.isEmpty && shadow.items.values.filter { !$0.deleted }.count > 2
-        for (id, item) in shadow.items where !wasReset && !item.deleted && !seen.contains(id) {
+        // Playlists this device doesn't keep (only-chosen mode) were never here: missing isn't deleted.
+        // (Folders are never deleted from a device that only keeps some playlists.)
+        let mine: (String) -> Bool = { id in !c.onlyChosen || (c.chosen.contains(id) && shadow.items[id]?.folder != true) }
+        for (id, item) in shadow.items where c.playlists && !wasReset && !item.deleted && !seen.contains(id) && mine(id) {
             var d = item; d.deleted = true; d.at = now; s.items[id] = d
         }
 
         // Settings
         s.settings = shadow.settings
-        for (defaults, key) in settingKeys {
+        for (defaults, key) in settingKeys where c.settings {
             guard let obj = defaults.object(forKey: key),
                   let data = (obj as? Data) ?? (try? PropertyListSerialization.data(fromPropertyList: obj, format: .binary, options: 0)) else { continue }
             if shadow.settings[key]?.value != data { s.settings[key] = .init(value: data, at: now) }
@@ -233,9 +270,19 @@ final class CloudSync {
             if byFP[fp] != nil { newApplied[fp] = others }
         }
         let oldApplied = applied
+        let c = choices
+        if !c.stats { newApplied = applied }
+        // Folders needed to hold the chosen playlists (only-chosen mode).
+        var neededFolders = Set<String>()
+        if c.onlyChosen {
+            for id in c.chosen { var p = m.items[id]?.parent; while let f = p, !neededFolders.contains(f) { neededFolders.insert(f); p = m.items[f]?.parent } }
+        }
+        let keepItem: (String, State.Item) -> Bool = { id, it in
+            !c.onlyChosen || (it.folder ? neededFolders.contains(id) : c.chosen.contains(id))
+        }
         services.library.mutate(reindex: true) { db in
             // Likes
-            for (fp, st) in m.likes {
+            for (fp, st) in m.likes where c.likes {
                 guard let ids = byFP[fp] else { continue }
                 for id in ids {
                     if st.on { if db.liked[id] == nil { db.liked[id] = Date(timeIntervalSince1970: st.at) } }
@@ -243,24 +290,24 @@ final class CloudSync {
                 }
             }
             // Plays from other devices
-            for (fp, total) in newApplied {
+            for (fp, total) in newApplied where c.stats {
                 guard let id = byFP[fp]?.first else { continue }
                 let delta = total - (oldApplied[fp] ?? 0)
                 if delta != 0 { db.playCounts[id] = max(0, (db.playCounts[id] ?? 0) + delta) }
             }
-            for (fp, t) in m.lastPlayed {
+            for (fp, t) in m.lastPlayed where c.stats {
                 guard let id = byFP[fp]?.first else { continue }
                 let d = Date(timeIntervalSince1970: t)
                 if (db.lastPlayed[id] ?? .distantPast) < d { db.lastPlayed[id] = d }
             }
             // Folders, then playlists, then the tree order.
-            for (id, it) in m.items where it.folder {
+            for (id, it) in m.items where c.playlists && it.folder && (it.deleted || keepItem(id, it)) {
                 if it.deleted { if db.folders[id] != nil { db.delete(.folder(id)) }; continue }
                 if db.folders[id] == nil { db.folders[id] = LibraryFolder(id: id, name: it.name, parentID: nil) }
                 db.folders[id]?.name = it.name
                 db.folders[id]?.parentID = it.parent
             }
-            for (id, it) in m.items where !it.folder {
+            for (id, it) in m.items where c.playlists && !it.folder && (it.deleted || keepItem(id, it)) {
                 if it.deleted { if db.playlists[id] != nil { db.delete(.playlist(id)) }; continue }
                 let songs = (it.songs ?? []).compactMap { byFP[$0]?.first }
                 if db.playlists[id] == nil { db.playlists[id] = Playlist(id: id, name: it.name, parentID: it.parent, songIDs: songs) }
@@ -272,28 +319,30 @@ final class CloudSync {
                 db.playlists[id]?.parentID = it.parent
                 db.playlists[id]?.summary = it.summary ?? ""
             }
-            let live = m.items.filter { !$0.value.deleted }
-            func children(of parent: String?) -> [LibraryItemID] {
-                live.filter { $0.value.parent == parent }
-                    .sorted { $0.value.index != $1.value.index ? $0.value.index < $1.value.index : $0.key < $1.key }
-                    .compactMap { id, it in it.folder ? (db.folders[id] != nil ? .folder(id) : nil) : (db.playlists[id] != nil ? .playlist(id) : nil) }
+            if c.playlists {
+                let live = m.items.filter { !$0.value.deleted && keepItem($0.key, $0.value) }
+                func children(of parent: String?) -> [LibraryItemID] {
+                    live.filter { $0.value.parent == parent }
+                        .sorted { $0.value.index != $1.value.index ? $0.value.index < $1.value.index : $0.key < $1.key }
+                        .compactMap { id, it in it.folder ? (db.folders[id] != nil ? .folder(id) : nil) : (db.playlists[id] != nil ? .playlist(id) : nil) }
+                }
+                // Items that exist here but not in the merged state (shouldn't happen) stay at the end.
+                let known = Set(live.keys)
+                let rootOrder = children(of: nil) + db.rootItems.filter { !known.contains($0.rawID) }
+                db.rootItems = rootOrder
+                for fid in Array(db.folders.keys) {
+                    let extra = db.folders[fid]?.children.filter { !known.contains($0.rawID) } ?? []
+                    let order = children(of: fid) + extra
+                    db.folders[fid]?.children = order
+                }
+                db.repairTree()
             }
-            // Items that exist here but not in the merged state (shouldn't happen) stay at the end.
-            let known = Set(live.keys)
-            let rootOrder = children(of: nil) + db.rootItems.filter { !known.contains($0.rawID) }
-            db.rootItems = rootOrder
-            for fid in Array(db.folders.keys) {
-                let extra = db.folders[fid]?.children.filter { !known.contains($0.rawID) } ?? []
-                let order = children(of: fid) + extra
-                db.folders[fid]?.children = order
-            }
-            db.repairTree()
         }
         applied = newApplied
 
         // Settings
         var reload = false
-        for (defaults, key) in settingKeys {
+        for (defaults, key) in settingKeys where c.settings {
             guard let st = m.settings[key] else { continue }
             let current = defaults.object(forKey: key)
             let currentData = (current as? Data) ?? current.flatMap { try? PropertyListSerialization.data(fromPropertyList: $0, format: .binary, options: 0) }
