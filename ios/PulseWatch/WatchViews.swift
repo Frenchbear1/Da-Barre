@@ -71,7 +71,7 @@ struct NowPlayingPage: View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let s = NowState.current(session, player, likes: watchLikes, at: ctx.date)
             content(s)
-                .containerBackground(for: .navigation) { Backdrop(art: s.art, hex: s.accentHex) }
+                .containerBackground(for: .navigation) { Backdrop(art: s.art, hex: s.accentHex, style: session.prefs.background) }
         }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -90,6 +90,7 @@ struct NowPlayingPage: View {
         .focusable()
         .digitalCrownRotation($volume, from: 0, through: 1, by: 0.02, sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
         .onChange(of: volume) { _, v in
+            guard session.prefs.crownVolume else { return }
             if player.isActive { player.setVolume(Float(v)); return }
             volumeTask?.cancel()
             volumeTask = Task {
@@ -110,16 +111,21 @@ struct NowPlayingPage: View {
         } else {
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
-                HStack(alignment: .center, spacing: 6) {
+                HStack(alignment: .center, spacing: 8) {
+                    if session.prefs.showCover {
+                        Cover(image: s.art, hex: s.accentHex, size: 42)
+                            .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
+                    }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(s.title).font(.system(.headline, design: .rounded)).lineLimit(1)
-                        Text(s.artist).font(.footnote).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                        Text(s.title).font(.system(size: 16, weight: .semibold, design: .rounded)).lineLimit(1)
+                        Text(s.artist).font(.system(size: 13)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Button(action: toggleLike) {
                         Image(systemName: s.isLiked ? "checkmark.circle.fill" : "plus.circle")
-                            .font(.title3)
+                            .font(.system(size: 22))
                             .foregroundStyle(s.isLiked ? Color.green : .white)
+                            .frame(width: 30, height: 30)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(s.isLiked ? "Remove from Liked Songs" : "Add to Liked Songs")
@@ -129,29 +135,30 @@ struct NowPlayingPage: View {
                 HStack {
                     Text(clock(s.elapsed)); Spacer(); Text("-" + clock(max(0, s.duration - s.elapsed)))
                 }
-                .font(.system(size: 11, weight: .medium).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
+                .font(.system(size: 11, weight: .medium).monospacedDigit()).foregroundStyle(.white.opacity(0.65))
                 .padding(.top, 3)
-                Spacer(minLength: 4)
+                Spacer(minLength: 2)
                 HStack(spacing: 0) {
-                    Button(action: previous) { Image(systemName: "backward.fill").font(.title3).frame(maxWidth: .infinity, minHeight: 46) }
+                    Button(action: previous) { Image(systemName: "backward.fill").font(.system(size: 20)).frame(maxWidth: .infinity, minHeight: 44) }
                     Button(action: togglePlay) {
                         ZStack {
                             Circle().fill(.white)
                             Image(systemName: "pause.fill").opacity(s.isPlaying ? 1 : 0)
                             Image(systemName: "play.fill").offset(x: 2).opacity(s.isPlaying ? 0 : 1)
                         }
-                        .font(.title2).foregroundStyle(.black)
-                        .frame(width: 54, height: 54)
+                        .font(.system(size: 22, weight: .bold)).foregroundStyle(.black)
+                        .frame(width: 50, height: 50)
                         .frame(maxWidth: .infinity)
                     }
-                    Button(action: next) { Image(systemName: "forward.fill").font(.title3).frame(maxWidth: .infinity, minHeight: 46) }
+                    Button(action: next) { Image(systemName: "forward.fill").font(.system(size: 20)).frame(maxWidth: .infinity, minHeight: 44) }
                 }
                 .buttonStyle(.plain)
                 if let err = session.lastError, !s.onWatch {
-                    Text(err).font(.caption2).foregroundStyle(.orange).lineLimit(1).padding(.top, 2)
+                    Text(err).font(.system(size: 11)).foregroundStyle(.orange).lineLimit(1).padding(.top, 2)
                 }
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 2)
         }
     }
 
@@ -169,17 +176,32 @@ struct NowPlayingPage: View {
     }
 }
 
-/// Full-bleed blurred cover behind Now Playing.
+/// Background behind Now Playing (style chosen on the iPhone).
 struct Backdrop: View {
     let art: UIImage?
     let hex: String
+    var style: WatchPrefs.Background = .blurredCover
     var body: some View {
         ZStack {
-            Rectangle().fill(accent(hex).gradient)
-            if let art {
-                Image(uiImage: art).resizable().scaledToFill().blur(radius: 14).opacity(0.9)
+            switch style {
+            case .black:
+                Color.black
+            case .color:
+                Rectangle().fill(accent(hex).gradient)
+                Color.black.opacity(0.35)
+            case .cover:
+                Color.black
+                if let art {
+                    Image(uiImage: art).resizable().scaledToFill()
+                    LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.55), .black.opacity(0.9)], startPoint: .top, endPoint: .bottom)
+                } else { Rectangle().fill(accent(hex).gradient).opacity(0.6) }
+            case .blurredCover:
+                Color.black
+                if let art {
+                    Image(uiImage: art).resizable().scaledToFill().blur(radius: 22).opacity(0.75)
+                } else { Rectangle().fill(accent(hex).gradient).opacity(0.5) }
+                LinearGradient(colors: [.black.opacity(0.3), .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
             }
-            LinearGradient(colors: [.black.opacity(0.15), .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
         }
         .ignoresSafeArea()
     }
@@ -335,28 +357,158 @@ struct LibraryView: View {
     @Environment(WatchSessionManager.self) private var session
     @Environment(WatchStorage.self) private var storage
     @Environment(WatchPlayer.self) private var player
-    @State private var query = ""
-    @State private var downloadedOnly = false
+    @State private var showSearch = false
+
+    private var prefs: WatchPrefs { session.prefs }
 
     private var entries: [LibraryEntry] {
         var out = session.phonePlaylists.map { LibraryEntry(id: $0.id, name: $0.name, count: $0.songCount, accentHex: $0.accentHex) }
         for m in storage.manifests where !out.contains(where: { $0.id == m.id }) {
             out.append(LibraryEntry(id: m.id, name: m.name, count: m.items.count, accentHex: m.accentHex))
         }
-        if downloadedOnly { out = out.filter { id in storage.manifests.contains { $0.id == id.id } } }
-        if !query.isEmpty { out = out.filter { $0.name.localizedCaseInsensitiveContains(query) } }
+        let downloaded = Set(storage.manifests.map(\.id))
+        if prefs.downloadedOnly { out = out.filter { downloaded.contains($0.id) } }
+        switch prefs.sort {
+        case .phone: break
+        case .name: out.sort { a, b in a.id == LibrarySnapshot.likedSongsID || (b.id != LibrarySnapshot.likedSongsID && a.name.localizedStandardCompare(b.name) == .orderedAscending) }
+        case .downloadedFirst: out = out.filter { downloaded.contains($0.id) } + out.filter { !downloaded.contains($0.id) }
+        }
         return out
     }
 
+    var body: some View {
+        Group {
+            if prefs.layout == .grid { grid } else { list }
+        }
+        .navigationTitle("Library")
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }
+                    .accessibilityLabel("Search")
+            }
+        }
+        .sheet(isPresented: $showSearch) { NavigationStack { SearchSheet() } }
+        .navigationDestination(for: LibraryEntry.self) { PlaylistPage(entry: $0) }
+        .onAppear {
+            if session.isReachable { session.refreshPlaylists() }
+            session.loadCovers(entries.map(\.id))
+        }
+    }
+
+    private var shuffleButton: some View {
+        Button { player.playAllDownloads(); WatchRouter.shared.page = .nowPlaying } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "shuffle").font(.system(size: 14, weight: .bold)).foregroundStyle(.black)
+                    .frame(width: 30, height: 30).background(.green, in: Circle())
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Shuffle downloads").font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                    Text("\(storage.files.count) songs").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private var empty: some View {
+        VStack(spacing: 4) {
+            Image(systemName: "iphone").foregroundStyle(.secondary)
+            Text(prefs.downloadedOnly ? "Nothing downloaded yet." : "Open Da Barre on your iPhone once to load your library.")
+                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var list: some View {
+        List {
+            if prefs.showShuffleDownloads && !storage.files.isEmpty { shuffleButton }
+            ForEach(entries) { e in
+                NavigationLink(value: e) { LibraryRow(entry: e, showCount: prefs.showSongCounts) }
+            }
+            if entries.isEmpty { empty.listRowBackground(Color.clear) }
+            if !storage.manifests.isEmpty {
+                NavigationLink { StorageView() } label: {
+                    Label(ByteCountFormatter.string(fromByteCount: storage.usedBytes, countStyle: .file) + " downloaded", systemImage: "internaldrive")
+                        .font(.system(size: 13)).lineLimit(1)
+                }
+            }
+        }
+    }
+
+    private var grid: some View {
+        let cols = Array(repeating: GridItem(.flexible(), spacing: 6), count: max(2, min(3, prefs.gridColumns)))
+        return ScrollView {
+            VStack(spacing: 8) {
+                if prefs.showShuffleDownloads && !storage.files.isEmpty {
+                    shuffleButton.buttonStyle(.plain)
+                        .padding(8).background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                LazyVGrid(columns: cols, spacing: 8) {
+                    ForEach(entries) { e in
+                        NavigationLink(value: e) { GridTile(entry: e, columns: cols.count, showCount: prefs.showSongCounts) }
+                            .buttonStyle(.plain)
+                    }
+                }
+                if entries.isEmpty { empty }
+                if !storage.manifests.isEmpty {
+                    NavigationLink { StorageView() } label: {
+                        Label(ByteCountFormatter.string(fromByteCount: storage.usedBytes, countStyle: .file) + " downloaded", systemImage: "internaldrive")
+                            .font(.system(size: 13)).lineLimit(1).frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .padding(.horizontal, 2)
+        }
+    }
+}
+
+struct GridTile: View {
+    @Environment(WatchStorage.self) private var storage
+    let entry: LibraryEntry
+    let columns: Int
+    let showCount: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            GeometryReader { g in
+                ZStack(alignment: .bottomTrailing) {
+                    PlaylistCover(id: entry.id, hex: entry.accentHex, size: g.size.width)
+                    if storage.manifests.contains(where: { $0.id == entry.id }) {
+                        Image(systemName: "arrow.down.circle.fill").font(.system(size: 13)).foregroundStyle(.green)
+                            .background(Circle().fill(.black)).padding(3)
+                    }
+                }
+            }
+            .aspectRatio(1, contentMode: .fit)
+            Text(entry.name).font(.system(size: columns == 3 ? 10 : 12, weight: .semibold)).lineLimit(1)
+            if showCount && columns == 2 {
+                Text("\(entry.count) songs").font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+    }
+}
+
+/// Search playlists and downloaded songs (the corner button on Library).
+struct SearchSheet: View {
+    @Environment(WatchSessionManager.self) private var session
+    @Environment(WatchStorage.self) private var storage
+    @Environment(WatchPlayer.self) private var player
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
     struct SongHit: Identifiable { let manifest: WatchSyncManifest; let item: WatchSyncManifest.Item; var id: SongID { item.id } }
 
-    private var songHits: [SongHit] {
+    private var playlists: [LibraryEntry] {
+        guard !query.isEmpty else { return [] }
+        return session.phonePlaylists.filter { $0.name.localizedCaseInsensitiveContains(query) }
+            .map { LibraryEntry(id: $0.id, name: $0.name, count: $0.songCount, accentHex: $0.accentHex) }
+    }
+
+    private var songs: [SongHit] {
         guard query.count > 1 else { return [] }
         var seen = Set<SongID>(), out: [SongHit] = []
         for m in storage.manifests {
             for i in m.items where (i.title + " " + i.artist).localizedCaseInsensitiveContains(query) && seen.insert(i.id).inserted {
                 out.append(SongHit(manifest: m, item: i))
-                if out.count == 20 { return out }
+                if out.count == 25 { return out }
             }
         }
         return out
@@ -364,79 +516,26 @@ struct LibraryView: View {
 
     var body: some View {
         List {
-            TextField("Search", text: $query)
-                .listRowBackground(Color.white.opacity(0.08).clipShape(Capsule()))
-            HStack(spacing: 6) {
-                Chip(label: "All", on: !downloadedOnly) { downloadedOnly = false }
-                Chip(label: "Downloaded", on: downloadedOnly) { downloadedOnly = true }
+            TextField("Playlists, songs", text: $query)
+            ForEach(playlists) { e in
+                NavigationLink { PlaylistPage(entry: e) } label: { LibraryRow(entry: e, showCount: true) }
             }
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 2))
-
-            if !storage.files.isEmpty && query.isEmpty {
-                Button { player.playAllDownloads(); WatchRouter.shared.page = .nowPlaying } label: {
-                    HStack(spacing: 8) {
-                        ZStack { RoundedRectangle(cornerRadius: 6).fill(.green.gradient); Image(systemName: "shuffle").font(.footnote.bold()) }
-                            .frame(width: 38, height: 38)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Shuffle downloads").font(.footnote.weight(.semibold))
-                            Text("\(storage.files.count) songs · no phone needed").font(.caption2).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-
-            ForEach(entries) { e in
-                NavigationLink(value: e) { LibraryRow(entry: e) }
-            }
-
-            if !songHits.isEmpty {
+            if !songs.isEmpty {
                 Section("Downloaded songs") {
-                    ForEach(songHits) { h in
-                        Button { player.play(h.manifest, startAt: h.item.id); WatchRouter.shared.page = .nowPlaying } label: {
-                            SongRow(title: h.item.title, artist: h.item.artist, downloaded: true)
-                        }
+                    ForEach(songs) { h in
+                        Button {
+                            player.play(h.manifest, startAt: h.item.id)
+                            WatchRouter.shared.page = .nowPlaying
+                            dismiss()
+                        } label: { SongRow(title: h.item.title, artist: h.item.artist, downloaded: true) }
                     }
                 }
             }
-
-            if entries.isEmpty {
-                VStack(spacing: 4) {
-                    Image(systemName: session.isReachable ? "magnifyingglass" : "iphone").foregroundStyle(.secondary)
-                    Text(session.isReachable ? "No matches" : "Open Da Barre on your iPhone once to load your library.")
-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity).listRowBackground(Color.clear)
-            }
-
-            if !storage.manifests.isEmpty && query.isEmpty {
-                Section {
-                    NavigationLink { StorageView() } label: {
-                        Label(ByteCountFormatter.string(fromByteCount: storage.usedBytes, countStyle: .file) + " used", systemImage: "internaldrive")
-                            .font(.footnote)
-                    }
-                }
+            if query.count > 1 && playlists.isEmpty && songs.isEmpty {
+                Text("No matches").font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
             }
         }
-        .navigationTitle("Your Library")
-        .navigationDestination(for: LibraryEntry.self) { PlaylistPage(entry: $0) }
-        .onAppear {
-            if session.isReachable { session.refreshPlaylists() }
-            session.loadCovers(entries.map(\.id))
-        }
-    }
-}
-
-struct Chip: View {
-    let label: String, on: Bool, action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            Text(label).font(.system(size: 12, weight: .semibold))
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .background(on ? Color.green : .white.opacity(0.12), in: Capsule())
-                .foregroundStyle(on ? .black : .white)
-        }
-        .buttonStyle(.plain)
+        .navigationTitle("Search")
     }
 }
 
@@ -444,26 +543,28 @@ struct LibraryRow: View {
     @Environment(WatchSessionManager.self) private var session
     @Environment(WatchStorage.self) private var storage
     let entry: LibraryEntry
+    var showCount = true
     var body: some View {
         HStack(spacing: 8) {
-            PlaylistCover(id: entry.id, hex: entry.accentHex, size: 38)
+            PlaylistCover(id: entry.id, hex: entry.accentHex, size: 34)
             VStack(alignment: .leading, spacing: 1) {
-                Text(entry.name).font(.footnote.weight(.semibold)).lineLimit(1)
-                HStack(spacing: 3) {
-                    status
-                    Text("\(entry.count) songs").font(.caption2).foregroundStyle(.secondary)
+                Text(entry.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                if showCount || status != nil {
+                    HStack(spacing: 3) {
+                        if let st = status { Image(systemName: st).font(.system(size: 10)).foregroundStyle(.green) }
+                        if showCount { Text("\(entry.count) songs").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1) }
+                    }
                 }
             }
+            Spacer(minLength: 0)
         }
     }
-    @ViewBuilder private var status: some View {
+    private var status: String? {
         if let m = storage.manifests.first(where: { $0.id == entry.id }) {
             let p = storage.progress(of: m)
-            Image(systemName: p.done == p.total ? "arrow.down.circle.fill" : "arrow.down.circle.dotted")
-                .font(.system(size: 10)).foregroundStyle(.green)
-        } else if session.requestedSyncs.contains(entry.id) {
-            Image(systemName: "arrow.down.circle.dotted").font(.system(size: 10)).foregroundStyle(.secondary)
+            return p.done == p.total ? "arrow.down.circle.fill" : "arrow.down.circle.dotted"
         }
+        return session.requestedSyncs.contains(entry.id) ? "arrow.down.circle.dotted" : nil
     }
 }
 

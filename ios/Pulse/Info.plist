@@ -38,6 +38,10 @@
 		</dict>
 	</array>
 	<!-- Keep playing with the screen locked / app in the background. -->
+	<key>FreesoundAPIKey</key>
+	<string>$(FREESOUND_API_KEY)</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>When a song has no lyrics anywhere online, Da Barre listens to the song file on your iPhone to write down the words. Nothing is uploaded.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

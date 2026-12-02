@@ -25,6 +25,8 @@ final class WatchSessionManager: NSObject {
     private(set) var covers: [String: Data] = (try? JSONDecoder().decode([String: Data].self, from: Data(contentsOf: WatchSessionManager.coversURL))) ?? [:]
     /// Songs of a playlist, fetched when you open it.
     private(set) var tracks: [String: [WatchSyncManifest.Item]] = [:]
+    /// Look of the watch app, chosen on the iPhone.
+    private(set) var prefs: WatchPrefs = UserDefaults.standard.data(forKey: "watch.prefs").flatMap { try? JSONDecoder().decode(WatchPrefs.self, from: $0) } ?? WatchPrefs()
     /// Where music plays when you tap Play on the watch.
     var device: PlaybackDevice = .phone
 
@@ -121,6 +123,10 @@ final class WatchSessionManager: NSObject {
             WatchStorage.shared.upsert(manifest)
         }
         if let art = dict[WatchKeys.nowPlayingArt] as? Data { phoneArt = art }
+        if let p = dict[WatchKeys.prefs] as? Data, let decoded = try? JSONDecoder().decode(WatchPrefs.self, from: p), decoded != prefs {
+            prefs = decoded
+            UserDefaults.standard.set(p, forKey: "watch.prefs")
+        }
         if let sh = dict[WatchKeys.shuffle] as? Bool { phoneShuffle = sh }
         if let r = (dict[WatchKeys.repeatMode] as? String).flatMap(RepeatMode.init(rawValue:)) { phoneRepeat = r }
         if let got = dict[WatchKeys.covers] as? [String: Data], !got.isEmpty {

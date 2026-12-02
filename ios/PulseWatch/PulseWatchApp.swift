@@ -44,8 +44,14 @@ struct WatchRootView: View {
             NavigationStack { NowPlayingPage() }
                 .tag(WatchPage.nowPlaying)
         }
-        .tabViewStyle(.page)
-        .onAppear { if !player.isActive && !session.phoneNowPlaying.hasSong { router.page = .library } }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .onAppear {
+            switch session.prefs.startPage {
+            case .library: router.page = .library
+            case .nowPlaying: router.page = .nowPlaying
+            case .automatic: if !player.isActive && !session.phoneNowPlaying.hasSong { router.page = .library }
+            }
+        }
         .onChange(of: router.page) { _, p in if p == .nowPlaying { path = NavigationPath() } }
     }
 }

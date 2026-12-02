@@ -16,6 +16,15 @@ final class PhoneWatchSession: NSObject {
     @ObservationIgnored private weak var services: AppServices?
     @ObservationIgnored private var lastSent: NowPlayingSnapshot?
 
+    /// How the watch app looks; changing it updates the watch right away.
+    var prefs: WatchPrefs = (UserDefaults.standard.data(forKey: "watch.prefs")).flatMap { try? JSONDecoder().decode(WatchPrefs.self, from: $0) } ?? WatchPrefs() {
+        didSet {
+            guard prefs != oldValue else { return }
+            UserDefaults.standard.set(try? JSONEncoder().encode(prefs), forKey: "watch.prefs")
+            if let s = session, s.isPaired, s.isWatchAppInstalled { try? s.updateApplicationContext(nowPlayingPayload()) }
+        }
+    }
+
     var statusText: String {
         guard WCSession.isSupported() else { return "Not supported" }
         if !isPaired { return "No Apple Watch paired" }
@@ -147,12 +156,13 @@ final class PhoneWatchSession: NSObject {
 
     /// Now-playing state plus a small cover, shuffle and repeat, for the watch.
     private func nowPlayingPayload() -> [String: Any] {
-        guard let services else { return [:] }
+        guard let services else { return (try? JSONEncoder().encode(prefs)).map { [WatchKeys.prefs: $0] } ?? [:] }
         let player = services.player
         let key = player.currentSong?.artworkKey
         let art = key.flatMap { services.library.artwork.exportWidgetThumbnail($0) }
         var d: [String: Any] = WatchCoding.encode(player.snapshot(artworkFile: art)).map { [WatchKeys.nowPlaying: $0] } ?? [:]
-        if let key, let data = thumbnail(key, px: 200) { d[WatchKeys.nowPlayingArt] = data }
+        if let key, let data = thumbnail(key, px: 240) { d[WatchKeys.nowPlayingArt] = data }
+        if let p = try? JSONEncoder().encode(prefs) { d[WatchKeys.prefs] = p }
         d[WatchKeys.shuffle] = player.settings.shuffle
         d[WatchKeys.repeatMode] = player.settings.repeatMode.rawValue
         return d

@@ -15,7 +15,8 @@ struct SettingsView: View {
     /// Car stereos play a little behind the phone; CarPlay lyrics are shown this much later.
     @AppStorage("carplay.lyricsDelay") private var carLyricsDelay: Double = 0
     @AppStorage("carplay.layout") private var carLayout: String = "list"
-    @AppStorage("lyrics.online") private var lyricsOnline = true
+    @AppStorage(Freesound.keyDefaultsKey) private var freesoundKey = ""
+    @State private var mbProgress: (Int, Int)?
     @AppStorage("carplay.lyricsDelayControls") private var carDelayControls = true
 
     enum Importer {
@@ -102,10 +103,36 @@ struct SettingsView: View {
 
             Section("Playback") {
                 Button { showSound = true } label: { Label("Sound: EQ, speed, crossfade…", systemImage: "slider.vertical.3") }
-                Toggle(isOn: $lyricsOnline) {
-                    Text("Find lyrics online")
-                    Text("When a song has no lyrics of its own, look them up on LRCLIB (free, most are time-synced).")
+                Text("Lyrics are found automatically: from the file, then LRCLIB and lyrics.ovh, and if no one has them, your iPhone listens to the song and writes them down.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                SecureField("Freesound API key", text: $freesoundKey)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                if !Freesound.hasKey {
+                    Link("Get a free key at freesound.org", destination: URL(string: "https://freesound.org/apiv2/apply/")!)
+                } else if freesoundKey.isEmpty {
+                    Text("Using the key built into this version.").font(.caption).foregroundStyle(.secondary)
                 }
+                Button {
+                    guard mbProgress == nil else { return }
+                    mbProgress = (0, 0)
+                    Task {
+                        UserDefaults.standard.removeObject(forKey: "mb.checked")
+                        let n = await library.enrichFromMusicBrainz { done, total in mbProgress = (done, total) }
+                        mbProgress = nil
+                        ui.toast = n == 0 ? "Everything already has its info" : "Filled in \(n) album\(n == 1 ? "" : "s") from MusicBrainz"
+                    }
+                } label: {
+                    HStack {
+                        Label("Find missing covers & info", systemImage: "photo.badge.magnifyingglass")
+                        Spacer()
+                        if let p = mbProgress { Text(p.1 == 0 ? "Starting…" : "\(p.0) of \(p.1)").font(.caption).foregroundStyle(.secondary) }
+                    }
+                }
+            } header: { Text("Sounds & song info") } footer: {
+                Text("Sounds come from Freesound (public domain only). Covers, genres and years come from MusicBrainz and the Cover Art Archive, one request a second, and only fill in what your files are missing.")
             }
 
             Section {
@@ -123,6 +150,7 @@ struct SettingsView: View {
 
             Section {
                 LabeledContent("Status", value: services.watch.statusText)
+                NavigationLink { WatchCustomizeView() } label: { Label("Customize watch app", systemImage: "applewatch") }
                 Text("Open a playlist's menu and choose “Sync to Apple Watch” to listen without your phone.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: { Text("Apple Watch") }

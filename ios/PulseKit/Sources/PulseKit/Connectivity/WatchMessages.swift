@@ -28,6 +28,55 @@ public enum WatchKeys {
     public static let tracks = "tracks"
     public static let shuffle = "shuffle"
     public static let repeatMode = "repeat"
+    /// WatchPrefs, set on the iPhone (Settings > Apple Watch > Customize).
+    public static let prefs = "prefs"
+}
+
+/// How the watch app looks, chosen on the iPhone.
+public struct WatchPrefs: Codable, Sendable, Equatable {
+    public enum Layout: String, Codable, CaseIterable, Sendable { case list, grid }
+    public enum Background: String, Codable, CaseIterable, Sendable {
+        case blurredCover, cover, color, black
+        public var label: String {
+            switch self { case .blurredCover: "Blurred cover"; case .cover: "Full cover"; case .color: "Cover color"; case .black: "Black" }
+        }
+    }
+    public enum StartPage: String, Codable, CaseIterable, Sendable {
+        case automatic, nowPlaying, library
+        public var label: String { switch self { case .automatic: "Automatic"; case .nowPlaying: "Now Playing"; case .library: "Library" } }
+    }
+    public enum Sort: String, Codable, CaseIterable, Sendable {
+        case phone, name, downloadedFirst
+        public var label: String { switch self { case .phone: "Same as iPhone"; case .name: "A to Z"; case .downloadedFirst: "Downloaded first" } }
+    }
+
+    public var layout: Layout = .list
+    public var gridColumns: Int = 2
+    public var background: Background = .blurredCover
+    public var showCover = true
+    public var startPage: StartPage = .automatic
+    public var sort: Sort = .phone
+    public var downloadedOnly = false
+    public var showShuffleDownloads = true
+    public var showSongCounts = true
+    public var crownVolume = true
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {   // tolerate older/newer versions
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = WatchPrefs()
+        layout = (try? c.decode(Layout.self, forKey: .layout)) ?? d.layout
+        gridColumns = (try? c.decode(Int.self, forKey: .gridColumns)) ?? d.gridColumns
+        background = (try? c.decode(Background.self, forKey: .background)) ?? d.background
+        showCover = (try? c.decode(Bool.self, forKey: .showCover)) ?? d.showCover
+        startPage = (try? c.decode(StartPage.self, forKey: .startPage)) ?? d.startPage
+        sort = (try? c.decode(Sort.self, forKey: .sort)) ?? d.sort
+        downloadedOnly = (try? c.decode(Bool.self, forKey: .downloadedOnly)) ?? d.downloadedOnly
+        showShuffleDownloads = (try? c.decode(Bool.self, forKey: .showShuffleDownloads)) ?? d.showShuffleDownloads
+        showSongCounts = (try? c.decode(Bool.self, forKey: .showSongCounts)) ?? d.showSongCounts
+        crownVolume = (try? c.decode(Bool.self, forKey: .crownVolume)) ?? d.crownVolume
+    }
 }
 
 public enum WatchCommand: String, Codable, Sendable {

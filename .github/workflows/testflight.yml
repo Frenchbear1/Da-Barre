@@ -58,12 +58,15 @@ jobs:
       # Archive unsigned: signing at archive time with an API key makes Xcode ask for a development
       # profile, which Apple refuses for API keys. Export below signs for App Store with the key.
       - name: Archive
+        env:
+          FREESOUND_API_KEY: ${{ secrets.FREESOUND_API_KEY }}   # optional: Sounds tab works without it once you paste a key in the app
         run: |
           cd ios
           defaults write com.apple.dt.Xcode IDEBuildingContinueBuildingAfterErrors -bool YES   # list every error in one run
           xcodebuild archive -project Pulse.xcodeproj -scheme Pulse -configuration Release \
             -destination 'generic/platform=iOS' -archivePath $RUNNER_TEMP/DaBarre.xcarchive \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            FREESOUND_API_KEY="$FREESOUND_API_KEY" \
             | tee $RUNNER_TEMP/build.log | grep -E "error:|warning: .*deprecated|ARCHIVE" ; exit ${PIPESTATUS[0]}
 
       - name: Upload to TestFlight

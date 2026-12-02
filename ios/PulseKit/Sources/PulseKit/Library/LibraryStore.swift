@@ -20,6 +20,7 @@ public final class LibraryStore {
     public static let shared = LibraryStore()
 
     public private(set) var db = LibraryDatabase()
+    @ObservationIgnored var lyricsSearches: [SongID: Task<OnlineLyrics.Found?, Never>] = [:]
     public private(set) var index = LibraryIndex()
     public private(set) var scan: ScanProgress?
     public private(set) var isLoaded = false
@@ -365,10 +366,30 @@ public final class LibraryStore {
             }
         }
         if let text = db.lyrics[song.id] { return LyricsParser.parse(text, source: "Embedded lyrics") }
-        // Not in the file: look it up online (LRCLIB), cached after the first time.
-        guard UserDefaults.standard.object(forKey: "lyrics.online") as? Bool ?? true else { return nil }
-        if let text = await OnlineLyrics.fetch(for: song) { return LyricsParser.parse(text, source: "LRCLIB") }
-        return nil
+        // Not in the file: search online, then listen to the song itself. Always automatic, cached.
+        if let c = OnlineLyrics.cached(for: song) { return c.map { LyricsParser.parse($0.text, source: $0.source) } }
+        let key = song.id
+        if let running = lyricsSearches[key] { return await running.value.map { LyricsParser.parse($0.text, source: $0.source) } }
+        let file = song.remoteURL == nil ? fileURL(for: song) : nil
+        let task = Task<OnlineLyrics.Found?, Never> {
+            if let found = await OnlineLyrics.search(for: song) { OnlineLyrics.store(found, for: song); return found }
+            if let file, let text = await LyricsRecognizer.transcribe(file, duration: song.duration) {
+                let found = OnlineLyrics.Found(text: text, source: "Recognized on your iPhone")
+                OnlineLyrics.store(found, for: song); return found
+            }
+            // Offline? Don't remember a miss we couldn't check.
+            if await Self.online() { OnlineLyrics.store(nil, for: song) }
+            return nil
+        }
+        lyricsSearches[key] = task
+        let found = await task.value
+        lyricsSearches[key] = nil
+        return found.map { LyricsParser.parse($0.text, source: $0.source) }
+    }
+
+    nonisolated static func online() async -> Bool {
+        var req = URLRequest(url: URL(string: "https://lrclib.net/")!, timeoutInterval: 6); req.httpMethod = "HEAD"
+        return (try? await URLSession.shared.data(for: req)) != nil
     }
 
     // MARK: - Deleting
@@ -431,15 +452,81 @@ struct SongBuild: Sendable {
             title: meta.title ?? guess.title,
             artist: meta.artist ?? guess.artist ?? "",
             albumArtist: meta.albumArtist ?? "",
-            album: meta.album ?? file.directories.last ?? "",
-            albumIsGuess: meta.album == nil,
-            year: meta.year, genre: meta.genre ?? "", trackNumber: meta.trackNumber, discNumber: meta.discNumber,
+            album: meta.album ?? (previous?.albumIsGuess == false ? previous?.album : nil) ?? file.directories.last ?? "",
+            albumIsGuess: meta.album == nil && previous?.albumIsGuess != false,
+            year: meta.year != 0 ? meta.year : (previous?.year ?? 0), genre: meta.genre ?? previous?.genre ?? "", trackNumber: meta.trackNumber, discNumber: meta.discNumber,
             duration: meta.duration, bitrate: meta.bitrate, sampleRate: meta.sampleRate, composer: meta.composer ?? "",
             bpm: meta.bpm, isrc: meta.isrc ?? "", artworkKey: art?.key ?? previous?.artworkKey,
             hasLyrics: meta.lyrics != nil || file.lyricsSidecar != nil, lyricsSidecar: file.lyricsSidecar,
             fileSize: file.size, modified: file.modified,
             added: previous?.added ?? Date())   // keep "Recently added" stable across re-reads
         return SongBuild(song: song, artwork: art, lyrics: meta.lyrics)
+    }
+}
+
+// MARK: - Covers and info from MusicBrainz + Cover Art Archive
+
+extension LibraryStore {
+    /// Fills what files are missing (cover, genre, year, album) from MusicBrainz, one album (or
+    /// single) at a time, at MusicBrainz's 1-request-a-second pace. Never overwrites real tags.
+    /// Each album is looked up once; misses are retried after two weeks.
+    public func enrichFromMusicBrainz(progress: ((Int, Int) -> Void)? = nil) async -> Int {
+        let doneKey = "mb.checked"
+        var checked = (UserDefaults.standard.dictionary(forKey: doneKey) as? [String: Double]) ?? [:]
+        var groups: [String: [SongID]] = [:]
+        for s in db.songs.values where s.artworkKey == nil || s.genre.isEmpty || s.year == 0 {
+            let artist = TextNormalizer.primaryArtist(s.displayArtist)
+            let k = TextNormalizer.norm((s.albumIsGuess || s.album.isEmpty ? s.title : s.album) + "|" + artist)
+            groups[k, default: []].append(s.id)
+        }
+        let now = Date().timeIntervalSince1970
+        let todo = groups.filter { now - (checked[$0.key] ?? 0) > 14 * 86_400 }
+            .sorted { a, b in
+                // Songs with no cover first (most visible), then the biggest albums.
+                let ca = a.value.contains { db.songs[$0]?.artworkKey == nil }, cb = b.value.contains { db.songs[$0]?.artworkKey == nil }
+                return ca != cb ? ca : a.value.count > b.value.count
+            }
+        var filled = 0
+        var artistGenres: [String: [String]] = [:]
+        for (i, (k, ids)) in todo.enumerated() {
+            if Task.isCancelled { break }
+            progress?(i, todo.count)
+            guard let s = ids.lazy.compactMap({ self.db.songs[$0] }).first else { continue }
+            let artist = TextNormalizer.primaryArtist(s.displayArtist)
+            let album = s.albumIsGuess ? nil : s.album
+            let titles = OnlineLyrics.titleVariants(s.title)
+            var match = await MusicBrainz.shared.lookup(title: titles.first ?? s.title, artist: artist, album: album, duration: s.duration)
+            if match == nil, titles.count > 1 { match = await MusicBrainz.shared.lookup(title: titles[1], artist: artist, album: nil, duration: 0) }
+            checked[k] = now
+            UserDefaults.standard.set(checked, forKey: doneKey)
+            guard let m = match else { continue }
+
+            var genre = m.genres.first
+            if genre == nil, let aid = m.artistID {
+                if artistGenres[aid] == nil { artistGenres[aid] = await MusicBrainz.shared.artistGenres(aid) }
+                genre = artistGenres[aid]?.first
+            }
+            var art: (key: String, info: ArtworkInfo)?
+            if ids.contains(where: { db.songs[$0]?.artworkKey == nil }),
+               let data = await MusicBrainz.shared.cover(releaseID: m.releaseID, releaseGroupID: m.releaseGroupID) {
+                let cache = artwork
+                art = await Task.detached { cache.store(data, keyPrefix: "mb") }.value
+            }
+            mutate(reindex: true) { db in
+                if let art { db.artwork[art.key] = art.info }
+                for id in ids {
+                    guard var x = db.songs[id] else { continue }
+                    if x.artworkKey == nil, let art { x.artworkKey = art.key }
+                    if x.genre.isEmpty, let genre { x.genre = genre }
+                    if x.year == 0, m.year > 0 { x.year = m.year }
+                    if x.album.isEmpty || x.albumIsGuess, let a = m.album, !a.isEmpty { x.album = a; x.albumIsGuess = false }
+                    db.songs[id] = x
+                }
+            }
+            filled += 1
+        }
+        progress?(todo.count, todo.count)
+        return filled
     }
 }
 
@@ -491,11 +578,13 @@ extension LibraryStore {
 
 extension LibraryStore {
     public static let extraRootID = "extra"
-    /// Caches/Extra: downloaded free songs and generated sounds. iOS may clear it when space is low;
-    /// they're fetched / made again on the next play.
+    /// Application Support/Extra: downloaded sounds (kept until you remove them; not backed up).
     public static var extraDir: URL {
-        let u = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Extra", isDirectory: true)
-        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        var u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Extra", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: u.path) {
+            try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+            var v = URLResourceValues(); v.isExcludedFromBackup = true; try? u.setResourceValues(v)
+        }
         return u
     }
     private static var extrasIndex: URL { extraDir.appendingPathComponent("songs.json") }

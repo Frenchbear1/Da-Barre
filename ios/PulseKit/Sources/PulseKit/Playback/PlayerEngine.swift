@@ -206,7 +206,7 @@ public final class PlayerEngine {
     /// True while a free song is downloading before it can start.
     public private(set) var isBuffering = false
 
-    nonisolated static func download(_ remote: URL, to dest: URL) async -> Bool {
+    public nonisolated static func download(_ remote: URL, to dest: URL) async -> Bool {
         guard let (tmp, resp) = try? await URLSession.shared.download(from: remote),
               let code = (resp as? HTTPURLResponse)?.statusCode, (200..<300).contains(code) else { return false }
         try? FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
