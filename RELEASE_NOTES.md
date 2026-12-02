@@ -1,2 +1,2 @@
-- Share: Save folder copies just the picked playlists to Downloads, ready to drag into Apple Devices
-- Wi-Fi share starts instantly and sends songs live, only the ones your iPhone doesn't have
+- Shares now carry playlist and folder covers, song covers, play counts and your sound settings
+- manifest.json is written first so the iPhone knows what's coming

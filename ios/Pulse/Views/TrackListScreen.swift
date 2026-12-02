@@ -17,11 +17,24 @@ struct TrackListScreen: View {
     var sortable = true
     var showHero = true
     @State private var filter = ""
+    @State private var searching = false
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         @Bindable var services = services
         let list = displayed
         List {
+            if searching {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Filter", text: $filter).focused($searchFocused).submitLabel(.search)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if !filter.isEmpty { Button { filter = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain) }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 9)
+                .background(.quaternary, in: Capsule())
+                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
             if showHero {
                 HeroHeader(kind: kind, title: title, subtitle: subtitle.isEmpty ? "\(ids.count) songs" : subtitle,
                            art: { heroArt }, onPlay: { player.play(list, from: source, shuffle: false) },
@@ -43,11 +56,18 @@ struct TrackListScreen: View {
             }
         }
         .listStyle(.plain)
-        .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Filter")
-
+        .animation(.easeOut(duration: 0.2), value: searching)
         .navigationTitle(showHero ? "" : title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // Filter sits top right, like every other page.
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    searching.toggle()
+                    if searching { Task { try? await Task.sleep(for: .milliseconds(150)); searchFocused = true } } else { filter = "" }
+                } label: { Image(systemName: searching ? "xmark" : "magnifyingglass") }
+                .accessibilityLabel(searching ? "Close filter" : "Filter")
+            }
             if sortable {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {

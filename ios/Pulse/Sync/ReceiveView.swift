@@ -17,6 +17,7 @@ struct ReceiveRequest: Identifiable {
 struct ReceiveView: View {
     var request: ReceiveRequest
     @Environment(LibraryStore.self) private var library
+    @Environment(AppServices.self) private var services
     @Environment(\.dismiss) private var dismiss
     @State private var scanning = false
     @State private var pasted = ""
@@ -165,7 +166,9 @@ struct ReceiveView: View {
     private func importFile(_ url: URL, move: Bool = false) async {
         busy = true; error = nil; status = "Reading the share…"
         do {
-            done = try await library.importShare(url, move: move || request.deleteAfter) { s in status = s }
+            let r = try await library.importShare(url, move: move || request.deleteAfter) { s in status = s }
+            if let st = r.settings { apply(st) }
+            done = r
             if request.deleteAfter { try? FileManager.default.removeItem(at: url) }
         } catch {
             self.error = error.localizedDescription
@@ -173,6 +176,23 @@ struct ReceiveView: View {
             if request.deleteAfter { try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("failed")) }
         }
         busy = false
+    }
+}
+
+extension ReceiveView {
+    /// Sound settings from the PC (EQ, crossfade, speed, leveler). Volume stays this device's own.
+    fileprivate func apply(_ s: ShareImporter.SoundSettings) {
+        var p = services.player.settings
+        if let v = s.speed { p.speed = Float(v) }
+        if let v = s.keepPitch { p.keepPitch = v }
+        if let v = s.crossfade { p.crossfade = v }
+        if let v = s.fadePause { p.fadeOnPause = v }
+        if let v = s.leveler { p.leveler = v }
+        if let v = s.eqOn { p.eqEnabled = v }
+        if let v = s.eq, v.count == p.eqGains.count { p.eqGains = v.map { Float($0) } }
+        if let v = s.preamp { p.preamp = Float(v) }
+        if let v = s.eqPreset { p.eqPreset = v }
+        services.player.settings = p
     }
 }
 

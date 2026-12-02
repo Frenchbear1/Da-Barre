@@ -95,6 +95,10 @@ final class AppServices {
             return d
         }
         let settled = zips.filter { Date().timeIntervalSince(newest($0)) > 4 }
+        // A share folder still arriving before its manifest.json: look again shortly.
+        let arriving = ((try? fm.contentsOfDirectory(at: docs, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
+            .contains { $0.lastPathComponent.hasPrefix("Da Barre - ") && !isFolderShare($0) && (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true && Date().timeIntervalSince(newest($0)) < 600 }
+        if arriving && settled.count == zips.count { Task { try? await Task.sleep(for: .seconds(4)); self.checkIncoming() } }
         if settled.count < zips.count {
             Task { try? await Task.sleep(for: .seconds(4)); self.checkIncoming() }
         }

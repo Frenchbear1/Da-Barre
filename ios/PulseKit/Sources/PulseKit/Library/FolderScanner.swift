@@ -53,6 +53,12 @@ enum FolderScanner {
                 if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true { walker.skipDescendants() }
                 continue
             }
+            // Shares waiting to be imported (a folder with manifest.json, or Incoming) aren't library music:
+            // their songs get moved into Music when the share is imported.
+            if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                if name == "Incoming" || name == "Imports" || fm.fileExists(atPath: url.appendingPathComponent("manifest.json").path) { walker.skipDescendants() }
+                continue
+            }
             guard let rv = try? url.resourceValues(forKeys: Set(keys)), rv.isRegularFile == true else { continue }
             let ext = url.pathExtension.lowercased()
             let rel = relative(url, to: basePath)

@@ -79,40 +79,84 @@ export async function buildShare(nodeIds, opt, sink, onProgress) {
   await z.finish(); onProgress?.(keys.size, keys.size);
   return { playlists: pls.length, songs: keys.size, ids: [...keys.keys()] };
 }
-/** The manifest plus where each song file is on this PC: nothing is read or copied yet. */
+/** Sound settings that mean the same on the iPhone (no keys or anything personal). */
+function soundSettings() {
+  const S = app.S;
+  return { speed: S.speed, keepPitch: S.keepPitch, crossfade: S.crossfade, fadePause: S.fadePause, leveler: S.leveler, eqOn: S.eqOn, eq: S.eq, preamp: S.preamp, eqPreset: S.eqPreset };
+}
+
+/** Every folder a share needs (the picked folders and the folders above each playlist), outermost first. */
+function foldersOf(nodeIds, pls) {
+  const out = new Map();
+  const up = (id) => { let n = lib.node(id); const chain = []; while (n?.parent) { n = lib.node(n.parent); if (n) chain.unshift(n); } return chain; };
+  const addTree = (id) => { const n = lib.node(id); if (!n || n.type !== 'folder') return; for (const f of up(id)) out.set(f.id, f); out.set(n.id, n); n.children.forEach(addTree); };
+  nodeIds.forEach(addTree);
+  for (const p of pls) for (const f of up(p.id)) out.set(f.id, f);
+  return [...out.values()];
+}
+
+/** The manifest plus where each file is on this PC: nothing is read or copied yet.
+ *  Everything goes: songs, playlist and folder covers, song covers, likes, lyrics, plays, sound settings. */
 export function planShare(nodeIds, opt) {
-  const pls = collect(nodeIds); const keys = new Map(); const tracks = {}; const files = [];
+  const pls = collect(nodeIds); const keys = new Map(); const tracks = {}; const files = []; const covers = new Map();
+  const cover = (key) => { if (!key) return null; if (!covers.has(key)) covers.set(key, `covers/${String(key).replace(/[^\w-]/g, '').slice(0, 60) || 'c' + covers.size}.jpg`); return covers.get(key); };
   for (const pl of pls) for (const id of pl.tracks) if (lib.track(id) && !keys.has(id)) keys.set(id, 't' + keys.size);
   for (const [id, key] of keys) {
     const t = lib.track(id);
     const meta = { title: t.title, artist: t.artist, album: t.album, year: t.year, genre: t.genre, duration: t.duration, track: t.track, disc: t.disc };
     if (opt.likes && lib.isLiked(id)) meta.liked = lib.db.liked[id];
     if (opt.lyrics && lib.db.lyrics[id]) meta.lyrics = lib.db.lyrics[id];
+    if (lib.db.plays[id]) meta.plays = lib.db.plays[id];
+    if (lib.db.last[id]) meta.last = lib.db.last[id];
+    if (t.cover) meta.cover = cover(t.cover);
     if (t.ext) meta.url = t.url;
     else if (opt.audio && !opt.skip?.(t)) {
       const root = app.P.roots?.get(t.root);
       if (root) {
         const ext = (t.rel || t.name || '').match(/\.([a-z0-9]{2,5})$/i)?.[1]?.toLowerCase() || 'mp3';
-        meta.file = `audio/${key}.${ext}`; files.push({ rel: meta.file, src: (root.path + '/' + t.rel).replace(/\\/g, '/'), id });
+        meta.file = `songs/${key}.${ext}`; files.push({ rel: meta.file, src: (root.path + '/' + t.rel).replace(/\\/g, '/'), id });
       }
     }
     tracks[key] = meta;
   }
-  const manifest = { pulse: 1, created: Date.now(), from: 'Windows', playlists: pls.map((p) => ({ name: p.name, desc: p.desc || '', path: opt.folders ? pathOf(p.id) : [], cover: p.cover && /^data:/.test(p.cover) ? p.cover : null, tracks: p.tracks.map((id) => keys.get(id)).filter(Boolean) })), tracks };
-  return { manifest, files, pls, ids: [...keys.keys()] };
+  const folders = opt.folders ? foldersOf(nodeIds, pls).map((f) => ({ name: f.name, path: pathOf(f.id), cover: cover(f.cover), desc: f.desc || '' })) : [];
+  const manifest = {
+    pulse: 2, created: Date.now(), from: 'Windows',
+    folders,
+    playlists: pls.map((p) => ({ name: p.name, desc: p.desc || '', path: opt.folders ? pathOf(p.id) : [], cover: cover(p.cover), tracks: p.tracks.map((id) => keys.get(id)).filter(Boolean) })),
+    tracks,
+    settings: opt.settings ? soundSettings() : undefined
+  };
+  return { manifest, files, covers, pls, ids: [...keys.keys()] };
 }
 
-/** Writes the share as a plain folder (manifest.json + audio/…) by copying files natively: fast, no packing. */
+/** Writes the covers the share uses into `dir` (as JPEG files) and adds them to the plan's files. */
+async function gatherCovers(plan, dir) {
+  try { await N().filesystem.createDirectory(dir); } catch {}
+  for (const [key, rel] of plan.covers) {
+    const dest = dir + '/' + rel.split('/').pop();
+    try {
+      const u = await app.P.coverURL(key, false); if (!u) continue;
+      const buf = await (await fetch(u)).arrayBuffer(); if (!buf.byteLength) continue;
+      await N().filesystem.writeBinaryFile(dest, buf);
+      plan.files.push({ rel, src: dest });
+    } catch (e) { console.warn('cover skipped', key, e); }
+  }
+}
+
+/** Writes the share as a plain folder: manifest.json first (so the iPhone knows what's coming), then covers and songs. */
 async function saveFolder(plan, dest, onProgress) {
   try { await N().filesystem.createDirectory(dest); } catch {}
-  try { await N().filesystem.createDirectory(dest + '/audio'); } catch {}
+  await N().filesystem.writeFile(dest + '/manifest.json', JSON.stringify(plan.manifest));
+  await gatherCovers(plan, dest + '/covers');
+  try { await N().filesystem.createDirectory(dest + '/songs'); } catch {}
+  const songs = plan.files.filter((f) => f.rel.startsWith('songs/'));
   let i = 0;
-  for (const f of plan.files) {
-    onProgress?.(++i, plan.files.length);
+  for (const f of songs) {
+    onProgress?.(++i, songs.length);
     try { await N().filesystem.copy(f.src, dest + '/' + f.rel, { overwrite: true }); }
     catch { try { await N().filesystem.writeBinaryFile(dest + '/' + f.rel, await N().filesystem.readBinaryFile(f.src)); } catch (e) { console.warn('skip', f.src, e); } }
   }
-  await N().filesystem.writeFile(dest + '/manifest.json', JSON.stringify(plan.manifest));
 }
 
 const memSink = () => { const parts = []; return { parts, write: (u8) => { parts.push(u8); } }; };
@@ -190,6 +234,8 @@ async function serveLive(plan, onEvent) {
   const token = Math.random().toString(36).slice(2, 10);
   const dir = app.P.dataDir + '/share'; try { await N().filesystem.createDirectory(dir); } catch {}
   const manPath = dir + '/live-manifest.json', mapPath = dir + '/live-map.json';
+  try { await N().filesystem.remove(dir + '/live-covers'); } catch {}
+  await gatherCovers(plan, dir + '/live-covers');
   await N().filesystem.writeFile(manPath, JSON.stringify(plan.manifest));
   await N().filesystem.writeFile(mapPath, JSON.stringify(Object.fromEntries(plan.files.map((f) => [f.rel, f.src.replace(/\//g, '\\')]))));
   const q = (p) => p.replace(/\//g, '\\').replace(/'/g, "''");
@@ -256,6 +302,7 @@ export function shareDialog(preselect = []) {
       <label><input type="checkbox" data-o="lyrics" checked> Lyrics</label>
       <label><input type="checkbox" data-o="likes" checked> Liked songs</label>
       <label><input type="checkbox" data-o="folders" checked> Keep folders</label>
+      <label title="Equalizer, crossfade, speed, volume leveler"><input type="checkbox" data-o="settings" checked> Sound settings</label>
       <label title="Untick to send every song again, e.g. if you deleted some on your phone"><input type="checkbox" data-o="skip" checked> Skip songs already on my iPhone</label>
     </div>
     <div class="sh-phone"></div>

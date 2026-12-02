@@ -5,7 +5,16 @@ import Foundation
 /// manifest.json (playlists, folders, likes, lyrics, song info) plus the song files.
 /// Songs you already have are matched by title, artist and length instead of being copied twice.
 public enum ShareImporter {
-    public struct Result: Sendable { public var playlists = 0; public var added = 0; public var matched = 0; public var missing = 0 }
+    public struct Result: Sendable {
+        public var playlists = 0; public var added = 0; public var matched = 0; public var missing = 0
+        /// Sound settings that came with the share (the app applies them).
+        public var settings: SoundSettings?
+    }
+    /// EQ, crossfade, speed… from the PC.
+    public struct SoundSettings: Codable, Sendable {
+        public var speed: Double?; public var keepPitch: Bool?; public var crossfade: Double?; public var fadePause: Bool?
+        public var leveler: Bool?; public var eqOn: Bool?; public var eq: [Double]?; public var preamp: Double?; public var eqPreset: String?
+    }
     public enum Failure: LocalizedError {
         case notShare
         public var errorDescription: String? { "That isn't a Da Barre share file." }
@@ -13,12 +22,16 @@ public enum ShareImporter {
 
     struct Manifest: Decodable {
         struct PL: Decodable { var name: String; var desc: String?; var path: [String]?; var cover: String?; var tracks: [String] }
+        struct Folder: Decodable { var name: String; var path: [String]?; var cover: String? }
         struct Track: Decodable {
             var title: String?; var artist: String?; var album: String?; var duration: Double?
             var liked: Double?; var lyrics: String?; var file: String?; var url: String?
+            var cover: String?; var plays: Int?; var last: Double?
         }
+        var folders: [Folder]?
         var playlists: [PL]
         var tracks: [String: Track]
+        var settings: SoundSettings?
     }
 
     /// Minimal ZIP reader for "stored" (uncompressed) entries, streaming from disk.
@@ -153,6 +166,10 @@ extension LibraryStore {
             let have = cands.contains { d == 0 || abs($0.duration - d) < 6 }
             if !have { out[key] = file }
         }
+        // Covers of playlists, folders and the new songs come too.
+        for p in m.playlists { if let c = p.cover, !c.hasPrefix("data:") { out["cover:" + c] = c } }
+        for f in m.folders ?? [] { if let c = f.cover, !c.hasPrefix("data:") { out["cover:" + c] = c } }
+        for (key, t) in m.tracks where out[key] != nil { if let c = t.cover, !c.hasPrefix("data:") { out["cover:" + c] = c } }
         return out
     }
 
@@ -165,9 +182,14 @@ extension LibraryStore {
               let m = try? JSONDecoder().decode(ShareImporter.Manifest.self, from: mdata) else { throw ShareImporter.Failure.notShare }
         var result = ShareImporter.Result()
 
+        // Songs that are the share's own files (if a scan picked them up) don't count as "already have".
+        let sharePath = zipURL.standardizedFileURL.path + "/"
         func index() -> [String: [Song]] {
             var idx: [String: [Song]] = [:]
-            for s in db.songs.values { idx[ShareImporter.fingerprint(s.title, s.displayArtist), default: []].append(s) }
+            for s in db.songs.values {
+                if let f = fileURL(for: s), f.standardizedFileURL.path.hasPrefix(sharePath) { continue }
+                idx[ShareImporter.fingerprint(s.title, s.displayArtist), default: []].append(s)
+            }
             return idx
         }
         func find(_ t: ShareImporter.Manifest.Track, in idx: [String: [Song]]) -> Song? {
@@ -176,23 +198,29 @@ extension LibraryStore {
             return cands.min { abs($0.duration - d) < abs($1.duration - d) }.flatMap { d == 0 || abs($0.duration - d) < 6 ? $0 : nil }
         }
 
-        // 1. Copy the songs we don't have yet.
+        // 1. Copy the songs we don't have yet, tidied into On My iPhone › Da Barre › Music › Artist › Album.
+        //    (Kept on this iPhone: files there are always ready to play and never removed to save space.)
         var idx = index()
-        // Into iCloud Drive when it's on, so your iPad gets the songs too.
-        let base = Self.iCloudDocumentsURL ?? Self.documentsURL
-        let targetRoot = Self.iCloudDocumentsURL != nil ? LibraryRoot.iCloudID : LibraryRoot.documentsID
-        let folder = base.appendingPathComponent("From your PC", isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let targetRoot = LibraryRoot.documentsID
+        let music = Self.documentsURL.appendingPathComponent("Music", isDirectory: true)
+        // Keep the share's description too: Da Barre › Imports.
+        let imports = Self.documentsURL.appendingPathComponent("Imports", isDirectory: true)
+        try? FileManager.default.createDirectory(at: imports, withIntermediateDirectories: true)
+        let stamp = Date().formatted(.iso8601.year().month().day()) + " " + ShareImporter.safe(m.playlists.count == 1 ? m.playlists[0].name : "\(m.playlists.count) playlists")
+        try? mdata.write(to: imports.appendingPathComponent(stamp + ".json"))
         var copied = 0
         for (n, (_, t)) in m.tracks.sorted(by: { $0.key < $1.key }).enumerated() {
             guard let file = t.file, zip.has(file), find(t, in: idx) == nil else { continue }
             progress?("Copying songs… \(n + 1) of \(m.tracks.count)")
             let ext = (file as NSString).pathExtension.isEmpty ? "mp3" : (file as NSString).pathExtension
-            var dest = folder.appendingPathComponent(ShareImporter.safe("\(t.artist ?? "") - \(t.title ?? "Song")") + "." + ext)
+            let artist = ShareImporter.safe(TextNormalizer.primaryArtist(t.artist ?? "").isEmpty ? "Unknown Artist" : TextNormalizer.primaryArtist(t.artist ?? ""))
+            let album = ShareImporter.safe((t.album ?? "").isEmpty ? "Singles" : t.album!)
+            let folder = music.appendingPathComponent(artist, isDirectory: true).appendingPathComponent(album, isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let name = ShareImporter.safe(t.title ?? "Song")
+            var dest = folder.appendingPathComponent(name + "." + ext)
             var k = 2
-            while FileManager.default.fileExists(atPath: dest.path) {
-                dest = folder.appendingPathComponent(ShareImporter.safe("\(t.artist ?? "") - \(t.title ?? "Song") \(k)") + "." + ext); k += 1
-            }
+            while FileManager.default.fileExists(atPath: dest.path) { dest = folder.appendingPathComponent("\(name) \(k).\(ext)"); k += 1 }
             try zip.extract(file, to: dest)
             copied += 1
         }
@@ -211,16 +239,51 @@ extension LibraryStore {
         }
         result.matched = ids.count - copied
         progress?("Making playlists…")
-        var covers: [String: (key: String, info: ArtworkInfo)] = [:]
-        for pl in m.playlists {
-            if let c = pl.cover, let comma = c.firstIndex(of: ","), let data = Data(base64Encoded: String(c[c.index(after: comma)...])),
-               let stored = artwork.store(data) { covers[pl.name + "|" + (pl.path ?? []).joined(separator: "/")] = stored }
+        // Covers come as a file in the share ("covers/x.jpg") or inline (data: URL).
+        var stored: [String: (key: String, info: ArtworkInfo)] = [:]
+        func cover(_ ref: String?) -> (key: String, info: ArtworkInfo)? {
+            guard let ref, !ref.isEmpty else { return nil }
+            if let hit = stored[ref] { return hit }
+            var data: Data?
+            if ref.hasPrefix("data:"), let comma = ref.firstIndex(of: ",") { data = Data(base64Encoded: String(ref[ref.index(after: comma)...])) }
+            else { data = try? zip.data(ref) }
+            guard let data, let s = artwork.store(data) else { return nil }
+            stored[ref] = s
+            return s
         }
+        var covers: [String: (key: String, info: ArtworkInfo)] = [:]
+        for pl in m.playlists { if let c = cover(pl.cover) { covers[pl.name + "|" + (pl.path ?? []).joined(separator: "/")] = c } }
+        var folderCovers: [String: (key: String, info: ArtworkInfo)] = [:]
+        for f in m.folders ?? [] { if let c = cover(f.cover) { folderCovers[((f.path ?? []) + [f.name]).joined(separator: "/")] = c } }
+        var songCovers: [SongID: (key: String, info: ArtworkInfo)] = [:]
+        for (key, t) in m.tracks { if let id = ids[key], db.songs[id]?.artworkKey == nil, let c = cover(t.cover) { songCovers[id] = c } }
         mutate(reindex: true) { db in
             for (key, t) in m.tracks {
                 guard let id = ids[key] else { continue }
                 if let l = t.liked, db.liked[id] == nil { db.liked[id] = l > 0 ? Date(timeIntervalSince1970: l / 1000) : Date() }
                 if let lyr = t.lyrics, !lyr.isEmpty, db.lyrics[id] == nil { db.lyrics[id] = lyr }
+                if let p = t.plays, p > (db.playCounts[id] ?? 0) { db.playCounts[id] = p }
+                if let l = t.last, l > 0 {
+                    let d = Date(timeIntervalSince1970: l / 1000)
+                    if (db.lastPlayed[id] ?? .distantPast) < d { db.lastPlayed[id] = d }
+                }
+                if let c = songCovers[id] { db.artwork[c.key] = c.info; db.songs[id]?.artworkKey = c.key }
+            }
+            // Folders (including empty ones and their covers), outermost first.
+            func folderID(_ path: [String]) -> String? {
+                var parent: String?
+                for name in path {
+                    if let f = db.folders.values.first(where: { $0.name == name && $0.parentID == parent }) { parent = f.id }
+                    else { parent = db.createFolder(named: name, in: parent).id }
+                }
+                return parent
+            }
+            for f in (m.folders ?? []).sorted(by: { ($0.path ?? []).count < ($1.path ?? []).count }) {
+                let full = (f.path ?? []) + [f.name]
+                if let id = folderID(full), let c = folderCovers[full.joined(separator: "/")] {
+                    db.artwork[c.key] = c.info
+                    db.folders[id]?.artworkKey = c.key
+                }
             }
             for pl in m.playlists {
                 // Folders: reuse ones with the same name in the same place.
@@ -246,6 +309,7 @@ extension LibraryStore {
             }
         }
         result.playlists = m.playlists.count
+        result.settings = m.settings
         return result
     }
 }
