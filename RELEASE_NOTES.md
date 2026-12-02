@@ -1,2 +1,3 @@
-- Shares now carry playlist and folder covers, song covers, play counts and your sound settings
-- manifest.json is written first so the iPhone knows what's coming
+- No Windows title bar: Da Barre's own buttons and a rounded outline again (Windows 11 rounds the window itself)
+- Mini player has no square background corners
+- Settings > Window > Window frame switches back to the Windows title bar if you prefer

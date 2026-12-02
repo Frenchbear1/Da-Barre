@@ -148,9 +148,24 @@ public static class PulseWin {
       N().events.on('windowClose', () => p.emit('close'));
       N().events.on('watchFile', debounce(() => p.emit('fschange'), 1500));
       N().events.on('trayMenuItemClicked', (e) => p.emit('tray', e.detail.id));
-      // Standard Windows window (title bar, borders, Snap, real hit-testing). No transparency tricks any more.
-      p.nativeFrame = true;
+      // Window frame: Da Barre's own (no title bar; rounded by Windows 11 itself, so the outline and the
+      // mini player have no square background corners) or, if picked in Settings, the standard Windows one.
+      // Solid window either way (no transparency tricks: those broke clicking in the past).
+      let wantNative = false;
+      try { wantNative = JSON.parse(localStorage.getItem('pulse.settings') || '{}').winFrame === 'windows'; } catch {}
+      p.nativeFrame = wantNative;
+      if (wantNative) { try { await N().window.setBorderless(false); } catch {} }
       p.fixFrame = async () => {};
+      // Windows 11 rounds borderless windows on request (antialiased, with its own shadow); Windows 10 stays square.
+      p.osStyle = async (round) => {
+        if (window.NL_OS !== 'Windows') return;
+        const ps = `Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class DbWin{[DllImport("dwmapi.dll")]public static extern int DwmSetWindowAttribute(IntPtr h,int a,ref int v,int s);public static void Set(IntPtr h,int corner){int v=1;DwmSetWindowAttribute(h,20,ref v,4);v=corner;DwmSetWindowAttribute(h,33,ref v,4);v=unchecked((int)0xFFFFFFFE);DwmSetWindowAttribute(h,34,ref v,4);}}'; $h=(Get-Process -Id ${window.NL_PID}).MainWindowHandle; [DbWin]::Set($h,${round ? 2 : 1}); if ([Environment]::OSVersion.Version.Build -ge 22000) { 'ROUND' } else { 'SQUARE' }`;
+        try {
+          const r = await N().os.execCommand(`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ${btoa(String.fromCharCode(...new Uint8Array(new Uint16Array([...ps].map((ch) => ch.charCodeAt(0))).buffer)))}`);
+          document.body.classList.toggle('os-round', /ROUND/.test(r.stdOut || ''));
+        } catch {}
+      };
+      if (!wantNative) setTimeout(() => p.osStyle(true), 300);
       // Colour the Windows title bar to match the app background (Windows 11; Windows 10 just gets the dark/light bar).
       let tbLast = '';
       const tbSync = debounce(async () => {
@@ -322,8 +337,22 @@ public static class PulseWin {
       // Fill the monitor with a plain resize + move (the same path as dragging the edges), not Neutralino's
       // setFullScreen: that swaps window styles and can leave Windows hit-testing the old, smaller rectangle.
       _saved: null,
-      async maximize() { await N().window.maximize(); p.win._max = true; p.emit('maxchange', true); },
-      async restore() { await N().window.unmaximize(); p.win._max = false; p.emit('maxchange', false); },
+      async maximize() {
+        if (p.nativeFrame) { await N().window.maximize(); p.win._max = true; p.emit('maxchange', true); return; }
+        // Frameless: fill the work area (above the taskbar) ourselves; Windows' maximize would cover the taskbar.
+        if (p.win._max) return;
+        try { p.win._saved = { pos: await N().window.getPosition(), size: { width: outerWidth, height: outerHeight } }; } catch {}
+        const sc = screen, dpr = devicePixelRatio || 1;
+        await p.win.setSize(sc.availWidth, sc.availHeight);
+        await N().window.move(Math.round((sc.availLeft || 0) * dpr), Math.round((sc.availTop || 0) * dpr));
+        p.win._max = true; p.emit('maxchange', true); p.osStyle?.(false);
+      },
+      async restore() {
+        if (p.nativeFrame) { await N().window.unmaximize(); p.win._max = false; p.emit('maxchange', false); return; }
+        if (!p.win._max) return; const s0 = p.win._saved; p.win._max = false;
+        if (s0) { await p.win.setSize(s0.size.width, s0.size.height); await N().window.move(s0.pos.x, s0.pos.y); }
+        p.emit('maxchange', false); p.osStyle?.(true);
+      },
       close: () => p.emit('close'),
       exit: () => N().app.exit(),
       // Sizes in CSS (logical) pixels everywhere. Neutralino reports physical pixels and, depending on settings,
@@ -361,7 +390,7 @@ public static class PulseWin {
       onTop: (v) => N().window.setAlwaysOnTop(!!v),
       // The mini player has no Windows title bar: the frame comes off while it's open and back on after.
       setFrame: async (native) => { try { await N().window.setBorderless(!native); } catch (e) { console.warn('setBorderless', e); } },
-      isMax: async () => { try { p.win._max = await N().window.isMaximized(); } catch {} return p.win._max; },
+      isMax: async () => { if (p.nativeFrame) { try { p.win._max = await N().window.isMaximized(); } catch {} } return p.win._max; },
       unmax: () => p.win.restore(),
       hide: () => N().window.hide(),
       show: async () => { await N().window.show(); await N().window.focus(); if (window.NL_OS === 'Windows') fixFrame(document.body.classList.contains('mini') && !!JSON.parse(localStorage.getItem('pulse.settings') || '{}').mini?.desktopBlur); },

@@ -930,7 +930,7 @@ R.settings = () => {
   pb += '</div>';
   el.appendChild(h(`<div>${pb}</div>`));
   if (app.isDesktop) {
-    el.appendChild(h(`<div><h3>Window</h3><div class="set-group">${opt('Close button minimizes to tray', 'Keep playing in the background; quit from the tray icon', tog('closeToTray', S.closeToTray))}${opt('Mini player', 'Layouts, transparency, blur, always-on-top', `<button class="pill" data-minicustom>${ico('palette')}Customize</button><button class="pill" data-gomini>${ico('mini')}Open</button>`)}</div></div>`));
+    el.appendChild(h(`<div><h3>Window</h3><div class="set-group">${opt('Window frame', 'Da Barre’s own rounded frame with built-in buttons, or the standard Windows title bar', `<select data-winframe><option value="app" ${S.winFrame !== 'windows' ? 'selected' : ''}>Da Barre</option><option value="windows" ${S.winFrame === 'windows' ? 'selected' : ''}>Windows title bar</option></select>`)}${opt('Close button minimizes to tray', 'Keep playing in the background; quit from the tray icon', tog('closeToTray', S.closeToTray))}${opt('Mini player', 'Layouts, transparency, blur, always-on-top', `<button class="pill" data-minicustom>${ico('palette')}Customize</button><button class="pill" data-gomini>${ico('mini')}Open</button>`)}</div></div>`));
   }
   // online
   { const O = (S.online ||= {}); const ot = (k) => `<div class="tog ${O[k] !== false ? 'on' : ''}" data-online="${k}"></div>`;
@@ -944,6 +944,11 @@ R.settings = () => {
       ${opt('Download sounds when added', 'Adding a Freesound sound to your library (or a playlist) saves the file' + (app.isDesktop ? ' to Music › Da Barre Downloads' : ' on this device') + '. Off: it streams instead', ot('autoDownload'))}
       <p class="set-note">Only the song title and artist are sent, and results are saved on this device. Covers and info also come from MusicBrainz and the Cover Art Archive. Noise works offline.</p>
     </div></div>`));
+    el.querySelector('[data-winframe]')?.addEventListener('change', async (e) => {
+      S.winFrame = e.target.value; try { localStorage.setItem('pulse.settings', JSON.stringify(S)); } catch {}
+      try { await window.Neutralino.window.setBorderless(S.winFrame !== 'windows'); } catch {}
+      setTimeout(() => location.reload(), 150);   // re-wire buttons, edges and dragging for the new frame
+    });
     el.querySelector('[data-fskey]').addEventListener('change', (e) => { S.freesoundKey = e.target.value.trim(); app.saveS(); toast(S.freesoundKey ? 'Freesound key saved' : 'Freesound key removed'); });
     el.querySelector('[data-fssetup]').addEventListener('click', async () => { (await import('./fssetup.js')).freesoundSetup(() => { const i = el.querySelector('[data-fskey]'); if (i) i.value = S.freesoundKey; }); }); }
   // share & transfer
