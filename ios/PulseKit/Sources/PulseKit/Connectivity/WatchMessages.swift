@@ -20,6 +20,14 @@ public enum WatchKeys {
     public static let playlists = "playlists"
     public static let fileSongID = "songID"
     public static let filePlaylistID = "playlistID"
+    /// JPEG thumbnail of the song playing on the phone.
+    public static let nowPlayingArt = "npArt"
+    /// [playlist id: JPEG thumbnail]
+    public static let covers = "covers"
+    /// [WatchSyncManifest.Item] of a playlist (browsing it on the watch).
+    public static let tracks = "tracks"
+    public static let shuffle = "shuffle"
+    public static let repeatMode = "repeat"
 }
 
 public enum WatchCommand: String, Codable, Sendable {
@@ -32,6 +40,15 @@ public enum WatchCommand: String, Codable, Sendable {
     case listPlaylists
     /// value: playlist id - ask the phone to start sending that playlist's files.
     case requestSync
+    /// value: playlist id, plus WatchKeys.shuffle: Bool - play it on the phone.
+    case playItem
+    /// value: playlist id - reply carries its songs (WatchKeys.tracks).
+    case playlistTracks
+    /// value: [playlist ids] - reply carries small covers (WatchKeys.covers).
+    case covers
+    /// value: song id - like/unlike any song (e.g. one playing from the watch's downloads).
+    case toggleLikeSong
+    case toggleShuffle, cycleRepeat
 }
 
 /// One playlist copied to the watch for offline playback.

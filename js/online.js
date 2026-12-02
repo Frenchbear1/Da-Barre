@@ -126,7 +126,9 @@ export async function findCover(t) {
 //   Openverse (openverse.org, by WordPress) — searches Creative Commons music from Jamendo, ccMixter and more
 //   Internet Archive netlabels — thousands of full, free albums
 export async function freeSongs({ q = '', tag = '', page = 1 } = {}) {
-  const qs = `q=${enc(q || tag || 'music')}&category=music&page_size=20&page=${page}&mature=false`;
+  // A genre chip filters by genre *tag* (Jamendo's tags), not by the word appearing in the title.
+  const TAG = { chill: 'chillout', 'hip hop': 'hiphop', worship: 'christian' };
+  const qs = (q ? `q=${enc(q)}` : `tags=${enc(TAG[tag] || tag || 'music')}`) + `&source=jamendo&category=music&page_size=30&page=${page}&mature=false`;
   return cached('ov:' + qs, 3, async () => {
     const j = await getJSON(`https://api.openverse.org/v1/audio/?${qs}`).catch(() => null);
     return (j?.results || []).filter((x) => x.url && /^https:/.test(x.url) && (!x.duration || x.duration > 60000)).map((x) => ({
@@ -137,7 +139,7 @@ export async function freeSongs({ q = '', tag = '', page = 1 } = {}) {
 }
 export async function freeAlbums({ q = '', tag = '' } = {}) {
   const term = (q || tag || '').replace(/[^\w\s-]/g, ' ').trim();
-  const query = `collection:(netlabels) AND mediatype:(audio)${term ? ` AND (subject:(${term}) OR title:(${term}))` : ''}`;
+  const query = `collection:(netlabels) AND mediatype:(audio)${q ? ` AND (title:(${term}) OR creator:(${term}))` : term ? ` AND subject:(${term})` : ''}`;
   const url = `https://archive.org/advancedsearch.php?q=${enc(query)}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=downloads&sort[]=downloads+desc&rows=24&output=json`;
   return cached('ia:' + url, 3, async () => {
     const j = await getJSON(url).catch(() => null);

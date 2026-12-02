@@ -6,6 +6,7 @@ struct PulseWatchApp: App {
     @State private var session = WatchSessionManager.shared
     @State private var storage = WatchStorage.shared
     @State private var player = WatchPlayer.shared
+    @State private var router = WatchRouter.shared
 
     init() { WatchSessionManager.shared.activate() }
 
@@ -15,28 +16,36 @@ struct PulseWatchApp: App {
                 .environment(session)
                 .environment(storage)
                 .environment(player)
+                .environment(router)
         }
     }
 }
 
-/// Three groups you swipe between left/right; each scrolls up/down (Digital Crown):
-///   Now Playing  -  On Watch (downloads, plays without the phone)  -  From iPhone (pick what to download)
+/// Two pages you swipe between: Your Library and Now Playing.
+@MainActor @Observable
+final class WatchRouter {
+    static let shared = WatchRouter()
+    var page = WatchPage.nowPlaying
+}
+
+enum WatchPage: Hashable { case library, nowPlaying }
+
 struct WatchRootView: View {
     @Environment(WatchPlayer.self) private var player
-    @Environment(WatchStorage.self) private var storage
-    @State private var page = WatchPage.nowPlaying
+    @Environment(WatchSessionManager.self) private var session
+    @Environment(WatchRouter.self) private var router
+    @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationStack {
-            TabView(selection: $page) {
-                NowPlayingPage().tag(WatchPage.nowPlaying)
-                OnWatchView().tag(WatchPage.onWatch)
-                SyncFromPhoneView().tag(WatchPage.fromPhone)
-            }
-            .tabViewStyle(.page)
+        @Bindable var router = router
+        TabView(selection: $router.page) {
+            NavigationStack(path: $path) { LibraryView() }
+                .tag(WatchPage.library)
+            NavigationStack { NowPlayingPage() }
+                .tag(WatchPage.nowPlaying)
         }
-        .onAppear { if storage.manifests.isEmpty && !player.isActive && !WatchSessionManager.shared.phoneNowPlaying.hasSong { page = .fromPhone } }
+        .tabViewStyle(.page)
+        .onAppear { if !player.isActive && !session.phoneNowPlaying.hasSong { router.page = .library } }
+        .onChange(of: router.page) { _, p in if p == .nowPlaying { path = NavigationPath() } }
     }
 }
-
-enum WatchPage: Hashable { case nowPlaying, onWatch, fromPhone }

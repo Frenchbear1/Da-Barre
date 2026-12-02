@@ -9,11 +9,63 @@ final class WatchSessionManager: NSObject {
     static let shared = WatchSessionManager()
 
     private(set) var phoneNowPlaying: NowPlayingSnapshot = .empty
-    private(set) var phonePlaylists: [LibrarySnapshot.PlaylistSummary] = []
+    /// Your playlists on the phone; kept on the watch so the library shows even away from the phone.
+    private(set) var phonePlaylists: [LibrarySnapshot.PlaylistSummary] =
+        (try? JSONDecoder().decode([LibrarySnapshot.PlaylistSummary].self, from: Data(contentsOf: WatchSessionManager.playlistsURL))) ?? []
+    nonisolated static let playlistsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("playlists.json")
     private(set) var isReachable = false
     private(set) var lastError: String?
     /// Playlist ids the user asked for that haven't produced a manifest yet.
     private(set) var requestedSyncs: Set<String> = []
+    /// Cover of the song playing on the phone.
+    private(set) var phoneArt: Data?
+    private(set) var phoneShuffle = false
+    private(set) var phoneRepeat: RepeatMode = .off
+    /// Small playlist covers from the phone, kept on the watch.
+    private(set) var covers: [String: Data] = (try? JSONDecoder().decode([String: Data].self, from: Data(contentsOf: WatchSessionManager.coversURL))) ?? [:]
+    /// Songs of a playlist, fetched when you open it.
+    private(set) var tracks: [String: [WatchSyncManifest.Item]] = [:]
+    /// Where music plays when you tap Play on the watch.
+    var device: PlaybackDevice = .phone
+
+    enum PlaybackDevice: String { case phone, watch }
+
+    nonisolated static let coversURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("covers.json")
+    @ObservationIgnored private var coverRequests = Set<String>()
+
+    /// Ask the phone for covers we don't have yet (10 at a time).
+    func loadCovers(_ ids: [String]) {
+        let need = ids.filter { covers[$0] == nil && !coverRequests.contains($0) && $0 != LibrarySnapshot.likedSongsID }
+        guard isReachable, !need.isEmpty else { return }
+        for chunk in stride(from: 0, to: need.count, by: 10).map({ Array(need[$0..<min(need.count, $0 + 10)]) }) {
+            coverRequests.formUnion(chunk)
+            send(.covers, value: chunk)
+        }
+    }
+
+    func loadTracks(_ playlistID: String) { if isReachable { send(.playlistTracks, value: playlistID) } }
+
+    /// Play a playlist on the phone (optionally shuffled, optionally from a song).
+    func playOnPhone(_ playlistID: String, shuffle: Bool = false, startAt songID: SongID? = nil) {
+        WatchPlayer.shared.stop()
+        device = .phone
+        var msg: [String: Any] = [WatchKeys.command: WatchCommand.playItem.rawValue, WatchKeys.value: playlistID, WatchKeys.shuffle: shuffle]
+        if let songID { msg[WatchKeys.fileSongID] = songID }
+        raw(msg)
+    }
+
+    private func raw(_ msg: [String: Any]) {
+        guard WCSession.default.activationState == .activated, WCSession.default.isReachable else {
+            lastError = "Open Da Barre on your iPhone"; return
+        }
+        WCSession.default.sendMessage(msg, replyHandler: { reply in
+            let box = UncheckedSendableBox(reply)
+            Task { @MainActor in self.apply(box.value) }
+        }, errorHandler: { error in
+            let text = error.localizedDescription
+            Task { @MainActor in self.lastError = text }
+        })
+    }
 
     func activate() {
         guard WCSession.isSupported() else { return }
@@ -33,6 +85,8 @@ final class WatchSessionManager: NSObject {
         // Optimistic UI for the obvious ones; the reply corrects it.
         if command == .togglePlayPause { phoneNowPlaying.isPlaying.toggle() }
         if command == .toggleLike { phoneNowPlaying.isLiked.toggle() }
+        if command == .toggleShuffle { phoneShuffle.toggle() }
+        if command == .cycleRepeat { phoneRepeat = phoneRepeat.next }
         WCSession.default.sendMessage(msg, replyHandler: { reply in
             let box = UncheckedSendableBox(reply)
             Task { @MainActor in self.apply(box.value) }
@@ -59,10 +113,22 @@ final class WatchSessionManager: NSObject {
         }
         if let lists = WatchCoding.decode([LibrarySnapshot.PlaylistSummary].self, from: dict[WatchKeys.playlists]) {
             phonePlaylists = lists
+            try? JSONEncoder().encode(lists).write(to: Self.playlistsURL)
+            loadCovers(lists.map(\.id))
         }
         if let manifest = WatchCoding.decode(WatchSyncManifest.self, from: dict[WatchKeys.manifest]) {
             requestedSyncs.remove(manifest.id)
             WatchStorage.shared.upsert(manifest)
+        }
+        if let art = dict[WatchKeys.nowPlayingArt] as? Data { phoneArt = art }
+        if let sh = dict[WatchKeys.shuffle] as? Bool { phoneShuffle = sh }
+        if let r = (dict[WatchKeys.repeatMode] as? String).flatMap(RepeatMode.init(rawValue:)) { phoneRepeat = r }
+        if let got = dict[WatchKeys.covers] as? [String: Data], !got.isEmpty {
+            covers.merge(got) { _, new in new }
+            try? JSONEncoder().encode(covers).write(to: Self.coversURL)
+        }
+        if let id = dict[WatchKeys.value] as? String, let items = WatchCoding.decode([WatchSyncManifest.Item].self, from: dict[WatchKeys.tracks]) {
+            tracks[id] = items
         }
         if let removed = dict[WatchKeys.removePlaylist] as? String {
             WatchStorage.shared.remove(playlistID: removed)

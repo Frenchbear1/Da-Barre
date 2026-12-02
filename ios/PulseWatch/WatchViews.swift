@@ -2,130 +2,95 @@ import SwiftUI
 import WatchKit
 import PulseKit
 
-private func accent(_ hex: String) -> Color {
+// Spotify-style watch app:
+//   Library  (Liked Songs, downloads and every playlist, with covers and download status)
+//   Now Playing  (one screen, no scrolling: blurred cover, title, like, progress, big controls)
+// Swipe between them. The device button picks iPhone or this watch; the queue button shows
+// shuffle, repeat and Up Next.
+
+func accent(_ hex: String) -> Color {
     let c = AccentPalette.tuned(hex)
     return Color(red: c.r, green: c.g, blue: c.b)
 }
 
-// MARK: - Page 1: Now Playing (watch first, else the iPhone)
+private func clock(_ s: Double) -> String {
+    let s = max(0, Int(s.rounded()))
+    return String(format: "%d:%02d", s / 60, s % 60)
+}
+
+/// What the Now Playing screen shows, whichever device is playing.
+@MainActor
+struct NowState {
+    var title = "", artist = "", isPlaying = false, isLiked = false
+    var elapsed = 0.0, duration = 0.0
+    var art: UIImage?
+    var accentHex = AccentPalette.defaultHex
+    var hasSong = false
+    var onWatch = false
+    var shuffle = false
+    var repeatMode: RepeatMode = .off
+    var source: String?
+
+    static func current(_ session: WatchSessionManager, _ player: WatchPlayer, likes: Set<SongID>, at date: Date) -> NowState {
+        var s = NowState()
+        if let item = player.current {
+            s.onWatch = true; s.hasSong = true
+            s.title = item.title; s.artist = item.artist; s.isPlaying = player.isPlaying
+            s.isLiked = likes.contains(item.id)
+            s.elapsed = player.elapsed; s.duration = item.duration
+            s.art = player.playlistID.flatMap { session.covers[$0] }.flatMap(UIImage.init(data:))
+            s.accentHex = player.accentHex
+            s.repeatMode = player.repeatMode
+            s.source = player.playlistName
+        } else {
+            let np = session.phoneNowPlaying
+            s.hasSong = np.hasSong
+            s.title = np.title; s.artist = np.artist; s.isPlaying = np.isPlaying; s.isLiked = np.isLiked
+            s.elapsed = np.elapsed(at: date); s.duration = np.duration
+            s.art = session.phoneArt.flatMap(UIImage.init(data:))
+            s.accentHex = np.accentHex
+            s.shuffle = session.phoneShuffle; s.repeatMode = session.phoneRepeat
+            s.source = np.sourceLabel
+        }
+        return s
+    }
+}
+
+// MARK: - Now Playing
 
 struct NowPlayingPage: View {
-    @Environment(WatchPlayer.self) private var player
-    var body: some View {
-        if player.isActive { LocalPlayerView() } else { RemoteView() }
-    }
-}
-
-/// Music playing from the watch's own downloads.
-struct LocalPlayerView: View {
-    @Environment(WatchPlayer.self) private var player
-    @State private var volume = 0.8
-
-    var body: some View {
-        let item = player.current
-        ScrollView {
-            VStack(spacing: 8) {
-                Label(player.playlistName ?? "On Watch", systemImage: "applewatch")
-                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                Text(item?.title ?? "").font(.headline).lineLimit(2).multilineTextAlignment(.center)
-                Text(item?.artist ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    ProgressView(value: player.progress).tint(accent(player.accentHex))
-                }
-                Transport(isPlaying: player.isPlaying,
-                          previous: player.previous, toggle: player.togglePlayPause, next: player.next)
-                HStack {
-                    Button { player.shuffleRest() } label: { Image(systemName: "shuffle") }
-                    Button(role: .destructive) { player.stop() } label: { Image(systemName: "stop.fill") }
-                }
-                .buttonStyle(.bordered).controlSize(.small)
-                if !player.upNext.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Up Next").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                        ForEach(player.upNext.prefix(8)) { i in
-                            Button { player.jump(to: i.id) } label: {
-                                VStack(alignment: .leading) {
-                                    Text(i.title).font(.footnote).lineLimit(1)
-                                    Text(i.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                                }.frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.top, 6)
-                }
-            }
-            .padding(.horizontal, 4)
-        }
-        .containerBackground(accent(player.accentHex).gradient.opacity(0.35), for: .tabView)
-        .navigationTitle("Now Playing")
-        .focusable()
-        .digitalCrownRotation($volume, from: 0, through: 1, by: 0.02, sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
-        .onChange(of: volume) { _, v in player.setVolume(Float(v)) }
-    }
-}
-
-/// Big, evenly spaced transport row.
-struct Transport: View {
-    let isPlaying: Bool
-    let previous: () -> Void, toggle: () -> Void, next: () -> Void
-    var body: some View {
-        HStack(spacing: 0) {
-            Button(action: previous) { Image(systemName: "backward.fill").frame(maxWidth: .infinity, minHeight: 40) }
-            Button(action: toggle) {
-                ZStack {
-                    Image(systemName: "pause.fill").opacity(isPlaying ? 1 : 0)
-                    Image(systemName: "play.fill").opacity(isPlaying ? 0 : 1)
-                }
-                .font(.title2).frame(maxWidth: .infinity, minHeight: 44)
-            }
-            Button(action: next) { Image(systemName: "forward.fill").frame(maxWidth: .infinity, minHeight: 40) }
-        }
-        .buttonStyle(.plain)
-        .font(.title3)
-    }
-}
-
-/// Controls Da Barre on the iPhone. Digital Crown changes the phone's volume.
-struct RemoteView: View {
     @Environment(WatchSessionManager.self) private var session
+    @Environment(WatchPlayer.self) private var player
+    @State private var showQueue = false
+    @State private var showDevices = false
     @State private var volume = 0.8
     @State private var volumeTask: Task<Void, Never>?
+    @State private var watchLikes: Set<SongID> = []
 
     var body: some View {
-        let np = session.phoneNowPlaying
-        ScrollView {
-            VStack(spacing: 8) {
-                if np.hasSong {
-                    Label("iPhone", systemImage: "iphone").font(.caption2).foregroundStyle(.secondary)
-                    Text(np.title).font(.headline).lineLimit(2).multilineTextAlignment(.center)
-                    Text(np.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        ProgressView(value: np.duration > 0 ? min(1, np.elapsed(at: ctx.date) / np.duration) : 0)
-                            .tint(accent(np.accentHex))
-                    }
-                    Transport(isPlaying: np.isPlaying,
-                              previous: { session.send(.previous) }, toggle: { session.send(.togglePlayPause) }, next: { session.send(.next) })
-                    Button { session.send(.toggleLike) } label: {
-                        Label(np.isLiked ? "Liked" : "Like", systemImage: np.isLiked ? "heart.fill" : "heart")
-                    }
-                    .tint(np.isLiked ? accent(np.accentHex) : nil)
-                    .buttonStyle(.bordered).controlSize(.small)
-                } else {
-                    Image(systemName: "music.note").font(.title2).foregroundStyle(.secondary).padding(.top, 10)
-                    Text("Nothing playing").font(.headline)
-                    Text("Swipe left for music on your watch, or play something on your iPhone.")
-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                }
-                if let err = session.lastError { Text(err).font(.caption2).foregroundStyle(.orange) }
-            }
-            .padding(.horizontal, 4)
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            let s = NowState.current(session, player, likes: watchLikes, at: ctx.date)
+            content(s)
+                .containerBackground(for: .navigation) { Backdrop(art: s.art, hex: s.accentHex) }
         }
-        .containerBackground(accent(np.accentHex).gradient.opacity(0.35), for: .tabView)
-        .navigationTitle("Now Playing")
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { showDevices = true } label: {
+                    Image(systemName: player.isActive ? "applewatch" : "iphone")
+                }
+                .accessibilityLabel("Play on")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showQueue = true } label: { Image(systemName: "list.bullet") }
+                    .accessibilityLabel("Queue")
+            }
+        }
+        .sheet(isPresented: $showQueue) { QueueSheet() }
+        .sheet(isPresented: $showDevices) { DeviceSheet() }
         .focusable()
         .digitalCrownRotation($volume, from: 0, through: 1, by: 0.02, sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
         .onChange(of: volume) { _, v in
+            if player.isActive { player.setVolume(Float(v)); return }
             volumeTask?.cancel()
             volumeTask = Task {
                 try? await Task.sleep(for: .milliseconds(150))
@@ -133,146 +98,549 @@ struct RemoteView: View {
             }
         }
     }
+
+    @ViewBuilder private func content(_ s: NowState) -> some View {
+        if !s.hasSong {
+            VStack(spacing: 6) {
+                Image(systemName: "music.note").font(.title2).foregroundStyle(.secondary)
+                Text("Nothing playing").font(.headline)
+                Text("Swipe right for your library.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                if let err = session.lastError { Text(err).font(.caption2).foregroundStyle(.orange) }
+            }
+        } else {
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                HStack(alignment: .center, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(s.title).font(.system(.headline, design: .rounded)).lineLimit(1)
+                        Text(s.artist).font(.footnote).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(action: toggleLike) {
+                        Image(systemName: s.isLiked ? "checkmark.circle.fill" : "plus.circle")
+                            .font(.title3)
+                            .foregroundStyle(s.isLiked ? Color.green : .white)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(s.isLiked ? "Remove from Liked Songs" : "Add to Liked Songs")
+                }
+                .padding(.bottom, 8)
+                ProgressBar(value: s.duration > 0 ? min(1, s.elapsed / s.duration) : 0)
+                HStack {
+                    Text(clock(s.elapsed)); Spacer(); Text("-" + clock(max(0, s.duration - s.elapsed)))
+                }
+                .font(.system(size: 11, weight: .medium).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
+                .padding(.top, 3)
+                Spacer(minLength: 4)
+                HStack(spacing: 0) {
+                    Button(action: previous) { Image(systemName: "backward.fill").font(.title3).frame(maxWidth: .infinity, minHeight: 46) }
+                    Button(action: togglePlay) {
+                        ZStack {
+                            Circle().fill(.white)
+                            Image(systemName: "pause.fill").opacity(s.isPlaying ? 1 : 0)
+                            Image(systemName: "play.fill").offset(x: 2).opacity(s.isPlaying ? 0 : 1)
+                        }
+                        .font(.title2).foregroundStyle(.black)
+                        .frame(width: 54, height: 54)
+                        .frame(maxWidth: .infinity)
+                    }
+                    Button(action: next) { Image(systemName: "forward.fill").font(.title3).frame(maxWidth: .infinity, minHeight: 46) }
+                }
+                .buttonStyle(.plain)
+                if let err = session.lastError, !s.onWatch {
+                    Text(err).font(.caption2).foregroundStyle(.orange).lineLimit(1).padding(.top, 2)
+                }
+            }
+            .padding(.horizontal, 6)
+        }
+    }
+
+    private func togglePlay() { player.isActive ? player.togglePlayPause() : session.send(.togglePlayPause) }
+    private func next() { player.isActive ? player.next() : session.send(.next) }
+    private func previous() { player.isActive ? player.previous() : session.send(.previous) }
+    private func toggleLike() {
+        WKInterfaceDevice.current().play(.click)
+        if let id = player.current?.id {
+            if watchLikes.contains(id) { watchLikes.remove(id) } else { watchLikes.insert(id) }
+            session.send(.toggleLikeSong, value: id)
+        } else {
+            session.send(.toggleLike)
+        }
+    }
 }
 
-// MARK: - Page 2: On Watch (downloads)
+/// Full-bleed blurred cover behind Now Playing.
+struct Backdrop: View {
+    let art: UIImage?
+    let hex: String
+    var body: some View {
+        ZStack {
+            Rectangle().fill(accent(hex).gradient)
+            if let art {
+                Image(uiImage: art).resizable().scaledToFill().blur(radius: 14).opacity(0.9)
+            }
+            LinearGradient(colors: [.black.opacity(0.15), .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+        }
+        .ignoresSafeArea()
+    }
+}
 
-struct OnWatchView: View {
-    @Environment(WatchStorage.self) private var storage
+struct ProgressBar: View {
+    let value: Double
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.25))
+                Capsule().fill(.white).frame(width: max(3, g.size.width * value))
+            }
+        }
+        .frame(height: 3)
+    }
+}
+
+// MARK: - Queue
+
+struct QueueSheet: View {
+    @Environment(WatchSessionManager.self) private var session
     @Environment(WatchPlayer.self) private var player
-    @State private var confirmRemoveAll = false
 
     var body: some View {
+        let s = NowState.current(session, player, likes: [], at: .now)
         List {
-            if storage.manifests.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: "arrow.down.circle").font(.title2).foregroundStyle(.secondary)
-                    Text("No downloads yet").font(.headline)
-                    Text("Swipe left to pick playlists from your iPhone. They play here without your phone.")
-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity).listRowBackground(Color.clear)
-            } else {
-                Section {
-                    Button { player.playAllDownloads() } label: {
-                        Label("Shuffle all downloads", systemImage: "shuffle")
-                    }
-                    .disabled(storage.files.isEmpty)
-                }
-                Section("Playlists") {
-                    ForEach(storage.manifests) { m in
-                        let p = storage.progress(of: m)
-                        NavigationLink { WatchPlaylistView(manifest: m) } label: {
-                            HStack(spacing: 8) {
-                                RoundedRectangle(cornerRadius: 3).fill(accent(m.accentHex)).frame(width: 5)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(m.name).lineLimit(1)
-                                    if p.done == p.total {
-                                        Text("\(p.total) songs").font(.caption2).foregroundStyle(.secondary)
-                                    } else {
-                                        ProgressView(value: Double(p.done), total: Double(max(1, p.total))).tint(accent(m.accentHex))
-                                        Text("\(p.done) of \(p.total) downloaded").font(.caption2).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
-                        .swipeActions {
-                            Button(role: .destructive) { storage.remove(playlistID: m.id) } label: { Label("Remove", systemImage: "trash") }
-                        }
+            if s.hasSong {
+                HStack(spacing: 8) {
+                    Cover(image: s.art, hex: s.accentHex, size: 36)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(s.title).font(.footnote.weight(.semibold)).lineLimit(1)
+                        Text(s.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
-                Section {
-                    Button("Remove all downloads", role: .destructive) { confirmRemoveAll = true }
-                } footer: {
-                    Text(ByteCountFormatter.string(fromByteCount: storage.usedBytes, countStyle: .file) + " on this watch")
+                .listRowBackground(Color.clear)
+                HStack(spacing: 6) {
+                    Tile(symbol: "shuffle", label: "Shuffle", on: s.shuffle) {
+                        if player.isActive { player.shuffleRest() } else { session.send(.toggleShuffle) }
+                    }
+                    Tile(symbol: s.repeatMode == .one ? "repeat.1" : "repeat", label: "Repeat", on: s.repeatMode != .off) {
+                        if player.isActive { player.cycleRepeat() } else { session.send(.cycleRepeat) }
+                    }
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
+            }
+            Section("Up next") {
+                if player.isActive {
+                    ForEach(player.upNext.prefix(30)) { i in
+                        Button { player.jump(to: i.id) } label: { SongRow(title: i.title, artist: i.artist) }
+                    }
+                } else {
+                    let np = session.phoneNowPlaying
+                    ForEach(Array(np.upNextTitles.enumerated()), id: \.offset) { n, t in
+                        SongRow(title: t, artist: np.upNextArtists?[safe: n] ?? "")
+                    }
+                }
+                if (player.isActive ? player.upNext.isEmpty : session.phoneNowPlaying.upNextTitles.isEmpty) {
+                    Text("Nothing up next").font(.footnote).foregroundStyle(.secondary)
                 }
             }
         }
-        .navigationTitle("On Watch")
-        .confirmationDialog("Remove all downloaded music from this watch?", isPresented: $confirmRemoveAll) {
+        .navigationTitle("Queue")
+    }
+}
+
+struct Tile: View {
+    let symbol: String, label: String, on: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: symbol).font(.body.weight(.semibold))
+                Text(label).font(.system(size: 11, weight: .medium))
+            }
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .foregroundStyle(on ? Color.green : .white)
+            .background(.white.opacity(on ? 0.16 : 0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct SongRow: View {
+    let title: String, artist: String
+    var downloaded = false
+    var playing = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).font(.footnote.weight(.medium)).lineLimit(1).foregroundStyle(playing ? Color.green : .white)
+            HStack(spacing: 3) {
+                if downloaded { Image(systemName: "arrow.down.circle.fill").font(.system(size: 9)).foregroundStyle(.green) }
+                Text(artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - Device picker
+
+struct DeviceSheet: View {
+    @Environment(WatchSessionManager.self) private var session
+    @Environment(WatchPlayer.self) private var player
+    @Environment(WatchStorage.self) private var storage
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            Section("Play on") {
+                Button {
+                    // Same playlist on the watch if it's downloaded, else everything downloaded.
+                    let src = session.phoneNowPlaying
+                    session.send(.pause)
+                    if let m = storage.manifests.first(where: { $0.name == src.sourceLabel }) { player.play(m, startAt: src.songID) }
+                    else { player.playAllDownloads() }
+                    dismiss()
+                } label: { device("This watch", "applewatch", on: player.isActive, note: storage.files.isEmpty ? "Download music first" : "\(storage.files.count) songs downloaded") }
+                .disabled(storage.files.isEmpty)
+                Button {
+                    let id = player.playlistID, song = player.current?.id
+                    player.stop()
+                    if let id, id != "all-downloads" { session.playOnPhone(id, startAt: song) } else { session.send(.play) }
+                    dismiss()
+                } label: { device("iPhone", "iphone", on: !player.isActive, note: session.isReachable ? "Connected" : "Open Da Barre on your iPhone") }
+            }
+        }
+        .navigationTitle("Devices")
+    }
+
+    private func device(_ name: String, _ symbol: String, on: Bool, note: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).font(.title3).foregroundStyle(on ? Color.green : .white).frame(width: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).foregroundStyle(on ? Color.green : .white)
+                Text(note).font(.caption2).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if on { Image(systemName: "speaker.wave.2.fill").foregroundStyle(.green).font(.caption) }
+        }
+    }
+}
+
+// MARK: - Library
+
+/// A row in the library: playlists from the phone, plus anything downloaded that the phone list doesn't show.
+struct LibraryEntry: Identifiable, Hashable {
+    var id: String, name: String, count: Int, accentHex: String
+}
+
+struct LibraryView: View {
+    @Environment(WatchSessionManager.self) private var session
+    @Environment(WatchStorage.self) private var storage
+    @Environment(WatchPlayer.self) private var player
+    @State private var query = ""
+    @State private var downloadedOnly = false
+
+    private var entries: [LibraryEntry] {
+        var out = session.phonePlaylists.map { LibraryEntry(id: $0.id, name: $0.name, count: $0.songCount, accentHex: $0.accentHex) }
+        for m in storage.manifests where !out.contains(where: { $0.id == m.id }) {
+            out.append(LibraryEntry(id: m.id, name: m.name, count: m.items.count, accentHex: m.accentHex))
+        }
+        if downloadedOnly { out = out.filter { id in storage.manifests.contains { $0.id == id.id } } }
+        if !query.isEmpty { out = out.filter { $0.name.localizedCaseInsensitiveContains(query) } }
+        return out
+    }
+
+    struct SongHit: Identifiable { let manifest: WatchSyncManifest; let item: WatchSyncManifest.Item; var id: SongID { item.id } }
+
+    private var songHits: [SongHit] {
+        guard query.count > 1 else { return [] }
+        var seen = Set<SongID>(), out: [SongHit] = []
+        for m in storage.manifests {
+            for i in m.items where (i.title + " " + i.artist).localizedCaseInsensitiveContains(query) && seen.insert(i.id).inserted {
+                out.append(SongHit(manifest: m, item: i))
+                if out.count == 20 { return out }
+            }
+        }
+        return out
+    }
+
+    var body: some View {
+        List {
+            TextField("Search", text: $query)
+                .listRowBackground(Color.white.opacity(0.08).clipShape(Capsule()))
+            HStack(spacing: 6) {
+                Chip(label: "All", on: !downloadedOnly) { downloadedOnly = false }
+                Chip(label: "Downloaded", on: downloadedOnly) { downloadedOnly = true }
+            }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 2))
+
+            if !storage.files.isEmpty && query.isEmpty {
+                Button { player.playAllDownloads(); WatchRouter.shared.page = .nowPlaying } label: {
+                    HStack(spacing: 8) {
+                        ZStack { RoundedRectangle(cornerRadius: 6).fill(.green.gradient); Image(systemName: "shuffle").font(.footnote.bold()) }
+                            .frame(width: 38, height: 38)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Shuffle downloads").font(.footnote.weight(.semibold))
+                            Text("\(storage.files.count) songs · no phone needed").font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+
+            ForEach(entries) { e in
+                NavigationLink(value: e) { LibraryRow(entry: e) }
+            }
+
+            if !songHits.isEmpty {
+                Section("Downloaded songs") {
+                    ForEach(songHits) { h in
+                        Button { player.play(h.manifest, startAt: h.item.id); WatchRouter.shared.page = .nowPlaying } label: {
+                            SongRow(title: h.item.title, artist: h.item.artist, downloaded: true)
+                        }
+                    }
+                }
+            }
+
+            if entries.isEmpty {
+                VStack(spacing: 4) {
+                    Image(systemName: session.isReachable ? "magnifyingglass" : "iphone").foregroundStyle(.secondary)
+                    Text(session.isReachable ? "No matches" : "Open Da Barre on your iPhone once to load your library.")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity).listRowBackground(Color.clear)
+            }
+
+            if !storage.manifests.isEmpty && query.isEmpty {
+                Section {
+                    NavigationLink { StorageView() } label: {
+                        Label(ByteCountFormatter.string(fromByteCount: storage.usedBytes, countStyle: .file) + " used", systemImage: "internaldrive")
+                            .font(.footnote)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Your Library")
+        .navigationDestination(for: LibraryEntry.self) { PlaylistPage(entry: $0) }
+        .onAppear {
+            if session.isReachable { session.refreshPlaylists() }
+            session.loadCovers(entries.map(\.id))
+        }
+    }
+}
+
+struct Chip: View {
+    let label: String, on: Bool, action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(label).font(.system(size: 12, weight: .semibold))
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(on ? Color.green : .white.opacity(0.12), in: Capsule())
+                .foregroundStyle(on ? .black : .white)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct LibraryRow: View {
+    @Environment(WatchSessionManager.self) private var session
+    @Environment(WatchStorage.self) private var storage
+    let entry: LibraryEntry
+    var body: some View {
+        HStack(spacing: 8) {
+            PlaylistCover(id: entry.id, hex: entry.accentHex, size: 38)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(entry.name).font(.footnote.weight(.semibold)).lineLimit(1)
+                HStack(spacing: 3) {
+                    status
+                    Text("\(entry.count) songs").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+    @ViewBuilder private var status: some View {
+        if let m = storage.manifests.first(where: { $0.id == entry.id }) {
+            let p = storage.progress(of: m)
+            Image(systemName: p.done == p.total ? "arrow.down.circle.fill" : "arrow.down.circle.dotted")
+                .font(.system(size: 10)).foregroundStyle(.green)
+        } else if session.requestedSyncs.contains(entry.id) {
+            Image(systemName: "arrow.down.circle.dotted").font(.system(size: 10)).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct PlaylistCover: View {
+    @Environment(WatchSessionManager.self) private var session
+    let id: String, hex: String, size: CGFloat
+    var body: some View {
+        if id == LibrarySnapshot.likedSongsID {
+            ZStack {
+                LinearGradient(colors: [Color(red: 0.27, green: 0.18, blue: 0.85), Color(red: 0.55, green: 0.8, blue: 0.9)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                Image(systemName: "heart.fill").font(.system(size: size * 0.38)).foregroundStyle(.white)
+            }
+            .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: size * 0.14, style: .continuous))
+        } else {
+            Cover(image: session.covers[id].flatMap(UIImage.init(data:)), hex: hex, size: size)
+        }
+    }
+}
+
+struct Cover: View {
+    let image: UIImage?, hex: String, size: CGFloat
+    var body: some View {
+        Group {
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
+            else {
+                ZStack {
+                    Rectangle().fill(accent(hex).gradient)
+                    Image(systemName: "music.note").font(.system(size: size * 0.35)).foregroundStyle(.white.opacity(0.8))
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.14, style: .continuous))
+    }
+}
+
+// MARK: - Playlist page
+
+struct PlaylistPage: View {
+    @Environment(WatchSessionManager.self) private var session
+    @Environment(WatchStorage.self) private var storage
+    @Environment(WatchPlayer.self) private var player
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmRemove = false
+    let entry: LibraryEntry
+
+    private var manifest: WatchSyncManifest? { storage.manifests.first { $0.id == entry.id } }
+    private var items: [WatchSyncManifest.Item] { manifest?.items ?? session.tracks[entry.id] ?? [] }
+    /// Play on the watch when music is already playing there or you're away from the phone.
+    private var playHere: Bool { manifest != nil && (player.isActive || !session.isReachable) }
+
+    var body: some View {
+        let available = Set(manifest.map { storage.availableItems(in: $0).map(\.id) } ?? [])
+        List {
+            VStack(alignment: .leading, spacing: 6) {
+                ZStack(alignment: .bottomTrailing) {
+                    PlaylistCover(id: entry.id, hex: entry.accentHex, size: 92)
+                        .frame(maxWidth: .infinity)
+                    Button { play(shuffle: false) } label: {
+                        Image(systemName: "play.fill").font(.title3).foregroundStyle(.black)
+                            .frame(width: 44, height: 44).background(.green, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .offset(x: -2, y: 14)
+                }
+                Text(entry.name).font(.system(.title3, design: .rounded).weight(.bold)).lineLimit(2)
+                Text("\(entry.count) songs" + (playHere ? " · plays on watch" : "")).font(.caption2).foregroundStyle(.secondary)
+            }
+            .listRowBackground(Color.clear)
+
+            HStack(spacing: 6) {
+                Tile(symbol: "shuffle", label: "Shuffle", on: false) { play(shuffle: true) }
+                downloadTile
+            }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
+
+            if let m = manifest, storage.progress(of: m).done < m.items.count {
+                let p = storage.progress(of: m)
+                VStack(alignment: .leading, spacing: 3) {
+                    ProgressView(value: Double(p.done), total: Double(max(1, p.total))).tint(.green)
+                    Text("Downloading \(p.done) of \(p.total)… keep your iPhone nearby").font(.caption2).foregroundStyle(.secondary)
+                }
+                .listRowBackground(Color.clear)
+            }
+
+            if items.isEmpty {
+                Group {
+                    if session.isReachable { ProgressView() }
+                    else { Text("Open Da Barre on your iPhone to see the songs.").font(.footnote).foregroundStyle(.secondary) }
+                }
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+            }
+            ForEach(items) { i in
+                Button { play(startAt: i.id) } label: {
+                    SongRow(title: i.title, artist: i.artist, downloaded: available.contains(i.id),
+                            playing: player.current?.id == i.id || (!player.isActive && session.phoneNowPlaying.songID == i.id))
+                }
+            }
+        }
+        .navigationTitle(entry.name)
+        .onAppear {
+            if manifest == nil { session.loadTracks(entry.id) }
+            session.loadCovers([entry.id])
+        }
+        .confirmationDialog("Remove the download of “\(entry.name)”?", isPresented: $confirmRemove) {
+            Button("Remove download", role: .destructive) {
+                if player.playlistID == entry.id { player.stop() }
+                storage.remove(playlistID: entry.id)
+            }
+        }
+    }
+
+    @ViewBuilder private var downloadTile: some View {
+        if let m = manifest {
+            let p = storage.progress(of: m)
+            Tile(symbol: p.done == p.total ? "arrow.down.circle.fill" : "arrow.down.circle.dotted",
+                 label: p.done == p.total ? "Downloaded" : "\(p.done)/\(p.total)", on: true) { confirmRemove = true }
+        } else if session.requestedSyncs.contains(entry.id) {
+            Tile(symbol: "arrow.down.circle.dotted", label: "Starting…", on: true) {}
+        } else {
+            Tile(symbol: "arrow.down.circle", label: "Download", on: false) {
+                WKInterfaceDevice.current().play(.start)
+                session.requestSync(entry.id)
+            }
+        }
+    }
+
+    private func play(shuffle: Bool = false, startAt: SongID? = nil) {
+        if playHere, let m = manifest {
+            player.play(m, startAt: startAt, shuffle: shuffle)
+        } else {
+            session.playOnPhone(entry.id, shuffle: shuffle, startAt: startAt)
+        }
+        WatchRouter.shared.page = .nowPlaying
+    }
+}
+
+// MARK: - Storage
+
+struct StorageView: View {
+    @Environment(WatchStorage.self) private var storage
+    @Environment(WatchPlayer.self) private var player
+    @State private var confirmAll = false
+
+    var body: some View {
+        List {
+            ForEach(storage.manifests) { m in
+                let p = storage.progress(of: m)
+                HStack(spacing: 8) {
+                    PlaylistCover(id: m.id, hex: m.accentHex, size: 30)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(m.name).font(.footnote).lineLimit(1)
+                        Text("\(p.done) of \(p.total) songs").font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                .swipeActions {
+                    Button(role: .destructive) {
+                        if player.playlistID == m.id { player.stop() }
+                        storage.remove(playlistID: m.id)
+                    } label: { Label("Remove", systemImage: "trash") }
+                }
+            }
+            Section {
+                Button("Remove all downloads", role: .destructive) { confirmAll = true }
+            } footer: {
+                Text(ByteCountFormatter.string(fromByteCount: storage.usedBytes, countStyle: .file) + " on this watch. Swipe a playlist to remove it.")
+            }
+        }
+        .navigationTitle("Downloads")
+        .confirmationDialog("Remove all downloaded music from this watch?", isPresented: $confirmAll) {
             Button("Remove all", role: .destructive) { player.stop(); storage.removeAll() }
         }
     }
 }
 
-struct WatchPlaylistView: View {
-    @Environment(WatchStorage.self) private var storage
-    @Environment(WatchPlayer.self) private var player
-    @Environment(\.dismiss) private var dismiss
-    let manifest: WatchSyncManifest
-
-    var body: some View {
-        let available = Set(storage.availableItems(in: manifest).map(\.id))
-        List {
-            Section {
-                Button { player.play(manifest); dismiss() } label: { Label("Play", systemImage: "play.fill") }
-                Button { player.play(manifest, shuffle: true); dismiss() } label: { Label("Shuffle", systemImage: "shuffle") }
-            }
-            .disabled(available.isEmpty)
-            Section {
-                ForEach(manifest.items) { item in
-                    Button { player.play(manifest, startAt: item.id); dismiss() } label: {
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(item.title).lineLimit(1)
-                                Text(item.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                            Spacer(minLength: 2)
-                            if !available.contains(item.id) { Image(systemName: "arrow.down.circle.dotted").foregroundStyle(.secondary) }
-                        }
-                    }
-                    .disabled(!available.contains(item.id))
-                }
-            }
-        }
-        .navigationTitle(manifest.name)
-    }
-}
-
-// MARK: - Page 3: From iPhone (choose what to download)
-
-struct SyncFromPhoneView: View {
-    @Environment(WatchSessionManager.self) private var session
-    @Environment(WatchStorage.self) private var storage
-
-    var body: some View {
-        List {
-            if !session.isReachable {
-                Label("Open Da Barre on your iPhone (nearby) to download.", systemImage: "iphone")
-                    .font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
-            }
-            ForEach(session.phonePlaylists) { p in
-                let m = storage.manifests.first { $0.id == p.id }
-                let pending = session.requestedSyncs.contains(p.id)
-                Button {
-                    if m == nil { session.requestSync(p.id) }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: p.id == LibrarySnapshot.likedSongsID ? "heart.fill" : "music.note.list")
-                            .foregroundStyle(accent(p.accentHex))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(p.name).lineLimit(1)
-                            if let m {
-                                let pr = storage.progress(of: m)
-                                Text(pr.done == pr.total ? "Downloaded" : "\(pr.done)/\(pr.total) downloading…").font(.caption2).foregroundStyle(.secondary)
-                            } else {
-                                Text(pending ? "Starting…" : "\(p.songCount) songs").font(.caption2).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer(minLength: 2)
-                        Image(systemName: m != nil ? "checkmark.circle.fill" : pending ? "arrow.down.circle.dotted" : "arrow.down.circle")
-                            .foregroundStyle(m != nil ? .green : .secondary)
-                    }
-                }
-                .disabled(pending || !session.isReachable && m == nil)
-                .swipeActions {
-                    if m != nil {
-                        Button(role: .destructive) { storage.remove(playlistID: p.id) } label: { Label("Remove", systemImage: "trash") }
-                    }
-                }
-            }
-        }
-        .navigationTitle("From iPhone")
-        .onAppear { if session.isReachable { session.refreshPlaylists() } }
-    }
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }

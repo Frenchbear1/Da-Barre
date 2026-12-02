@@ -44,8 +44,7 @@ final class PhoneWatchSession: NSObject {
         if let last = lastSent, last.songID == snap.songID, last.isPlaying == snap.isPlaying, last.isLiked == snap.isLiked,
            abs(last.elapsed(at: Date()) - snap.elapsed) < 2 { return }
         lastSent = snap
-        guard let data = WatchCoding.encode(snap) else { return }
-        try? s.updateApplicationContext([WatchKeys.nowPlaying: data])
+        try? s.updateApplicationContext(nowPlayingPayload())
     }
 
     func sendPlaylistList() {
@@ -109,9 +108,59 @@ final class PhoneWatchSession: NSObject {
             let list = services.library.makeSnapshot().playlists.filter { !$0.isFolder }
             return WatchCoding.encode(list).map { [WatchKeys.playlists: $0] } ?? [:]
         case .requestSync: if let id = message[WatchKeys.value] as? String { syncPlaylist(id) }
+        case .playItem:
+            if let id = message[WatchKeys.value] as? String {
+                if let start = message[WatchKeys.fileSongID] as? String {
+                    let lib = services.library
+                    let ids = id == LibrarySnapshot.likedSongsID ? lib.likedSongIDs : lib.db.songIDs(in: .playlist(id))
+                    let name = id == LibrarySnapshot.likedSongsID ? "Liked Songs" : (lib.db.playlists[id]?.name ?? "Playlist")
+                    player.play(ids, startingAt: ids.firstIndex(of: start) ?? 0,
+                                from: PlaybackSource(kind: id == LibrarySnapshot.likedSongsID ? .liked : .playlist, label: name, reference: id), shuffle: false)
+                } else {
+                    _ = player.playLibraryItem(id: id, shuffle: message[WatchKeys.shuffle] as? Bool ?? false)
+                }
+            }
+        case .playlistTracks:
+            guard let id = message[WatchKeys.value] as? String else { return [:] }
+            let lib = services.library
+            let ids = id == LibrarySnapshot.likedSongsID ? lib.likedSongIDs : lib.db.songIDs(in: .playlist(id))
+            let items = ids.prefix(300).compactMap { lib.song($0) }.map {
+                WatchSyncManifest.Item(id: $0.id, title: $0.title, artist: $0.displayArtist, duration: $0.duration, fileName: $0.id)
+            }
+            var reply: [String: Any] = WatchCoding.encode(items).map { [WatchKeys.tracks: $0] } ?? [:]
+            reply[WatchKeys.value] = id
+            return reply
+        case .covers:
+            guard let ids = message[WatchKeys.value] as? [String] else { return [:] }
+            var out: [String: Data] = [:]
+            for id in ids.prefix(10) {
+                let key = id == LibrarySnapshot.likedSongsID ? nil : services.library.artworkKey(for: .playlist(id))
+                if let key, let data = thumbnail(key, px: 120) { out[id] = data }
+            }
+            return [WatchKeys.covers: out]
+        case .toggleLikeSong: if let id = message[WatchKeys.value] as? String { services.library.toggleLike(id) }
+        case .toggleShuffle: player.toggleShuffle()
+        case .cycleRepeat: player.cycleRepeat()
         }
-        let art = player.currentSong?.artworkKey.flatMap { services.library.artwork.exportWidgetThumbnail($0) }
-        return WatchCoding.encode(player.snapshot(artworkFile: art)).map { [WatchKeys.nowPlaying: $0] } ?? [:]
+        return nowPlayingPayload()
+    }
+
+    /// Now-playing state plus a small cover, shuffle and repeat, for the watch.
+    private func nowPlayingPayload() -> [String: Any] {
+        guard let services else { return [:] }
+        let player = services.player
+        let key = player.currentSong?.artworkKey
+        let art = key.flatMap { services.library.artwork.exportWidgetThumbnail($0) }
+        var d: [String: Any] = WatchCoding.encode(player.snapshot(artworkFile: art)).map { [WatchKeys.nowPlaying: $0] } ?? [:]
+        if let key, let data = thumbnail(key, px: 200) { d[WatchKeys.nowPlayingArt] = data }
+        d[WatchKeys.shuffle] = player.settings.shuffle
+        d[WatchKeys.repeatMode] = player.settings.repeatMode.rawValue
+        return d
+    }
+
+    private func thumbnail(_ key: String, px: Int) -> Data? {
+        guard let name = services?.library.artwork.exportWidgetThumbnail(key, maxPixel: px) else { return nil }
+        return try? Data(contentsOf: AppGroup.widgetArtDirectory.appendingPathComponent(name))
     }
 
     private func refreshState() {

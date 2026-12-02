@@ -61,7 +61,7 @@ public enum LibraryID {
 /// Where the current queue came from; shown as "Playing from ..." and used by CarPlay/widgets.
 public struct PlaybackSource: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Sendable {
-        case songs, album, artist, genre, playlist, folder, diskFolder, liked, recent, mostPlayed, search, watch
+        case songs, album, artist, genre, playlist, folder, diskFolder, liked, recent, mostPlayed, search, watch, free, sounds
     }
     public var kind: Kind
     public var label: String

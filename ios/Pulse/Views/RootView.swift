@@ -17,6 +17,8 @@ struct RootView: View {
                     .tabItem { Label("Home", systemImage: "house.fill") }
                 tab(.library) { LibraryView() }
                     .tabItem { Label("Library", systemImage: "square.stack.fill") }
+                tab(.free) { FreeView() }
+                    .tabItem { Label("Free", systemImage: "gift.fill") }
                 tab(.search) { SearchView() }
                     .tabItem { Label("Search", systemImage: "magnifyingglass") }
                 tab(.settings) { SettingsView() }

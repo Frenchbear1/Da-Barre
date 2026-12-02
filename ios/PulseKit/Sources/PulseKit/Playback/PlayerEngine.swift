@@ -196,6 +196,11 @@ public final class PlayerEngine {
         if let id = currentSongID { load(id, autoplay: wasPlaying, startAt: currentTime) }
     }
 
+    public func isAmbientSound(_ id: SongID) -> Bool {
+        guard let s = library?.song(id) else { return false }
+        return s.rootID == LibraryStore.extraRootID && s.relativePath.hasPrefix("sounds/")
+    }
+
     // MARK: - Downloading free songs
 
     /// True while a free song is downloading before it can start.
@@ -628,6 +633,8 @@ public final class PlayerEngine {
     private func trackEnded() {
         if sleepTimer == .endOfSong { sleepFire(); return }
         if settings.repeatMode == .one, let id = currentSongID { load(id, autoplay: true); return }
+        // Background sounds loop until you pick something else (their files are made to loop seamlessly).
+        if let id = currentSongID, isAmbientSound(id) { load(id, autoplay: true); return }
         guard let id = queue.advance(manual: false, current: currentSongID) else { endOfQueue(); return }
         load(id, autoplay: true)
         onStateChange?(.queue)
@@ -636,6 +643,7 @@ public final class PlayerEngine {
     // MARK: - Crossfade
 
     private func startCrossfade(seconds: TimeInterval) {
+        if let id = currentSongID, isAmbientSound(id) { return }
         guard let library, let nextID = queue.peekNext(current: currentSongID), let song = library.song(nextID),
               let url = library.fileURL(for: song), let file = try? AVAudioFile(forReading: url) else { return }
         _ = queue.advance(manual: false, current: currentSongID)

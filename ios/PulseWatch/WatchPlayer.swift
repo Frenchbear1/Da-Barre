@@ -15,6 +15,9 @@ final class WatchPlayer {
     private(set) var isPlaying = false
     private(set) var playlistName: String?
     private(set) var accentHex = AccentPalette.defaultHex
+    private(set) var playlistID: String?
+    var repeatMode: RepeatMode = .off
+    func cycleRepeat() { repeatMode = repeatMode.next }
     var current: WatchSyncManifest.Item? { queue.indices.contains(index) ? queue[index] : nil }
     var isActive: Bool { current != nil }
 
@@ -40,7 +43,9 @@ final class WatchPlayer {
         queue = items
         index = songID.flatMap { id in items.firstIndex { $0.id == id } } ?? 0
         playlistName = manifest.name
+        playlistID = manifest.id
         accentHex = manifest.accentHex
+        WatchSessionManager.shared.device = .watch
         registerRemoteCommands()
         // watchOS routes long-form audio to Bluetooth; activating may show the system route picker.
         let session = AVAudioSession.sharedInstance()
@@ -80,6 +85,8 @@ final class WatchPlayer {
 
     func setVolume(_ v: Float) { player.volume = max(0, min(1, v)) }
 
+    var elapsed: Double { let t = player.currentTime().seconds; return t.isFinite ? t : 0 }
+
     /// 0...1 through the current song.
     var progress: Double {
         let t = player.currentTime().seconds, d = current?.duration ?? 0
@@ -94,7 +101,7 @@ final class WatchPlayer {
 
     func pause() { player.pause(); isPlaying = false; publish() }
 
-    func next() { advance(autoplay: isPlaying) }
+    func next() { manualSkip = true; advance(autoplay: isPlaying); manualSkip = false }
 
     func previous() {
         if player.currentTime().seconds > 3 { player.seek(to: .zero); publish(); return }
@@ -111,9 +118,12 @@ final class WatchPlayer {
 
     // MARK: Private
 
+    @ObservationIgnored private var manualSkip = false
     private func advance(autoplay: Bool) {
         guard !queue.isEmpty else { return }
-        if index + 1 < queue.count { index += 1; load(autoplay: autoplay) } else { index = 0; load(autoplay: false) }
+        if repeatMode == .one && !manualSkip { load(autoplay: autoplay); return }
+        if index + 1 < queue.count { index += 1; load(autoplay: autoplay) }
+        else { index = 0; load(autoplay: repeatMode == .all && autoplay) }
     }
 
     private func load(autoplay: Bool) {

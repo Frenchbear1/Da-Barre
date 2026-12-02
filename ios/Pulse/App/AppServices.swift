@@ -167,7 +167,7 @@ final class AppCommandHandler: PlaybackCommandHandling {
     func playLibraryItem(id: String, shuffle: Bool) -> Bool { player.playLibraryItem(id: id, shuffle: shuffle) }
 }
 
-enum AppTab: Hashable { case home, library, search, settings }
+enum AppTab: Hashable { case home, library, free, search, settings }
 
 /// Transient UI state shared across screens.
 @MainActor @Observable
