@@ -134,9 +134,10 @@ export function planShare(nodeIds, opt) {
 }
 
 /** Writes the covers the share uses into `dir` (as JPEG files) and adds them to the plan's files. */
-async function gatherCovers(plan, dir) {
+async function gatherCovers(plan, dir, only) {
   try { await N().filesystem.createDirectory(dir); } catch {}
   for (const [key, rel] of plan.covers) {
+    if (only && !only.has(rel)) continue;
     const dest = dir + '/' + rel.split('/').pop();
     try {
       const u = await app.P.coverURL(key, false); if (!u) continue;
@@ -151,14 +152,23 @@ async function gatherCovers(plan, dir) {
 async function saveFolder(plan, dest, onProgress, part) {
   try { await N().filesystem.createDirectory(dest); } catch {}
   // A part carries the whole list (so playlists fill in as each part arrives) but only its own song files.
-  let manifest = plan.manifest, songs = plan.files.filter((f) => f.rel.startsWith('songs/'));
+  let manifest = plan.manifest, songs = plan.files.filter((f) => f.rel.startsWith('songs/')), coverSet = null;
   if (part) {
+    // Each part: only its own songs and their covers. The other songs stay listed by name only (no file, no
+    // cover) so playlists keep their order as the parts arrive. Playlist and folder covers ride in part 1.
     const mine = new Set(part.files.map((f) => f.rel));
-    manifest = { ...plan.manifest, part: { n: part.n, of: part.of }, tracks: Object.fromEntries(Object.entries(plan.manifest.tracks).map(([k, t]) => [k, t.file && !mine.has(t.file) ? (({ file, ...rest }) => rest)(t) : t])) };
+    coverSet = new Set();
+    const tracks = Object.fromEntries(Object.entries(plan.manifest.tracks).map(([k, t]) => {
+      if (t.file && mine.has(t.file)) { if (t.cover && !String(t.cover).startsWith('data:')) coverSet.add(t.cover); return [k, t]; }
+      const { file, cover, ...rest } = t; return [k, rest];
+    }));
+    const first = part.n === 1;
+    const strip = (x) => { if (first) { if (x.cover && !String(x.cover).startsWith('data:')) coverSet.add(x.cover); return x; } const { cover, ...rest } = x; return rest; };
+    manifest = { ...plan.manifest, part: { n: part.n, of: part.of }, tracks, playlists: (plan.manifest.playlists || []).map(strip), folders: (plan.manifest.folders || []).map(strip) };
     songs = part.files;
   }
   await N().filesystem.writeFile(dest + '/manifest.json', JSON.stringify(manifest));
-  await gatherCovers(plan, dest + '/covers');
+  await gatherCovers(plan, dest + '/covers', coverSet);
   try { await N().filesystem.createDirectory(dest + '/songs'); } catch {}
   let i = 0;
   for (const f of songs) {

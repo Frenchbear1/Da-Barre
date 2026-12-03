@@ -1,3 +1,3 @@
-## Da Barre 1.14.0
+## Da Barre 1.14.1
 
-- **Spotify updates:** each time Crate makes a new export, Da Barre updates your linked Spotify playlists. The bell then shows what changed, which new songs you already have, and which ones you don't yet. New Spotify playlists can be added in one click. Find it in Settings › Library.
+- **Sharing in parts:** each part now holds only its own songs and those songs' covers, and its manifest only lists files for that part. Playlist and folder covers come in part 1.
