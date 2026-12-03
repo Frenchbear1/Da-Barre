@@ -4,11 +4,13 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
-node -e "const fs=require('fs');const p='$ROOT/desktop/package.json';const c=JSON.parse(fs.readFileSync(p,'utf8'));c.version='$VERSION';fs.writeFileSync(p,JSON.stringify(c,null,2)+'\\n');"
-sed -i "s/^export const VERSION = '.*';/export const VERSION = '$VERSION';/" "$ROOT/js/core.js"
-cd "$ROOT/desktop"
+cd "$ROOT"
+sed -i "s/^export const VERSION = '.*';/export const VERSION = '$VERSION';/" js/core.js
+cd desktop
+# (relative paths: Git Bash's /d/... paths mean something else to Windows node)
+node -e "const fs=require('fs');const p='package.json';const c=JSON.parse(fs.readFileSync(p,'utf8'));c.version='$VERSION';fs.writeFileSync(p,JSON.stringify(c,null,2)+'\\n');"
 rm -rf app dist bundled && mkdir -p app bundled
-cp -r "$ROOT/index.html" "$ROOT/css" "$ROOT/js" "$ROOT/icons" app/
+cp -r ../index.html ../css ../js ../icons app/
 # iPhone-over-USB tools (from the release workflow), copied next to the app on first use
 if [ -d usbtools ] && ls usbtools/*.exe >/dev/null 2>&1; then mkdir -p bundled/usbtools && cp usbtools/* bundled/usbtools/; echo "Bundled iPhone USB tools"; fi
 node -e "
