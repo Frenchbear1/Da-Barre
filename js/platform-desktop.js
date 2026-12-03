@@ -96,6 +96,8 @@ export function createDesktopPlatform() {
       if (await exists(main)) throw new Error('library.json is damaged');
       return null;
     },
+    async writeDataFile(name, text) { await N().filesystem.writeFile(dataDir + '/' + name, text); },
+    dataFilePath(name) { return (dataDir + '/' + name).replace(/\//g, '\\'); },
     async saveDB(db) {
       if (window.PULSE_COMPANION) return;
       // write a temp file, keep the previous library as library.bak, then swap the new one in
@@ -194,6 +196,7 @@ export function createDesktopPlatform() {
     async deleteTrackFile(t, root) {
       await N().os.trashItem?.(root.path + '/' + t.rel).catch(async () => { await N().filesystem.remove(root.path + '/' + t.rel); });
     },
+    revealFile(path) { N().os.execCommand(`explorer.exe /select,"${String(path).replace(/\//g, '\\')}"`, { background: true }); },
     revealTrack(t, root) { N().os.execCommand(`explorer.exe /select,"${(root.path + '/' + t.rel).replace(/\//g, '\\')}"`, { background: true }); },
 
     // ---- covers ----

@@ -134,6 +134,9 @@ struct TrackMenu: View {
         if let url = library.fileURL(for: song) {
             ShareLink(item: url) { Label("Share File", systemImage: "square.and.arrow.up") }
         }
+        if library.db.songs[song.id] != nil {
+            Button(role: .destructive) { AppServices.shared.hide(song.id) } label: { Label("Hide Song", systemImage: "eye.slash") }
+        }
         if !extra.isEmpty {
             Divider()
             ForEach(extra) { a in Button(role: a.role, action: a.run) { Label(a.title, systemImage: a.systemImage) } }

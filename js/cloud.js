@@ -153,7 +153,7 @@ const fold = (s) => String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').to
 export const fingerprint = (t) => fold(t.title) + '|' + fold(primaryArtist(t.artist || 'Unknown Artist'));
 const enc64 = (obj) => btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
 const dec64 = (b) => { try { return JSON.parse(decodeURIComponent(escape(atob(b)))); } catch { return undefined; } };
-const emptyState = () => ({ likes: {}, plays: {}, lastPlayed: {}, items: {}, settings: {} });
+const emptyState = () => ({ likes: {}, plays: {}, lastPlayed: {}, items: {}, settings: {}, hidden: {}, removed: {} });
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
 function indexSongs() {
@@ -196,6 +196,11 @@ function snapshot(shadow, applied, songs) {
   const own = {}; for (const [id, n] of Object.entries(db.plays)) { const fp = fpOf[id]; if (fp) own[fp] = (own[fp] || 0) + n; }
   for (const [fp, n] of Object.entries(own)) { const mine = Math.max(0, n - (applied[fp] || 0)); if (mine > 0) (s.plays[fp] ||= {})[cloud.device] = mine; }
   for (const [id, t] of Object.entries(db.last)) { const fp = fpOf[id]; if (fp) s.lastPlayed[fp] = Math.max(s.lastPlayed[fp] || 0, t / 1000); }
+  // hidden songs (on/off, last change wins) and songs deleted for good (kept forever)
+  s.hidden ||= {}; s.removed ||= {};
+  for (const [fp, h] of Object.entries(db.hidden || {})) if (shadow.hidden?.[fp]?.on !== true) s.hidden[fp] = { on: true, at: Math.max(now, (h.at || 0) / 1000), title: h.title, artist: h.artist };
+  for (const [fp, h] of Object.entries(shadow.hidden || {})) if (h.on && !db.hidden?.[fp] && !db.removed?.[fp]) s.hidden[fp] = { ...h, on: false, at: now };
+  for (const [fp, r] of Object.entries(db.removed || {})) if (!shadow.removed?.[fp]) s.removed[fp] = { at: (r.at || Date.now()) / 1000, title: r.title, artist: r.artist };
   // playlists and folders
   const seen = new Set();
   const place = (ids, parent) => ids.forEach((lid, i) => {
@@ -237,6 +242,9 @@ function merge(local, remote) {
   for (const [fp, d] of Object.entries(remote.lastPlayed || {})) m.lastPlayed[fp] = Math.max(d, m.lastPlayed[fp] || 0);
   for (const [id, r] of Object.entries(remote.items || {})) if ((m.items[id]?.at ?? -1) < r.at) m.items[id] = r;
   for (const [k, r] of Object.entries(remote.settings || {})) if ((m.settings[k]?.at ?? -1) < r.at) m.settings[k] = r;
+  m.hidden ||= {}; m.removed ||= {};
+  for (const [fp, r] of Object.entries(remote.hidden || {})) if ((m.hidden[fp]?.at ?? -1) < r.at) m.hidden[fp] = r;
+  for (const [fp, r] of Object.entries(remote.removed || {})) if (!m.removed[fp]) m.removed[fp] = r;
   return m;
 }
 function apply(m, applied, songs, local) {
@@ -278,6 +286,26 @@ function apply(m, applied, songs, local) {
     if (JSON.stringify(ch) !== JSON.stringify(f.children)) { f.children = ch; changed = true; }
     for (const c of ch) if (db.nodes[c]) db.nodes[c].parent = f.id;
   }
+  // hidden songs, and songs another device deleted for good (their files go to the Recycle Bin here too)
+  let hiddenChanged = false; const toDelete = [];
+  for (const [fp, h] of Object.entries(m.hidden || {})) {
+    if (h.on && !db.hidden[fp] && !db.removed[fp]) { db.hidden[fp] = { at: Math.round(h.at * 1000), title: h.title, artist: h.artist }; hiddenChanged = true; }
+    if (!h.on && db.hidden[fp] && (local.hidden?.[fp]?.at ?? 0) <= h.at) { delete db.hidden[fp]; hiddenChanged = true; }
+  }
+  for (const [fp, r] of Object.entries(m.removed || {})) {
+    if (db.removed[fp]) continue;
+    db.removed[fp] = { at: Math.round(r.at * 1000), title: r.title, artist: r.artist, file: '' }; hiddenChanged = true;
+    for (const [id, t] of Object.entries(db.tracks).concat(Object.entries(db.parked))) if (lib.fp(t) === fp) toDelete.push(id);
+  }
+  if (hiddenChanged) {
+    applying = true;
+    try {
+      lib.applyHidden();
+      if (toDelete.length) lib.deleteHidden(toDelete).then((n) => n && import('./core.js').then((c) => c.toast(`${n} song${n === 1 ? '' : 's'} you deleted on another device ${n === 1 ? 'was' : 'were'} moved to the Recycle Bin`)));
+      else lib.writeRemovedLog();
+      lib.emit('hiddenchange');
+    } finally { applying = false; }
+  }
   // settings
   let settingsChanged = false;
   // Only when another device changed them (the merged value differs from what this PC has now).
@@ -287,7 +315,7 @@ function apply(m, applied, songs, local) {
   if (fk && fk.value !== local.settings['shared.freesoundKey']?.value) { const v = dec64(fk.value); if (typeof v === 'string' && v !== appRef.S.freesoundKey) { appRef.S.freesoundKey = v; settingsChanged = true; } }
   if (changed) { applying = true; try { lib.save(); lib.emit('nodes'); lib.emit('liked'); } finally { applying = false; } }
   if (settingsChanged) { appRef.saveS(); appRef.onSyncedSettings?.(); }
-  return changed || settingsChanged;
+  return changed || settingsChanged || hiddenChanged;
 }
 let applying = false;
 function removeNode(id) {
@@ -355,7 +383,7 @@ export function initCloud(app) {
   setTimeout(() => cloud.sync(), 2500);
   setInterval(() => cloud.sync(), 60000);
   window.addEventListener('focus', () => cloud.sync());
-  lib.on((what) => { if (!applying && (what === 'nodes' || what === 'liked')) syncSoon(); });
+  lib.on((what) => { if (!applying && (what === 'nodes' || what === 'liked' || what === 'hiddenchange')) syncSoon(); });
   player.on((e) => { if (e === 'track' || e === 'state') { publishNow(true); announce(); } else if (e === 'time') { publishNow(false); announce(false); } if (e === 'played') syncSoon(); });
   wrapPlayer();
   rtConnect();

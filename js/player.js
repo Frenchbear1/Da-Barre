@@ -247,7 +247,9 @@ export const player = {
   },
 
   async load(id, autoplay, startAt = 0) {
-    const t = lib.track(id); if (!t) return;
+    const t = lib.track(id);
+    if (!t) { if (autoplay && (this._skipMissing = (this._skipMissing || 0) + 1) < 50) setTimeout(() => this.next(false), 0); return; }   // hidden or gone: skip it
+    this._skipMissing = 0;
     clearTimeout(this._errT); this.cancelFade();
     this.fromUpNext = this._nextFromUp === id; this._nextFromUp = null; this._wasPaused = false;
     if (t.live || t.ext) return this.loadLive(t, autoplay);

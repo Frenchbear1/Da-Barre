@@ -72,10 +72,12 @@ public struct LibrarySnapshot: Codable, Sendable {
         public var accentHex: String
         public var artworkFile: String?
         public var isFolder: Bool
+        /// The folder it's in (nil = top level), so the watch can show your library as a tree.
+        public var parentID: String?
         public init(id: String, name: String, folderPath: String, songCount: Int, accentHex: String,
-                    artworkFile: String?, isFolder: Bool) {
+                    artworkFile: String?, isFolder: Bool, parentID: String? = nil) {
             self.id = id; self.name = name; self.folderPath = folderPath; self.songCount = songCount
-            self.accentHex = accentHex; self.artworkFile = artworkFile; self.isFolder = isFolder
+            self.accentHex = accentHex; self.artworkFile = artworkFile; self.isFolder = isFolder; self.parentID = parentID
         }
     }
 

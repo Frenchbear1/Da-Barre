@@ -412,7 +412,22 @@ final class CarPlayCoordinator: NSObject {
             self?.updateNowPlayingButtons()
         }
         let lyrics = CPNowPlayingImageButton(image: UIImage(systemName: "quote.bubble")!) { [weak self] _ in self?.showLyrics() }
-        CPNowPlayingTemplate.shared.updateNowPlayingButtons([shuffle, repeatButton, like, lyrics])
+        let hide = CPNowPlayingImageButton(image: UIImage(systemName: "eye.slash")!) { [weak self] _ in self?.confirmHide() }
+        CPNowPlayingTemplate.shared.updateNowPlayingButtons([shuffle, repeatButton, like, hide, lyrics])
+    }
+
+    /// Hide the playing song everywhere (asks first, so a stray tap while driving doesn't lose a song).
+    private func confirmHide() {
+        guard let ic = interface, let song = player.currentSong else { return }
+        let alert = CPAlertTemplate(titleVariants: ["Hide “\(song.title)”?", "Hide this song?"], actions: [
+            CPAlertAction(title: "Hide", style: .destructive) { [weak self] _ in
+                ic.dismissTemplate(animated: true, completion: nil)
+                AppServices.shared.hide(song.id)
+                self?.updateNowPlayingButtons()
+            },
+            CPAlertAction(title: "Cancel", style: .cancel) { _ in ic.dismissTemplate(animated: true, completion: nil) }
+        ])
+        ic.presentTemplate(alert, animated: true, completion: nil)
     }
 
     private func showLyrics() {

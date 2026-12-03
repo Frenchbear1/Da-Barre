@@ -5,6 +5,9 @@ import PulseKit
 /// A browsing category for Freesound.
 struct SoundCategory: Identifiable, Hashable {
     let id: String, name: String, query: String, symbol: String, colors: (String, String)
+    /// Freesound tags every result must have (e.g. "music"), and the shortest length worth listing.
+    var tags: [String] = []
+    var minSeconds = 30
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
     func hash(into h: inout Hasher) { h.combine(id) }
 
@@ -23,6 +26,36 @@ struct SoundCategory: Identifiable, Hashable {
         .init(id: "fan", name: "Fan", query: "fan noise", symbol: "fan.fill", colors: ("#64748b", "#1e293b")),
     ]
     static let search = SoundCategory(id: "search", name: "Sounds", query: "", symbol: "waveform", colors: ("#8b5cf6", "#1e1b4b"))
+
+    /// Music on Freesound (public domain), by style.
+    static let music: [SoundCategory] = [
+        .init(id: "m-piano", name: "Piano", query: "piano", symbol: "pianokeys", colors: ("#f8fafc", "#475569"), tags: ["music"], minSeconds: 45),
+        .init(id: "m-ambient", name: "Ambient", query: "ambient", symbol: "sparkles", colors: ("#818cf8", "#1e1b4b"), tags: ["music"], minSeconds: 60),
+        .init(id: "m-acoustic", name: "Acoustic", query: "acoustic guitar", symbol: "guitars.fill", colors: ("#d97706", "#422006"), tags: ["music"], minSeconds: 45),
+        .init(id: "m-cinematic", name: "Cinematic", query: "cinematic orchestral", symbol: "film.fill", colors: ("#ef4444", "#450a0a"), tags: ["music"], minSeconds: 45),
+        .init(id: "m-electronic", name: "Electronic", query: "electronic", symbol: "bolt.fill", colors: ("#22d3ee", "#083344"), tags: ["music"], minSeconds: 45),
+        .init(id: "m-beats", name: "Beats", query: "beat drums", symbol: "metronome.fill", colors: ("#f472b6", "#500724"), tags: ["music"], minSeconds: 30),
+        .init(id: "m-jazz", name: "Jazz", query: "jazz", symbol: "music.quarternote.3", colors: ("#fbbf24", "#451a03"), tags: ["music"], minSeconds: 45),
+        .init(id: "m-classical", name: "Classical", query: "classical", symbol: "music.note.house.fill", colors: ("#a3a3a3", "#262626"), tags: ["music"], minSeconds: 45),
+        .init(id: "m-rock", name: "Rock", query: "rock guitar", symbol: "hifispeaker.fill", colors: ("#dc2626", "#1c1917"), tags: ["music"], minSeconds: 30),
+        .init(id: "m-chill", name: "Chill", query: "chill relaxing", symbol: "leaf.fill", colors: ("#34d399", "#022c22"), tags: ["music"], minSeconds: 45),
+        .init(id: "m-meditation", name: "Meditation", query: "meditation", symbol: "figure.mind.and.body", colors: ("#c084fc", "#3b0764"), tags: ["music"], minSeconds: 60),
+        .init(id: "m-loops", name: "Loops", query: "loop", symbol: "repeat", colors: ("#60a5fa", "#172554"), tags: ["music"], minSeconds: 8),
+    ]
+
+    /// Short sound effects, by kind.
+    static let effects: [SoundCategory] = [
+        .init(id: "fx-nature", name: "Nature", query: "nature", symbol: "leaf.fill", colors: ("#4ade80", "#052e16"), minSeconds: 1),
+        .init(id: "fx-animals", name: "Animals", query: "animal", symbol: "pawprint.fill", colors: ("#fb923c", "#431407"), minSeconds: 1),
+        .init(id: "fx-city", name: "City & traffic", query: "city traffic", symbol: "building.2.fill", colors: ("#94a3b8", "#0f172a"), minSeconds: 1),
+        .init(id: "fx-home", name: "Around the house", query: "household", symbol: "house.fill", colors: ("#f59e0b", "#451a03"), minSeconds: 1),
+        .init(id: "fx-water", name: "Water", query: "water splash", symbol: "drop.fill", colors: ("#38bdf8", "#082f49"), minSeconds: 1),
+        .init(id: "fx-people", name: "People & crowds", query: "crowd", symbol: "person.3.fill", colors: ("#e879f9", "#4a044e"), minSeconds: 1),
+        .init(id: "fx-ui", name: "Clicks & beeps", query: "beep notification", symbol: "bell.fill", colors: ("#a78bfa", "#2e1065"), minSeconds: 0),
+        .init(id: "fx-machines", name: "Machines", query: "machine engine", symbol: "gearshape.2.fill", colors: ("#71717a", "#18181b"), minSeconds: 1),
+        .init(id: "fx-impacts", name: "Hits & whooshes", query: "whoosh impact", symbol: "burst.fill", colors: ("#f87171", "#450a0a"), minSeconds: 0),
+        .init(id: "fx-voice", name: "Voices", query: "voice", symbol: "waveform.and.mic", colors: ("#2dd4bf", "#042f2e"), minSeconds: 1),
+    ]
 }
 
 /// Freesound sounds you play and download. Downloads live in Application Support (kept, not backed up);

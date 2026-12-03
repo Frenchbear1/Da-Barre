@@ -44,8 +44,10 @@ public struct WatchBrowseRow: Codable, Sendable, Identifiable, Hashable {
     public var title: String
     public var subtitle: String
     public var count: Int
-    public init(id: String, title: String, subtitle: String, count: Int = 0) {
-        self.id = id; self.title = title; self.subtitle = subtitle; self.count = count
+    /// A song whose cover stands for this row (an album's or artist's first song).
+    public var art: String?
+    public init(id: String, title: String, subtitle: String, count: Int = 0, art: String? = nil) {
+        self.id = id; self.title = title; self.subtitle = subtitle; self.count = count; self.art = art
     }
 }
 
@@ -80,6 +82,9 @@ public struct WatchPrefs: Codable, Sendable, Equatable {
     public var showShuffleDownloads = true
     public var showSongCounts = true
     public var crownVolume = true
+    /// Library tabs, in the order you arranged them (drag them in Settings › Apple Watch on the iPhone).
+    public var tabOrder: [String] = WatchPrefs.defaultTabs
+    public static let defaultTabs = ["library", "liked", "songs", "albums", "artists", "genres"]
 
     public init() {}
 
@@ -95,6 +100,9 @@ public struct WatchPrefs: Codable, Sendable, Equatable {
         showShuffleDownloads = (try? c.decode(Bool.self, forKey: .showShuffleDownloads)) ?? d.showShuffleDownloads
         showSongCounts = (try? c.decode(Bool.self, forKey: .showSongCounts)) ?? d.showSongCounts
         crownVolume = (try? c.decode(Bool.self, forKey: .crownVolume)) ?? d.crownVolume
+        let order = (try? c.decode([String].self, forKey: .tabOrder)) ?? d.tabOrder
+        // keep every tab exactly once, even if a newer/older app knows other ones
+        tabOrder = order.filter { Self.defaultTabs.contains($0) } + Self.defaultTabs.filter { !order.contains($0) }
     }
 }
 
@@ -127,6 +135,8 @@ public enum WatchCommand: String, Codable, Sendable {
     case browseGroup
     /// value: [song ids], WatchKeys.fileSongID: the one to start with - play them on the phone.
     case playSongs
+    /// value: song id - hide it everywhere (the phone keeps the list and tells your other devices).
+    case hideSong
 }
 
 /// One playlist copied to the watch for offline playback.

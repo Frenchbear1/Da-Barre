@@ -98,9 +98,27 @@ final class PhoneWatchSession: NSObject {
         let lib = services.library
         let liked = LibrarySnapshot.PlaylistSummary(id: LibrarySnapshot.likedSongsID, name: "Liked Songs", folderPath: "",
                                                     songCount: lib.likedSongIDs.count, accentHex: "#ff4f8b", artworkFile: nil, isFolder: false)
-        if let data = WatchCoding.encode([liked] + lib.makeSnapshot().playlists.filter { !$0.isFolder && $0.id != LibrarySnapshot.likedSongsID }) {
+        if let data = WatchCoding.encode([liked] + libraryTree()) {
             s.sendMessage([WatchKeys.playlists: data], replyHandler: nil, errorHandler: nil)
         }
+    }
+
+    /// Your library as the watch shows it: every folder and playlist in order, each knowing its folder.
+    func libraryTree() -> [LibrarySnapshot.PlaylistSummary] {
+        guard let lib = services?.library else { return [] }
+        var out: [LibrarySnapshot.PlaylistSummary] = []
+        func walk(_ items: [LibraryItemID], parent: String?) {
+            for item in items {
+                let name = lib.db.name(of: item)
+                guard !name.isEmpty else { continue }
+                let art = lib.artworkKey(for: item)
+                out.append(.init(id: item.rawID, name: name, folderPath: "", songCount: lib.db.songIDs(in: item).count,
+                                 accentHex: lib.accentHex(forArtwork: art), artworkFile: nil, isFolder: item.isFolder, parentID: parent))
+                if case .folder(let fid) = item { walk(lib.db.children(of: fid), parent: fid) }
+            }
+        }
+        walk(lib.db.rootItems, parent: nil)
+        return out
     }
 
     /// Copy a playlist to the watch. Large lossless files are converted to AAC first: watch storage
@@ -171,7 +189,9 @@ final class PhoneWatchSession: NSObject {
                 let parts = k.components(separatedBy: "\u{1F}")
                 groups[k, default: (parts[0], parts.count > 1 ? parts[1] : "", 0)].n += 1
             }
-            return groups.map { WatchBrowseRow(id: $0.key, title: $0.value.title, subtitle: $0.value.sub, count: $0.value.n) }
+            var art: [String: SongID] = [:]
+            for s in songs where s.artworkKey != nil { if let k = Self.groupKey(kind, s), art[k] == nil { art[k] = s.id } }
+            return groups.map { WatchBrowseRow(id: $0.key, title: $0.value.title, subtitle: $0.value.sub, count: $0.value.n, art: art[$0.key]) }
                 .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         }
     }
@@ -198,8 +218,7 @@ final class PhoneWatchSession: NSObject {
         case .setVolume: break   // Da Barre's own volume only changes when you move it on the iPhone
         case .playPlaylist: if let id = message[WatchKeys.value] as? String { _ = player.playLibraryItem(id: id, shuffle: false) }
         case .listPlaylists:
-            let list = services.library.makeSnapshot().playlists.filter { !$0.isFolder }
-            return WatchCoding.encode(list).map { [WatchKeys.playlists: $0] } ?? [:]
+            return WatchCoding.encode(libraryTree()).map { [WatchKeys.playlists: $0] } ?? [:]
         case .requestSync: if let id = message[WatchKeys.value] as? String { syncPlaylist(id) }
         case .playItem:
             if let id = message[WatchKeys.value] as? String {
@@ -236,13 +255,19 @@ final class PhoneWatchSession: NSObject {
         case .covers:
             guard let ids = message[WatchKeys.value] as? [String] else { return [:] }
             var out: [String: Data] = [:]
-            for id in ids.prefix(4) {
-                // A song id asks for that song's cover, big (what the watch plays itself); otherwise a playlist tile.
+            for id in ids.prefix(6) {
+                // "t:<song id>": a small tile of that song's cover (rows and grids)
+                if id.hasPrefix("t:"), let song = services.library.song(String(id.dropFirst(2))) {
+                    if let key = song.artworkKey, let data = thumbnail(key, px: 160, limit: 9_000) { out[id] = data }
+                    continue
+                }
+                // A song id asks for that song's cover, big (what the watch plays itself); otherwise a playlist/folder tile.
                 if let song = services.library.song(id) {
                     if let key = song.artworkKey, let data = thumbnail(key, px: 448, limit: 48_000) { out[id] = data }
                     continue
                 }
-                let key = id == LibrarySnapshot.likedSongsID ? nil : services.library.artworkKey(for: .playlist(id))
+                let lib = services.library
+                let key = id == LibrarySnapshot.likedSongsID ? nil : (lib.db.folders[id] != nil ? lib.artworkKey(for: .folder(id)) : lib.artworkKey(for: .playlist(id)))
                 if let key, let data = thumbnail(key, px: 220, limit: 14_000) { out[id] = data }
             }
             return [WatchKeys.covers: out]
@@ -268,6 +293,7 @@ final class PhoneWatchSession: NSObject {
             player.play(ids, startingAt: start, from: PlaybackSource(kind: .watch, label: "From your watch"), shuffle: false)
         case .toggleShuffle: player.toggleShuffle()
         case .cycleRepeat: player.cycleRepeat()
+        case .hideSong: if let id = message[WatchKeys.value] as? String { services.hide(id) }
         }
         return nowPlayingPayload()
     }

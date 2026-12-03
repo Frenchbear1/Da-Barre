@@ -148,12 +148,18 @@ async function gatherCovers(plan, dir) {
 }
 
 /** Writes the share as a plain folder: manifest.json first (so the iPhone knows what's coming), then covers and songs. */
-async function saveFolder(plan, dest, onProgress) {
+async function saveFolder(plan, dest, onProgress, part) {
   try { await N().filesystem.createDirectory(dest); } catch {}
-  await N().filesystem.writeFile(dest + '/manifest.json', JSON.stringify(plan.manifest));
+  // A part carries the whole list (so playlists fill in as each part arrives) but only its own song files.
+  let manifest = plan.manifest, songs = plan.files.filter((f) => f.rel.startsWith('songs/'));
+  if (part) {
+    const mine = new Set(part.files.map((f) => f.rel));
+    manifest = { ...plan.manifest, part: { n: part.n, of: part.of }, tracks: Object.fromEntries(Object.entries(plan.manifest.tracks).map(([k, t]) => [k, t.file && !mine.has(t.file) ? (({ file, ...rest }) => rest)(t) : t])) };
+    songs = part.files;
+  }
+  await N().filesystem.writeFile(dest + '/manifest.json', JSON.stringify(manifest));
   await gatherCovers(plan, dest + '/covers');
   try { await N().filesystem.createDirectory(dest + '/songs'); } catch {}
-  const songs = plan.files.filter((f) => f.rel.startsWith('songs/'));
   let i = 0;
   for (const f of songs) {
     onProgress?.(++i, songs.length);
@@ -310,6 +316,7 @@ export function shareDialog(preselect = []) {
       <label><input type="checkbox" data-o="folders" checked> Keep folders</label>
       <label title="Equalizer, crossfade, speed, volume leveler"><input type="checkbox" data-o="settings" checked> Sound settings</label>
       <label title="Untick to send every song again, e.g. if you deleted some on your phone"><input type="checkbox" data-o="skip" checked> Skip songs already on my iPhone</label>
+      ${app.isDesktop ? `<label title="Big libraries can be too much for Apple Devices in one go: save several smaller folders and drag them in one at a time">Save folder: <select data-split><option value="0">all in one</option><option value="300">in parts of 300 songs</option><option value="500" ${lib.allTracks.length > 1500 ? 'selected' : ''}>in parts of 500 songs</option><option value="1000">in parts of 1,000 songs</option><option value="2000">in parts of 2,000 songs</option></select></label>` : ''}
     </div>
     <div class="sh-phone"></div>
     <div class="sh-status"></div>
@@ -384,8 +391,26 @@ export function shareDialog(preselect = []) {
         const plan = planShare(ids, { ...o, skip: skipFn(o) });
         const folderName = shareName(plan.pls).replace(/\.zip$/, '');
         const downloads = (await N().os.getPath('downloads')).replace(/\\/g, '/');
-        let dest = downloads + '/' + folderName, k = 2;
-        while (true) { try { await N().filesystem.getStats(dest); dest = `${downloads}/${folderName} (${k++})`; } catch { break; } }
+        const free = async (name) => { let d = downloads + '/' + name, k = 2; while (true) { try { await N().filesystem.getStats(d); d = `${downloads}/${name} (${k++})`; } catch { return d; } } };
+        const size = +(m.querySelector('[data-split]')?.value || 0);
+        const songFiles = plan.files.filter((f) => f.rel.startsWith('songs/'));
+        if (size && songFiles.length > size) {
+          const of = Math.ceil(songFiles.length / size), made = [];
+          for (let n = 1; n <= of; n++) {
+            const files = songFiles.slice((n - 1) * size, n * size);
+            const dest = await free(`${folderName} - part ${n} of ${of}`);
+            await saveFolder({ ...plan, files: [...plan.files.filter((f) => !f.rel.startsWith('songs/'))] }, dest, (i, t) => { st.textContent = `Part ${n} of ${of}: copying songs ${i} of ${t}…`; }, { n, of, files });
+            made.push(dest);
+          }
+          remember(plan.ids);
+          st.innerHTML = `<b>Saved ${of} folders in Downloads ✓</b> ${songFiles.length} songs, about ${size.toLocaleString()} per folder.
+            <ol class="sh-steps"><li>Open <b>Apple Devices</b>, click your iPhone, then <b>Files</b>.</li><li>Drag <b>part 1</b> onto <b>Da Barre</b> and wait for it to finish copying.</li><li>Then the next part, and so on. Da Barre adds each part as it arrives; the playlists fill in as the songs land.</li></ol>
+            <button class="pill sm" data-show>${ico('folder')}Show folders</button>`;
+          st.querySelector('[data-show]').onclick = () => N().os.execCommand(`explorer "${downloads.replace(/\//g, '\\')}"`, { background: true });
+          N().os.execCommand(`explorer /select,"${made[0].replace(/\//g, '\\')}"`, { background: true }).catch(() => {});
+          return;
+        }
+        const dest = await free(folderName);
         await saveFolder(plan, dest, (i, n) => { st.textContent = `Copying songs ${i} of ${n}…`; });
         remember(plan.ids);
         st.innerHTML = `<b>Saved “${esc(dest.split('/').pop())}” in Downloads ✓</b> ${plan.pls.length} playlist${plan.pls.length === 1 ? '' : 's'}, ${plan.files.length} song file${plan.files.length === 1 ? '' : 's'}.

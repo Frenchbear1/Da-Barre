@@ -1,6 +1,4 @@
-## Da Barre 1.12.0
+## Da Barre 1.13.0
 
-- **Lightweight again, with the good window.** Da Barre for Windows is now built with Tauri (like Quill). It uses the Edge engine already in Windows, so it's a small download and starts fast.
-- **The window keeps what 1.11 got right.** Windows draws the rounded corners and shadow. Drag the top bar to move the window, drag it to an edge or corner to snap, or to the top to maximize. Double-click the bar to maximize, use Win + arrow keys, and resize from any edge.
-- Your library, playlists and settings carry over.
-- **Install with DaBarre-Setup.exe.** It replaces 1.11 (and the older single-file version) and keeps your shortcuts working. DaBarre.exe is a single portable file that needs no install.
+- **Hide songs you don't want** (⋯ › Hide this song). They stop playing everywhere, including your iPhone, CarPlay and watch. Settings › Library › Hidden songs can delete the files for good, and Da Barre remembers them so new copies stay hidden.
+- **Share in parts:** Save folder can split a big library into folders of 300 to 2,000 songs for Apple Devices. The playlist header also blends in when you scroll.

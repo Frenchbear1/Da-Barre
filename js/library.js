@@ -7,6 +7,9 @@ import { hashStr, hashBytes, pool, processCover, debounce, norm, sortKey, uid, c
 export const ARTIST_SEP_SRC = '\\s*(;|,| / | feat\\.? | ft\\.? | featuring | & | x (?!feat|ft|featuring|& ))\\s*';
 export const splitArtists = (a) => String(a || '').split(new RegExp(ARTIST_SEP_SRC, 'i')).filter((_, i) => i % 2 === 0).map((x) => x.trim()).filter(Boolean);
 export const primaryArtist = (a) => splitArtists(a)[0] || '';
+const foldFP = (s) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** Same song on every device: folded title + first artist (matches cloud.js / iOS CloudSync.fingerprint). */
+export const songFP = (t) => foldFP(t.title) + '|' + foldFP(primaryArtist(t.artist || 'Unknown Artist'));
 export const albumKeyOf = (t) => norm(t.albumArtist || t.compArtist || primaryArtist(t.artist) || 'Unknown Artist') + '\u0001' + norm(t.album || 'Unknown Album');
 export const lib = {
   db: null, P: null,
@@ -21,7 +24,8 @@ export const lib = {
     let db = {};
     // A failed read is not a first run: never let an empty library overwrite the real one.
     try { db = (await P.loadDB()) || {}; } catch (e) { console.error('library load failed', e); this.readOnly = true; }
-    this.db = Object.assign({ v: 1, roots: [], tracks: {}, lyrics: {}, covers: {}, nodes: {}, rootNodes: [], liked: {}, plays: {}, last: {}, history: [], session: null }, db);
+    this.db = Object.assign({ v: 1, roots: [], tracks: {}, lyrics: {}, covers: {}, nodes: {}, rootNodes: [], liked: {}, plays: {}, last: {}, history: [], session: null, hidden: {}, parked: {}, removed: {} }, db);
+    this.applyHidden(false);
     this.reindex();
   },
   save: null,
@@ -170,10 +174,55 @@ export const lib = {
     this._upgrading = false;
   },
   async gcCovers() {
-    const used = new Set(Object.values(this.db.tracks).map((t) => t.cover).filter(Boolean));
+    const used = new Set([...Object.values(this.db.tracks), ...Object.values(this.db.parked || {})].map((t) => t.cover).filter(Boolean));
     for (const n of Object.values(this.db.nodes)) if (n.cover) used.add(n.cover);
     for (const k of Object.keys(this.db.covers)) if (!used.has(k)) { delete this.db.covers[k]; this.coverJobs.delete(k); try { await this.P.deleteCover(k); } catch {} }
   },
+  // ----- hidden songs ("don't play this"): kept out of everything, on every device -----
+  // db.hidden: fingerprint -> { at, title, artist }   songs you hid (synced with your account)
+  // db.removed: fingerprint -> { at, title, artist, file }   songs you deleted for good; a new copy is hidden on arrival
+  // db.parked: id -> track   hidden songs' entries, kept so a rescan knows the file and Unhide brings it straight back
+  fp(t) { return songFP(t); },
+  isHiddenFP(fp) { return !!(this.db.hidden[fp] || this.db.removed[fp]); },
+  hiddenCount() { return Object.keys(this.db.parked).length; },
+  applyHidden(emit = true) {
+    let moved = false;
+    for (const [id, t] of Object.entries(this.db.tracks)) if (this.isHiddenFP(songFP(t))) { this.db.parked[id] = t; delete this.db.tracks[id]; moved = true; }
+    for (const [id, t] of Object.entries(this.db.parked)) if (!this.isHiddenFP(songFP(t))) { this.db.tracks[id] = t; delete this.db.parked[id]; moved = true; }
+    if (moved && emit) { this.reindex(); this.save?.(); this.emit('hidden'); }
+    return moved;
+  },
+  hide(ids, on = true) {
+    const now = Date.now();
+    for (const id of ids) {
+      const t = this.db.tracks[id] || this.db.parked[id]; if (!t || t.ext) continue;
+      const fp = songFP(t);
+      if (on) this.db.hidden[fp] = { at: now, title: t.title || t.name, artist: t.artist || '' };
+      else { delete this.db.hidden[fp]; delete this.db.removed[fp]; }
+    }
+    this.applyHidden(); this.emit('hiddenchange');
+  },
+  /** Delete the hidden songs' files (Recycle Bin on Windows) and remember them, so a new copy is hidden on arrival. */
+  async deleteHidden(ids = Object.keys(this.db.parked)) {
+    const now = Date.now(); let n = 0;
+    for (const id of ids) {
+      const t = this.db.parked[id]; if (!t) continue;
+      const root = this.db.roots.find((r) => r.id === t.root);
+      try { await this.P.deleteTrackFile(t, root); n++; } catch (e) { console.warn('delete', t.rel, e); continue; }
+      const fp = songFP(t);
+      this.db.removed[fp] = { at: now, title: t.title || t.name, artist: t.artist || '', file: (root?.path ? root.path + '/' : '') + (t.rel || t.name || '') };
+      delete this.db.hidden[fp]; delete this.db.parked[id];
+      delete this.db.lyrics[id]; delete this.db.liked[id]; delete this.db.plays[id]; delete this.db.last[id];
+      for (const nd of Object.values(this.db.nodes)) if (nd.tracks) nd.tracks = nd.tracks.filter((x) => x !== id);
+    }
+    await this.gcCovers(); await this.saveNow(); await this.writeRemovedLog(); this.emit('hiddenchange');
+    return n;
+  },
+  /** PulseData/removed-songs.json: everything you deleted, so you (and the app) know what not to bring back. */
+  async writeRemovedLog() {
+    try { await this.P.writeDataFile?.('removed-songs.json', JSON.stringify(Object.entries(this.db.removed).map(([fp, r]) => ({ fingerprint: fp, ...r, deleted: new Date(r.at).toISOString() })).sort((a, b) => b.at - a.at), null, 2)); } catch {}
+  },
+
   removeTracks(ids) {
     const set = new Set(ids);
     for (const id of ids) { delete this.db.tracks[id]; delete this.db.lyrics[id]; delete this.db.liked[id]; delete this.db.plays[id]; delete this.db.last[id]; }
@@ -188,7 +237,11 @@ export const lib = {
     let lastFlush = 0; const idle = window.requestIdleCallback || ((f) => setTimeout(f, 50));
     const flush = () => { if (Date.now() - lastFlush < 4000) return; lastFlush = Date.now(); idle(() => { this.reindex(true); this.save(); }, { timeout: 2000 }); };
     await pool(stubs, this.P.kind === 'web' ? 3 : 6, async (s) => {
-      try { if (commit) await commit(s); const t = await this.parseInto(s); this.db.tracks[t.id] = t; if (t.cover) this.emit('cover', { id: t.id, key: t.cover }); }
+      try {
+        if (commit) await commit(s); const t = await this.parseInto(s);
+        if (this.isHiddenFP(songFP(t))) { this.db.parked[t.id] = t; delete this.db.tracks[t.id]; }
+        else { this.db.tracks[t.id] = t; if (t.cover) this.emit('cover', { id: t.id, key: t.cover }); }
+      }
       catch (e) { console.warn('parse failed', s.rel, e); }
       st.done++; this.emit('scan', st); flush();
     });
@@ -210,11 +263,12 @@ export const lib = {
       const stubs = await this.P.listRoot(root);
       const have = new Set(stubs.map((s) => s.id));
       const gone = Object.values(this.db.tracks).filter((t) => t.root === root.id && !have.has(t.id)).map((t) => t.id);
+      for (const t of Object.values(this.db.parked)) if (t.root === root.id && !have.has(t.id)) delete this.db.parked[t.id];
       for (const s of stubs) { const t = this.db.tracks[s.id]; if (t) { t.lrc = s.lrc; if (s.lrc) t.hasLyrics = true; if (s.folderArt) t.folderArt = s.folderArt; } }
       if (gone.length) { this.removeTracks(gone); await this.gcCovers(); }
       const now = Date.now(), ready = [];
       // 1) new files: only read once they've stopped changing (downloaders add tags/cover after the audio)
-      await pool(stubs.filter((s) => !this.db.tracks[s.id]), 8, async (s) => {
+      await pool(stubs.filter((s) => !this.db.tracks[s.id] && !this.db.parked[s.id]), 8, async (s) => {
         const st = await this.P.stat(s).catch(() => null); if (!st) return;
         s.mtime = st.mtime; s.size = st.size;
         if (now - st.mtime < this.STABLE_MS) retryLater = true; else ready.push(s);

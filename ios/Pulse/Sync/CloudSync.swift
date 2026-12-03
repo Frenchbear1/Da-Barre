@@ -87,6 +87,10 @@ final class CloudSync {
         var lastPlayed: [String: Double] = [:]
         var items: [String: Item] = [:]
         var settings: [String: Setting] = [:]
+        /// Hidden songs (on/off, last change wins) and songs deleted for good (kept forever). Optional so older states decode.
+        struct HiddenStamp: Codable, Equatable { var on: Bool?; var at: Double; var title: String?; var artist: String? }
+        var hidden: [String: HiddenStamp]?
+        var removed: [String: HiddenStamp]?
     }
 
     /// Settings that travel: (defaults, key).
@@ -174,6 +178,7 @@ final class CloudSync {
         var merged = Self.merge(local: local, remote: kvsState ?? State(), me: me)
         if let accountState { merged = Self.merge(local: merged, remote: accountState, me: me) }
         if merged != local || merged.settings != local.settings { apply(merged, byFP: byFP, applied: &applied) }
+        applyHidden(merged)
 
         cloudPlaylists = merged.items.filter { !$0.value.deleted && !$0.value.folder }
             .map { (id: $0.key, name: $0.value.name, songs: $0.value.songs?.count ?? 0) }
@@ -192,6 +197,20 @@ final class CloudSync {
         }
         lastSync = Date()
         UserDefaults.standard.set(lastSync, forKey: "icloud.lastSync")
+    }
+
+    /// Hidden songs from your other devices; songs they deleted for good are deleted here too.
+    private func applyHidden(_ m: State) {
+        guard let library = services?.library else { return }
+        let hid: [String: HiddenSongs.Entry] = (m.hidden ?? [:]).reduce(into: [:]) { out, kv in
+            if kv.value.on == true { out[kv.key] = .init(at: Date(timeIntervalSince1970: kv.value.at), title: kv.value.title ?? "", artist: kv.value.artist ?? "") }
+        }
+        var rem = library.hidden.removed
+        for (fp, r) in m.removed ?? [:] where rem[fp] == nil {
+            rem[fp] = .init(at: Date(timeIntervalSince1970: r.at), title: r.title ?? "", artist: r.artist ?? "")
+        }
+        let n = library.applySyncedHidden(hidden: hid, removed: rem)
+        if n > 0 { services?.ui.toast = n == 1 ? "1 song you deleted on another device was deleted here too" : "\(n) songs you deleted on another device were deleted here too" }
     }
 
     /// The same playlist or folder made on two devices before they were linked (say on Windows and here):
@@ -241,6 +260,20 @@ final class CloudSync {
     private func snapshot(_ db: LibraryDatabase, shadow: State, byFP: [String: [SongID]], fpOf: [SongID: String], applied: [String: Int]) -> State {
         let now = Date().timeIntervalSince1970
         var s = State()
+
+        // Hidden / deleted for good
+        if let h = services?.library.hidden {
+            var hid = shadow.hidden ?? [:]
+            for (fp, e) in h.hidden where hid[fp]?.on != true {
+                hid[fp] = .init(on: true, at: max(now, e.at.timeIntervalSince1970), title: e.title, artist: e.artist)
+            }
+            for (fp, e) in shadow.hidden ?? [:] where e.on == true && h.hidden[fp] == nil && h.removed[fp] == nil {
+                hid[fp] = .init(on: false, at: now, title: e.title, artist: e.artist)
+            }
+            var rem = shadow.removed ?? [:]
+            for (fp, e) in h.removed where rem[fp] == nil { rem[fp] = .init(on: nil, at: e.at.timeIntervalSince1970, title: e.title, artist: e.artist) }
+            s.hidden = hid; s.removed = rem
+        }
 
         let c = choices
         // Likes
@@ -346,6 +379,12 @@ final class CloudSync {
         for (fp, d) in remote.lastPlayed { m.lastPlayed[fp] = max(d, m.lastPlayed[fp] ?? 0) }
         for (id, r) in remote.items where (m.items[id]?.at ?? -1) < r.at { m.items[id] = r }
         for (k, r) in remote.settings where (m.settings[k]?.at ?? -1) < r.at { m.settings[k] = r }
+        var hid = m.hidden ?? [:]
+        for (fp, r) in remote.hidden ?? [:] where (hid[fp]?.at ?? -1) < r.at { hid[fp] = r }
+        var rem = m.removed ?? [:]
+        for (fp, r) in remote.removed ?? [:] where rem[fp] == nil { rem[fp] = r }
+        m.hidden = hid.isEmpty && m.hidden == nil && remote.hidden == nil ? nil : hid
+        m.removed = rem.isEmpty && m.removed == nil && remote.removed == nil ? nil : rem
         return m
     }
 

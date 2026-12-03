@@ -252,6 +252,16 @@ final class AppServices {
         Task { await library.saveNow() }
     }
 
+    /// Hide a song everywhere (library, playlists, shuffle, CarPlay, watch, your other devices); skips it if it's playing.
+    func hide(_ id: SongID) {
+        let title = library.song(id)?.title ?? "Song"
+        let playing = player.currentSong?.id == id
+        library.setHidden([id], true)
+        if playing { player.next() }
+        ui.toast = "Hidden: “\(title)” won’t play anywhere"
+        CloudSync.shared.sync()
+    }
+
     func didBecomeActive() {
         widgets.publish(player.snapshot(artworkFile: nil), reloadTimelines: false)
         RemoteControl.shared.connect()

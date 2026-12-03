@@ -212,7 +212,7 @@ final class Account: NSObject {
     static func nowPlayingState(_ p: PlayerEngine) -> [String: Any] {
         let lib = LibraryStore.shared
         let s = p.currentSong
-        let nextIDs = p.queue.upNext + p.queue.upcoming(max: 150).map(\.id)
+        let nextIDs = p.queue.upNext + p.queue.upcoming(max: 150).map { $0.id }
         let next = nextIDs.prefix(150).compactMap { lib.db.songs[$0] }.map { CloudSync.fingerprint($0) }
         let fp: Any = s.map { CloudSync.fingerprint($0) } ?? NSNull()
         return ["fp": fp, "title": s?.title ?? "", "artist": s?.displayArtist ?? "", "position": p.currentTime,

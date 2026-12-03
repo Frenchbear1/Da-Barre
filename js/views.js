@@ -26,6 +26,7 @@ const isCurSource = (src) => player.source && src && player.source.type === src.
 // Virtualized track list
 // =====================================================================
 export function trackList(ids, o = {}) {
+  ids = ids.filter((i) => lib.track(i));   // hidden songs never show
   const src = o.source || { type: 'list', label: 'Songs' };
   const showAlbum = o.album !== false; const showAdded = !!o.added;
   const wrap = h(`<div class="tlist ${showAlbum ? '' : 'no-album'}"></div>`);
@@ -262,6 +263,7 @@ export function trackMenu(ids, at, ctx = {}) {
     t.ext && { label: 'Download to this device', icon: 'download', action: async () => { const S = await import('./save.js'); for (const i of ids) { const x = lib.track(i); if (x?.ext) await S.downloadFree(x); } } },
     one && t.link && { label: 'Open source page', icon: 'ext', action: () => app.P.openURL?.(t.link) },
     one && app.isDesktop && !t.ext && { label: 'Show in File Explorer', icon: 'folder', action: () => app.P.revealTrack(t, lib.db.roots.find((r) => r.id === t.root)) },
+    !t.ext && { label: one ? 'Hide this song' : `Hide ${ids.length} songs`, icon: 'hide', action: () => { const cur = player.track && ids.includes(player.track.id); lib.hide(ids, true); if (cur) player.next(); toast(one ? `Hidden: “${t.title}” won’t play anywhere` : `${ids.length} songs hidden`, 2600); refresh(); } },
     ctx.playlist && '-',
     ctx.playlist && { label: 'Remove from this playlist', icon: 'x', action: () => { lib.removeFromPlaylist(ctx.playlist, ctx.indices); refresh(); } },
     '-',
@@ -890,6 +892,8 @@ R.settings = () => {
   } else {
     libHTML += `<div class="root-row"><div class="p"><b>${plural(total, 'song')} on this device</b><small id="storageInfo">Checking storage…</small></div></div><div class="root-row"><button class="pill solid" data-imp="1">${ico('folder')}Import a folder</button><button class="pill" data-imp="0">${ico('note')}Import songs</button></div>`;
   }
+  { const nh = lib.hiddenCount(), nr = Object.keys(lib.db.removed || {}).length;
+    libHTML += opt('Hidden songs', nh || nr ? `${plural(nh, 'hidden song')}${nr ? ` • ${plural(nr, 'song')} deleted for good (remembered so new copies stay hidden)` : ''}` : 'Songs you hide (⋯ › Hide this song) never play anywhere: here, on your iPhone, in the car or on your watch', `<button class="pill" data-hidden>${ico('hide')}Manage</button>`); }
   const noArt = Object.values(lib.db.tracks).filter((t) => !t.cover).length;
   if (total) libHTML += opt('Album covers', `${(total - noArt).toLocaleString()} of ${total.toLocaleString()} songs have art${lib.coverErrors.length ? ` • last problem: ${esc(lib.coverErrors[0])}` : ''}`, noArt ? `<button class="pill" data-repaircovers>${ico('refresh')}Find missing covers</button>` : `<span style="color:var(--tx3);font-size:13px">All set</span>`);
   libHTML += `</div>`;
@@ -1034,6 +1038,7 @@ R.settings = () => {
     if (t.closest('[data-checkupd]')) { const info = el.querySelector('#updInfo'); info.textContent = ' • checking…'; const u = await checkForUpdate(true); info.innerHTML = u === null ? ' • couldn\'t reach GitHub' : u.newer ? ` • <b style="color:rgb(var(--acc-rgb))">${esc(u.version)} is available</b> — <a data-openrel style="text-decoration:underline;cursor:pointer">download</a>` : ' • you\'re on the latest version'; return; }
     if (t.closest('[data-openrel]')) { app.P.openURL(`https://github.com/${'Frenchbear1/Pulse'}/releases/latest`); return; }
     if (t.closest('[data-repaircovers]')) { setTimeout(() => import('./online.js').then(async (O) => { if (!O.onlineOn('covers')) return; const n = await O.findMissingCovers((d, tot) => { if (tot) window.__pulsePill?.progress('Finding covers online', d, tot); }); window.__pulsePill?.finish(n ? `Found ${n} cover${n === 1 ? '' : 's'} online` : 'No more covers found online'); }), 2500); toast('Looking for covers…'); const r = await window.__pulseRepair?.(true); if (r) toast(r.fixed ? `Found ${r.fixed} covers` : `No embedded art found in ${r.total} song${r.total === 1 ? '' : 's'}${lib.coverErrors[0] ? ' — ' + lib.coverErrors[0] : ''}`, 5000); refresh(); return; }
+    if (t.closest('[data-hidden]')) { hiddenSongsDialog(); return; }
     if (t.closest('[data-spimp]')) { import('./spotify.js').then((m) => m.openSpotifyImport()); return; }
     if (t.closest('[data-rescanall]')) { toast('Rescanning…'); await lib.rescanAll(); toast('Library up to date'); refresh(); return; }
     const rs = t.closest('[data-rescan]'); if (rs) { const r = roots.find((x) => x.id === rs.dataset.rescan); toast('Rescanning ' + r.name); await lib.rescan(r); refresh(); return; }
@@ -1108,4 +1113,32 @@ function accountSection() {
     draw();
   });
   return box;
+}
+
+// Hidden songs: unhide, or delete the files for good (remembered in PulseData/removed-songs.json, synced with your account)
+export function hiddenSongsDialog() {
+  const draw = (m) => {
+    const parked = Object.values(lib.db.parked || {}).sort((a, b) => (lib.db.hidden[lib.fp(b)]?.at || 0) - (lib.db.hidden[lib.fp(a)]?.at || 0));
+    const removed = Object.entries(lib.db.removed || {}).sort((a, b) => b[1].at - a[1].at);
+    m.innerHTML = `<h2>Hidden songs</h2>
+      <p style="opacity:.75;margin:0 0 10px">Hidden songs never play or show up, on any of your devices. Delete them to free the space; Da Barre remembers what you deleted, so a new copy that turns up later is hidden straight away.</p>
+      <div class="hid-list">${parked.length ? parked.map((t) => `<div class="hid-row" data-id="${esc(t.id)}"><div class="p"><b>${esc(t.title || t.name)}</b><small>${esc(t.artist || '')}</small></div><button class="pill sm" data-unhide="${esc(t.id)}">Unhide</button></div>`).join('') : '<p class="set-note">No hidden songs on this computer.</p>'}</div>
+      ${removed.length ? `<details class="hid-removed"><summary>${plural(removed.length, 'song')} deleted for good</summary>${removed.slice(0, 300).map(([fp, r]) => `<div class="hid-row"><div class="p"><b>${esc(r.title)}</b><small>${esc(r.artist)} • ${new Date(r.at).toLocaleDateString()}</small></div><button class="pill sm" data-forget="${esc(fp)}" title="Let it back in">Allow again</button></div>`).join('')}</details>` : ''}
+      <div class="row"><button class="pill" data-close>Done</button>${app.isDesktop && removed.length ? '<button class="pill" data-log>Show the list file</button>' : ''}${parked.length ? `<button class="pill solid" data-delall style="background:#e5484d;color:#fff">${ico('trash')}Delete ${plural(parked.length, 'file')}</button>` : ''}</div>`;
+  };
+  const m = modal('', (m) => {
+    draw(m);
+    m.addEventListener('click', async (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.unhide) { lib.hide([b.dataset.unhide], false); draw(m); refresh(); return; }
+      if (b.dataset.forget) { delete lib.db.removed[b.dataset.forget]; lib.save(); lib.writeRemovedLog(); lib.applyHidden(); lib.emit('hiddenchange'); draw(m); return; }
+      if (b.hasAttribute('data-log')) { await lib.writeRemovedLog(); app.P.revealFile?.(app.P.dataFilePath('removed-songs.json')); return; }
+      if (b.hasAttribute('data-delall')) {
+        const n = Object.keys(lib.db.parked).length;
+        if (!(await confirmBox('Delete hidden songs?', `${plural(n, 'song file')} will be ${app.isDesktop ? 'moved to the Recycle Bin' : 'deleted from this device'}. Your other devices delete their copies too when they next sync.`))) { hiddenSongsDialog(); return; }
+        const done = await lib.deleteHidden(); toast(`${plural(done, 'song')} deleted`); hiddenSongsDialog();
+      }
+    });
+  });
+  return m;
 }

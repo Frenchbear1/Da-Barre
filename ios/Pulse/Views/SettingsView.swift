@@ -39,9 +39,90 @@ struct SettingsView: View {
     private func present(_ i: Importer) { lastImporter = i; importer = i }
 
     var body: some View {
-        @Bindable var services = services
+        // One short menu; each group opens its own page, so Settings barely needs scrolling.
         Form { Group {
-            AccountSection()
+            Section {
+                row("Account", "person.crop.circle.fill", .blue, Account.shared.signedIn ? (Account.shared.email.isEmpty ? "Signed in" : Account.shared.email) : "Not signed in") {
+                    page("Account") { AccountSection() }
+                }
+            }
+            Section {
+                row("Library & folders", "folder.fill", .orange, "\(library.db.songs.count) songs") { page("Library & folders", importing: true) { librarySection } }
+                row("Hidden songs", "eye.slash.fill", .gray, library.hidden.parked.isEmpty && library.hidden.removed.isEmpty ? "None" : "\(library.hidden.parked.count) hidden") { HiddenSongsView() }
+                row("Sync", "arrow.triangle.2.circlepath", .green, CloudSync.shared.enabled ? "iCloud on" : "Off") { page("Sync") { syncSection } }
+                row("Stats", "chart.bar.fill", .pink, nil) { StatsView() }
+            }
+            Section {
+                row("Appearance", "paintpalette.fill", .purple, services.appearance.mode.label) { page("Appearance") { appearanceSection } }
+                row("Playback & sound", "slider.vertical.3", .red, nil) { page("Playback & sound") { playbackSection } }
+                row("Sounds & song info", "waveform", .teal, Freesound.hasKey ? "Freesound on" : nil) { page("Sounds & song info") { soundsSection } }
+                row("Lyrics timing", "quote.bubble.fill", .indigo, nil) { page("Lyrics timing") {
+                    widgetSection
+                    carLyricsTimingSection
+                } }
+            }
+            Section {
+                row("CarPlay", "car.fill", .blue, nil) { page("CarPlay") { carSection } }
+                row("Apple Watch", "applewatch", .black, services.watch.statusText) { page("Apple Watch") { watchSection } }
+                row("Data & about", "info.circle.fill", .gray, Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) { page("Data & about", importing: true) { dataSection } }
+            }
+        }
+        .listRowBackground(services.theme.surface) }
+        .scrollContentBackground(.hidden)
+        .tabTitle("Settings")
+        .sheet(isPresented: $showFreesoundGuide) { FreesoundSetupSheet() }
+        .sheet(isPresented: $showSound) { SoundSheet().presentationDetents([.large]) }
+    }
+
+    /// A menu row: coloured icon, title, a short summary, and the page it opens.
+    private func row<D: View>(_ title: String, _ symbol: String, _ color: Color, _ value: String?, @ViewBuilder destination: @escaping () -> D) -> some View {
+        NavigationLink {
+            destination()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 29, height: 29).background(color.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                Text(title)
+                Spacer(minLength: 8)
+                if let value { Text(value).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+            }
+        }
+    }
+
+    /// One settings page.
+    @ViewBuilder private func page<C: View>(_ title: String, importing: Bool = false, @ViewBuilder _ content: () -> C) -> some View {
+        let form = Form { Group { content() }.listRowBackground(services.theme.surface) }
+            .scrollContentBackground(.hidden)
+            .background(services.theme.background.ignoresSafeArea())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+        if importing {
+            form
+                .fileImporter(isPresented: Binding(get: { importer != nil }, set: { if !$0 { importer = nil } }),
+                      allowedContentTypes: (importer ?? lastImporter).types,
+                      allowsMultipleSelection: (importer ?? lastImporter) != .backup) { r in
+            guard case .success(let urls) = r else { return }
+            switch lastImporter {
+            case .folder:
+                Task { for u in urls { await library.addFolder(u) } }
+            case .songs:
+                Task { let n = await library.importFiles(urls); ui.toast = "Imported \(n) song\(n == 1 ? "" : "s")" }
+            case .backup:
+                guard let url = urls.first else { return }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let res = try library.importBackup(Data(contentsOf: url))
+                    ui.toast = "Restored \(res.playlists) playlists · \(res.matchedSongs) songs matched"
+                } catch { ui.toast = error.localizedDescription }
+            }
+        }
+        } else { form }
+    }
+
+    // MARK: Pages
+
+    @ViewBuilder private var librarySection: some View {
             Section {
                 ForEach(library.db.roots) { root in
                     HStack {
@@ -77,6 +158,9 @@ struct SettingsView: View {
                 Text("Da Barre reads your own files. Removing a folder only removes it from Da Barre - your files stay where they are.")
             }
 
+    }
+
+    @ViewBuilder private var syncSection: some View {
             Section {
                 Button { ui.receive = ReceiveRequest() } label: { Label("Get playlists from your PC", systemImage: "laptopcomputer.and.arrow.down") }
                 Toggle(isOn: Binding(get: { CloudSync.shared.enabled }, set: { CloudSync.shared.enabled = $0 })) {
@@ -92,6 +176,10 @@ struct SettingsView: View {
                 Text("iCloud keeps your iPhone and iPad matched: playlists, folders, likes, play counts and settings. Each device keeps its own song files; get them onto a device from your PC or the Files app, and they fill into the playlists automatically.")
             }
 
+    }
+
+    @ViewBuilder private var appearanceSection: some View {
+        @Bindable var services = services
             Section("Appearance") {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
@@ -123,12 +211,18 @@ struct SettingsView: View {
                 }
             }
 
+    }
+
+    @ViewBuilder private var playbackSection: some View {
             Section("Playback") {
                 Button { showSound = true } label: { Label("Sound: EQ, speed, crossfade…", systemImage: "slider.vertical.3") }
                 Text("Lyrics are found automatically: from the file, then LRCLIB and lyrics.ovh, and if no one has them, your iPhone listens to the song and writes them down.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
+    }
+
+    @ViewBuilder private var soundsSection: some View {
             Section {
                 Toggle("Show Freesound sounds", isOn: $showFreesound)
                 if showFreesound {
@@ -169,6 +263,9 @@ struct SettingsView: View {
                 Text("Sounds come from Freesound (public domain only). Covers, genres and years come from MusicBrainz and the Cover Art Archive, one request a second, and only fill in what your files are missing.")
             }
 
+    }
+
+    @ViewBuilder private var carSection: some View {
             Section {
                 Toggle(isOn: $carAutoplay) {
                     Text("Play when CarPlay connects")
@@ -182,11 +279,12 @@ struct SettingsView: View {
                 Picker("CarPlay lyrics", selection: $carLyricsStyle) {
                     ForEach(CarPlayLyrics.Style.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
                 }
-                LyricTimingControl(title: "CarPlay Lyrics screen timing", value: $carLyricsDelay)
-                Text("Car stereos play a little behind your iPhone, so lyrics can look early in the car. Move them later (+) until each line lands as it’s sung, or earlier (−) if they lag. Applies to the Lyrics screen in CarPlay.")
-                    .font(.caption).foregroundStyle(.secondary)
+                NavigationLink("Lyrics timing in the car") { page("Lyrics timing") { carLyricsTimingSection } }
             } header: { Text("CarPlay") }
 
+    }
+
+    @ViewBuilder private var widgetSection: some View {
             Section {
                 LyricTimingControl(title: "Lyrics widget timing", value: $widgetLyricsDelay)
                     .onChange(of: widgetLyricsDelay) { _, _ in services.refreshLyricsWidget() }
@@ -194,6 +292,17 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             } header: { Text("Lyrics widget") }
 
+    }
+
+    @ViewBuilder private var carLyricsTimingSection: some View {
+        Section {
+            LyricTimingControl(title: "CarPlay Lyrics screen timing", value: $carLyricsDelay)
+            Text("Car stereos play a little behind your iPhone, so lyrics can look early in the car. Move them later (+) until each line lands as it’s sung, or earlier (−) if they lag. Applies to the Lyrics screen in CarPlay.")
+                .font(.caption).foregroundStyle(.secondary)
+        } header: { Text("CarPlay Lyrics screen") }
+    }
+
+    @ViewBuilder private var watchSection: some View {
             Section {
                 LabeledContent("Status", value: services.watch.statusText)
                 NavigationLink { WatchCustomizeView() } label: { Label("Customize watch app", systemImage: "applewatch") }
@@ -201,37 +310,15 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             } header: { Text("Apple Watch") }
 
+    }
+
+    @ViewBuilder private var dataSection: some View {
             Section("Data") {
                 Button { present(.backup) } label: { Label("Import Da Barre Backup…", systemImage: "arrow.down.doc") }
                 LabeledContent("Songs", value: "\(library.db.songs.count)")
                 LabeledContent("Playlists", value: "\(library.db.playlists.count)")
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-")
             }
-        }
-        .listRowBackground(services.theme.surface) }
-        .scrollContentBackground(.hidden)
-        .tabTitle("Settings")
-        .sheet(isPresented: $showFreesoundGuide) { FreesoundSetupSheet() }
-        .fileImporter(isPresented: Binding(get: { importer != nil }, set: { if !$0 { importer = nil } }),
-                      allowedContentTypes: (importer ?? lastImporter).types,
-                      allowsMultipleSelection: (importer ?? lastImporter) != .backup) { r in
-            guard case .success(let urls) = r else { return }
-            switch lastImporter {
-            case .folder:
-                Task { for u in urls { await library.addFolder(u) } }
-            case .songs:
-                Task { let n = await library.importFiles(urls); ui.toast = "Imported \(n) song\(n == 1 ? "" : "s")" }
-            case .backup:
-                guard let url = urls.first else { return }
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                do {
-                    let res = try library.importBackup(Data(contentsOf: url))
-                    ui.toast = "Restored \(res.playlists) playlists · \(res.matchedSongs) songs matched"
-                } catch { ui.toast = error.localizedDescription }
-            }
-        }
-        .sheet(isPresented: $showSound) { SoundSheet().presentationDetents([.large]) }
     }
 }
 

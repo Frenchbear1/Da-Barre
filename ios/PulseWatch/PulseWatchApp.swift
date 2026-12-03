@@ -21,14 +21,14 @@ struct PulseWatchApp: App {
     }
 }
 
-/// Four pages you swipe between: Your Library, Now Playing, Lyrics, and Search.
+/// Three pages you swipe between: Your Library (search is its top-left button), Now Playing, and Lyrics.
 @MainActor @Observable
 final class WatchRouter {
     static let shared = WatchRouter()
     var page = WatchPage.nowPlaying
 }
 
-enum WatchPage: Hashable { case library, nowPlaying, lyrics, search }
+enum WatchPage: Hashable { case library, nowPlaying, lyrics }
 
 struct WatchRootView: View {
     @Environment(WatchPlayer.self) private var player
@@ -45,8 +45,6 @@ struct WatchRootView: View {
                 .tag(WatchPage.nowPlaying)
             NavigationStack { WatchLyricsPage() }
                 .tag(WatchPage.lyrics)
-            NavigationStack { SearchSheet() }
-                .tag(WatchPage.search)
         }
         .tabViewStyle(.page(indexDisplayMode: .always))
         .onAppear {

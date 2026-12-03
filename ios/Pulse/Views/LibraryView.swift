@@ -9,21 +9,35 @@ struct LibraryView: View {
     @State private var newName = ""
     @State private var creating: CreateKind?
     @AppStorage("library.tab") private var tabRaw = LibraryTab.playlists.rawValue
+    /// Your order for the tabs (drag a tab onto another to move it).
+    @AppStorage("library.tabOrder") private var orderRaw = LibraryTab.allCases.map(\.rawValue).joined(separator: ",")
+    @State private var editingOrder = false
     enum CreateKind: Identifiable { case playlist, folder; var id: Self { self } }
 
     /// Filter tabs across the top of Library (same order as the watch, plus Videos and Folders).
     enum LibraryTab: String, CaseIterable, Identifiable {
-        case songs, liked, playlists, albums, artists, genres, videos, folders
+        case playlists, liked, songs, albums, artists, genres, videos, stats, folders
         var id: String { rawValue }
-        var label: String { rawValue.capitalized }
+        var label: String { self == .playlists ? "Library" : rawValue.capitalized }
         var route: Route? {
             switch self {
             case .songs: .songs; case .liked: .liked; case .playlists: nil; case .albums: .albums
-            case .artists: .artists; case .genres: .genres; case .videos: .videos; case .folders: .diskFolders
+            case .artists: .artists; case .genres: .genres; case .videos: .videos; case .folders: .diskFolders; case .stats: .stats
             }
         }
     }
     private var tab: LibraryTab { LibraryTab(rawValue: tabRaw) ?? .playlists }
+    private var order: [LibraryTab] {
+        let saved = orderRaw.split(separator: ",").compactMap { LibraryTab(rawValue: String($0)) }
+        return saved + LibraryTab.allCases.filter { !saved.contains($0) }
+    }
+    private func move(_ dragged: LibraryTab, before target: LibraryTab) {
+        var o = order
+        guard dragged != target, let from = o.firstIndex(of: dragged) else { return }
+        o.remove(at: from)
+        o.insert(dragged, at: o.firstIndex(of: target) ?? o.endIndex)
+        withAnimation(.snappy(duration: 0.2)) { orderRaw = o.map(\.rawValue).joined(separator: ",") }
+    }
 
     var body: some View {
         Group {
@@ -32,6 +46,14 @@ struct LibraryView: View {
         }
         .id(tab)
         .safeAreaInset(edge: .top, spacing: 0) { tabsRow }
+        .sheet(isPresented: $editingOrder) {
+            NavigationStack {
+                TabOrderEditor(title: "Library tabs", order: Binding(get: { order.map(\.rawValue) }, set: { orderRaw = $0.joined(separator: ",") }),
+                               label: { LibraryTab(rawValue: $0)?.label ?? $0 })
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { editingOrder = false } } }
+            }
+            .presentationDetents([.medium, .large])
+        }
         .tabTitle("Library")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -60,14 +82,27 @@ struct LibraryView: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(LibraryTab.allCases) { t in
+                    ForEach(order) { t in
                         Button { withAnimation(.snappy(duration: 0.2)) { tabRaw = t.rawValue } } label: {
                             Text(t.label).font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14).padding(.vertical, 7)
                                 .background(t == tab ? AnyShapeStyle(.tint) : AnyShapeStyle(.white.opacity(0.1)), in: Capsule())
                                 .foregroundStyle(t == tab ? AnyShapeStyle(services.theme.accentInk) : AnyShapeStyle(.primary))
+                                .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
+                        // press, hold and drag a tab onto another to move it there
+                        .draggable(t.rawValue) {
+                            Text(t.label).font(.subheadline.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 7)
+                                .background(.tint, in: Capsule()).foregroundStyle(services.theme.accentInk)
+                        }
+                        .dropDestination(for: String.self) { items, _ in
+                            guard let raw = items.first, let d = LibraryTab(rawValue: raw) else { return false }
+                            move(d, before: t); return true
+                        }
+                        .contextMenu {
+                            Button { editingOrder = true } label: { Label("Reorder tabs…", systemImage: "arrow.up.arrow.down") }
+                        }
                         .id(t)
                     }
                 }

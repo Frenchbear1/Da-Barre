@@ -20,6 +20,8 @@ public final class LibraryStore {
     public static let shared = LibraryStore()
 
     public private(set) var db = LibraryDatabase()
+    /// Hidden songs and songs deleted for good (see HiddenSongs).
+    public private(set) var hidden = HiddenSongs()
     @ObservationIgnored var lyricsSearches: [SongID: Task<OnlineLyrics.Found?, Never>] = [:]
     public private(set) var index = LibraryIndex()
     public private(set) var scan: ScanProgress?
@@ -61,6 +63,8 @@ public final class LibraryStore {
             try? FileManager.default.copyItem(at: url, to: copy)
         }
         db = loaded ?? LibraryDatabase()
+        hidden = await Task.detached(priority: .userInitiated) { JSONFile.read(HiddenSongs.self, from: HiddenSongs.url) }.value ?? HiddenSongs()
+        _ = applyHidden(save: false)
         db.repairTree()
         ensureDocumentsRoot()
         reindex()
@@ -77,8 +81,109 @@ public final class LibraryStore {
     public func saveNow() async {
         saveTask?.cancel()
         guard !readOnly else { return }
-        let snapshot = db, url = AppGroup.libraryURL
-        await Task.detached(priority: .utility) { try? JSONFile.write(snapshot, to: url) }.value
+        let snapshot = db, url = AppGroup.libraryURL, h = hidden
+        await Task.detached(priority: .utility) {
+            try? JSONFile.write(snapshot, to: url)
+            try? JSONFile.write(h, to: HiddenSongs.url)
+        }.value
+    }
+
+    // MARK: - Hidden songs
+
+    /// Moves songs whose fingerprint is hidden out of the library (into `hidden.parked`) and back when unhidden.
+    @discardableResult
+    func applyHidden(save: Bool = true) -> Bool {
+        var moved = false
+        for (id, s) in db.songs where hidden.isHidden(HiddenSongs.fingerprint(s)) {
+            hidden.parked[id] = s; db.songs[id] = nil; moved = true
+        }
+        for (id, s) in hidden.parked where !hidden.isHidden(HiddenSongs.fingerprint(s)) {
+            db.songs[id] = s; hidden.parked[id] = nil; moved = true
+        }
+        if moved {
+            let ids = Set(db.songs.keys).union(extraSongs.keys)
+            db.session?.queue.prune { ids.contains($0) }
+            if save { reindex(); scheduleSave() }
+        }
+        return moved
+    }
+
+    public var hiddenSongs: [Song] {
+        hidden.parked.values.sorted { (hidden.hidden[HiddenSongs.fingerprint($0)]?.at ?? .distantPast) > (hidden.hidden[HiddenSongs.fingerprint($1)]?.at ?? .distantPast) }
+    }
+
+    /// Hide (or unhide) songs everywhere: library, playlists, shuffle, CarPlay, watch, widgets - and your other devices.
+    public func setHidden(_ ids: [SongID], _ on: Bool) {
+        for id in ids {
+            guard let s = db.songs[id] ?? hidden.parked[id] else { continue }
+            let fp = HiddenSongs.fingerprint(s)
+            if on { hidden.hidden[fp] = .init(title: s.title, artist: s.displayArtist) }
+            else { hidden.hidden[fp] = nil; hidden.removed[fp] = nil }
+        }
+        applyHidden()
+        reindex(); scheduleSave()
+    }
+
+    /// From your account: what your other devices hid, unhid or deleted for good.
+    /// Returns the ids of songs here that were deleted elsewhere (their files are deleted too).
+    @discardableResult
+    public func applySyncedHidden(hidden newHidden: [String: HiddenSongs.Entry], removed newRemoved: [String: HiddenSongs.Entry]) -> Int {
+        var changed = false
+        var deleteFPs = Set<String>()
+        if hidden.hidden != newHidden { hidden.hidden = newHidden; changed = true }
+        for (fp, e) in newRemoved where hidden.removed[fp] == nil {
+            hidden.removed[fp] = e; hidden.hidden[fp] = nil; deleteFPs.insert(fp); changed = true
+        }
+        guard changed else { return 0 }
+        applyHidden(save: false)
+        let doomed = hidden.parked.filter { deleteFPs.contains(HiddenSongs.fingerprint($0.value)) }.map(\.key)
+        let n = deleteHidden(doomed, remember: false)
+        reindex(); scheduleSave()
+        return n
+    }
+
+    /// Delete hidden songs' files from Da Barre's folder and remember them, so a new copy is hidden on arrival.
+    @discardableResult
+    public func deleteHidden(_ ids: [SongID]? = nil, remember: Bool = true) -> Int {
+        var n = 0
+        for id in ids ?? Array(hidden.parked.keys) {
+            guard let s = hidden.parked[id] else { continue }
+            let fp = HiddenSongs.fingerprint(s)
+            var path: String?
+            if let url = fileURL(for: s) {
+                path = url.path
+                if (try? FileManager.default.removeItem(at: url)) != nil { n += 1 }
+                if let side = s.lyricsSidecar { try? FileManager.default.removeItem(at: url.deletingLastPathComponent().appendingPathComponent((side as NSString).lastPathComponent)) }
+            }
+            if remember || hidden.removed[fp] == nil { hidden.removed[fp] = .init(title: s.title, artist: s.displayArtist, file: path) }
+            else if hidden.removed[fp]?.file == nil { hidden.removed[fp]?.file = path }
+            hidden.hidden[fp] = nil
+            hidden.parked[id] = nil
+            db.removeSongs([id])
+        }
+        writeRemovedLog()
+        collectArtworkGarbage()
+        scheduleSave()
+        return n
+    }
+
+    /// Lets a deleted song back in (a copy you add later shows up again).
+    public func allowAgain(_ fp: String) {
+        hidden.removed[fp] = nil
+        applyHidden(); writeRemovedLog(); scheduleSave()
+    }
+
+    private func writeRemovedLog() {
+        struct Row: Encodable { let fingerprint: String; let title: String; let artist: String; let file: String?; let deleted: Date }
+        let rows = hidden.removed.map { Row(fingerprint: $0.key, title: $0.value.title, artist: $0.value.artist, file: $0.value.file, deleted: $0.value.at) }.sorted { $0.deleted > $1.deleted }
+        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]; enc.dateEncodingStrategy = .iso8601
+        if let d = try? enc.encode(rows) {
+            try? d.write(to: HiddenSongs.logURL, options: .atomic)
+            // a copy you can see in Files › Da Barre
+            if let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                try? d.write(to: docs.appendingPathComponent("removed-songs.json"), options: .atomic)
+            }
+        }
     }
 
     private func scheduleSave() {
@@ -104,7 +209,27 @@ public final class LibraryStore {
     public func isLiked(_ id: SongID?) -> Bool { id.map(db.isLiked) ?? false }
     public func toggleLike(_ id: SongID) { mutate { $0.setLiked(id, !$0.isLiked(id)) } }
     public func setLiked(_ id: SongID, _ v: Bool) { mutate { $0.setLiked(id, v) } }
-    public func recordPlay(_ id: SongID) { mutate { $0.recordPlay(id) } }
+    public func recordPlay(_ id: SongID) {
+        mutate { $0.recordPlay(id) }
+        // minutes per day, for Stats (streak, this week, by hour)
+        if let d = db.songs[id]?.duration, d > 0 { Self.logListening(minutes: d / 60) }
+    }
+
+    /// Listening minutes per day ("yyyy-MM-dd") and per hour of day, kept for Stats.
+    public static func logListening(minutes: Double, at date: Date = Date()) {
+        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.dateFormat = "yyyy-MM-dd"
+        let key = f.string(from: date)
+        var days = AppGroup.defaults.dictionary(forKey: "stats.days") as? [String: Double] ?? [:]
+        days[key, default: 0] += minutes
+        if days.count > 800 { for k in days.keys.sorted().prefix(days.count - 800) { days[k] = nil } }
+        AppGroup.defaults.set(days, forKey: "stats.days")
+        var hours = AppGroup.defaults.array(forKey: "stats.hours") as? [Double] ?? Array(repeating: 0, count: 24)
+        if hours.count != 24 { hours = Array(repeating: 0, count: 24) }
+        hours[Calendar.current.component(.hour, from: date)] += minutes
+        AppGroup.defaults.set(hours, forKey: "stats.hours")
+    }
+    public static var listeningDays: [String: Double] { AppGroup.defaults.dictionary(forKey: "stats.days") as? [String: Double] ?? [:] }
+    public static var listeningHours: [Double] { AppGroup.defaults.array(forKey: "stats.hours") as? [Double] ?? [] }
     public func noteOpened(_ item: LibraryItemID) { mutate { $0.noteOpened(item) } }
 
     /// Liked songs, newest like first (web "Liked Songs").
@@ -375,9 +500,12 @@ public final class LibraryStore {
         let pendingIDs = Set(pending.map { Song.makeID(rootID: rootID, relativePath: $0) })
         let gone = db.songs.values.filter { $0.rootID == rootID && byID[$0.id] == nil && !pendingIDs.contains($0.id) }.map(\.id)
         if !gone.isEmpty { db.removeSongs(gone) }
+        for (id, s) in hidden.parked where s.rootID == rootID && byID[id] == nil && !pendingIDs.contains(id) { hidden.parked[id] = nil }
 
         // New files, or files whose size/date changed since we read them (e.g. tags edited).
+        let parkedIDs = Set(hidden.parked.keys)
         let todo = byID.filter { id, f in
+            if parkedIDs.contains(id) { return false }
             guard let s = db.songs[id] else { return true }
             if s.lyricsSidecar != f.lyricsSidecar { db.songs[id]?.lyricsSidecar = f.lyricsSidecar; db.songs[id]?.hasLyrics = f.lyricsSidecar != nil || db.lyrics[id] != nil }
             return s.fileSize != f.size || s.modified != f.modified
@@ -417,13 +545,19 @@ public final class LibraryStore {
     }
 
     private func apply(_ b: SongBuild) {
+        if hidden.isHidden(HiddenSongs.fingerprint(b.song)) {
+            // a song you hid or deleted for good: straight to the hidden list
+            hidden.parked[b.song.id] = b.song
+            if let art = b.artwork { db.artwork[art.key] = art.info }
+            return
+        }
         db.songs[b.song.id] = b.song
         if let art = b.artwork { db.artwork[art.key] = art.info }
         if let lyr = b.lyrics { db.lyrics[b.song.id] = lyr }
     }
 
     private func collectArtworkGarbage() {
-        let used = db.referencedArtworkKeys
+        let used = db.referencedArtworkKeys.union(hidden.parked.values.compactMap(\.artworkKey))
         db.artwork = db.artwork.filter { used.contains($0.key) }
         let cache = artwork
         Task.detached(priority: .background) { cache.collectGarbage(keeping: used) }

@@ -12,26 +12,70 @@ struct SoundsView: View {
     /// Watches the key itself, so one that arrives from your account (or is pasted in Settings) shows sounds right away.
     @AppStorage(Freesound.keyDefaultsKey) private var storedKey = ""
     @AppStorage(Freesound.showDefaultsKey) private var showFreesound = true
+    @AppStorage("sounds.tab") private var tabRaw = Tab.sounds.rawValue
     private var hasKey: Bool { _ = storedKey; return Freesound.hasKey }
+
+    /// Tabs across the top: sleep & focus sounds, music, sound effects, your downloads.
+    enum Tab: String, CaseIterable, Identifiable {
+        case sounds, music, effects, downloads
+        var id: String { rawValue }
+        var label: String { rawValue.capitalized }
+    }
+    private var tab: Tab { Tab(rawValue: tabRaw) ?? .sounds }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                noiseSection
-                if !store.downloaded.isEmpty { downloadedSection }
-                if showFreesound {
-                    if hasKey { categoriesSection } else { FreesoundKeyCard { storedKey = UserDefaults.standard.string(forKey: Freesound.keyDefaultsKey) ?? "" } }
+                switch tab {
+                case .sounds:
+                    noiseSection
+                    freesound { grid("Sleep & focus", SoundCategory.all) }
+                case .music:
+                    freesound { grid("Music by style", SoundCategory.music) }
+                case .effects:
+                    freesound { grid("Sound effects", SoundCategory.effects) }
+                case .downloads:
+                    if store.downloaded.isEmpty {
+                        ContentUnavailableView("No downloads yet", systemImage: "arrow.down.circle",
+                                               description: Text("Tap the download button next to any sound to keep it on this device."))
+                    } else { downloadedSection }
                 }
-                Text(showFreesound ? "Sounds from Freesound.org, only ones released as Creative Commons 0 (public domain). Noise is made live on your iPhone and needs no internet."
-                                   : "Freesound sounds are hidden (Settings › Sounds). Noise is made live on your iPhone and needs no internet.")
+                Text(showFreesound ? "From Freesound.org: only sounds and music released as Creative Commons 0 (public domain). Noise is made live on your iPhone and needs no internet."
+                                   : "Freesound is turned off (Settings › Sounds & song info). Noise is made live on your iPhone and needs no internet.")
                     .font(.caption).foregroundStyle(.secondary).padding(.horizontal).padding(.bottom, 30)
             }
             .padding(.top, 8)
+            .animation(.snappy(duration: 0.2), value: tabRaw)
         }
+        .safeAreaInset(edge: .top, spacing: 0) { tabsRow }
         .tabTitle("Sounds")
-        .searchable(text: $query, prompt: "Search Freesound")
+        .searchable(text: $query, prompt: "Search all of Freesound")
         .onSubmit(of: .search) { if showFreesound, hasKey, !query.trimmingCharacters(in: .whitespaces).isEmpty { searched = query } }
-        .navigationDestination(item: $searched) { q in SoundResultsView(category: .search, query: q, title: "“\(q)”") }
+        .navigationDestination(item: $searched) { q in SoundSearchView(query: q) }
+    }
+
+    @ViewBuilder private func freesound<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        if showFreesound {
+            if hasKey { content() } else { FreesoundKeyCard { storedKey = UserDefaults.standard.string(forKey: Freesound.keyDefaultsKey) ?? "" } }
+        }
+    }
+
+    private var tabsRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Tab.allCases) { t in
+                    Button { withAnimation(.snappy(duration: 0.2)) { tabRaw = t.rawValue } } label: {
+                        Text(t == .downloads && !store.downloaded.isEmpty ? "Downloads \(store.downloaded.count)" : t.label)
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 14).padding(.vertical, 7)
+                            .background(t == tab ? AnyShapeStyle(.tint) : AnyShapeStyle(.white.opacity(0.1)), in: Capsule())
+                            .foregroundStyle(t == tab ? AnyShapeStyle(Color.black) : AnyShapeStyle(.primary))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal).padding(.vertical, 6)
+        }
     }
 
     // MARK: Noise
@@ -100,7 +144,7 @@ struct SoundsView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 14) {
                     ForEach(store.downloaded) { saved in
-                        let cat = SoundCategory.all.first { $0.id == saved.category } ?? .search
+                        let cat = (SoundCategory.all + SoundCategory.music + SoundCategory.effects).first { $0.id == saved.category } ?? .search
                         Button { store.play(saved.sound, category: cat) } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 ZStack(alignment: .topTrailing) {
@@ -130,11 +174,11 @@ struct SoundsView: View {
 
     // MARK: Categories
 
-    private var categoriesSection: some View {
+    private func grid(_ title: String, _ cats: [SoundCategory]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Sleep & focus sounds").font(.title3.bold()).padding(.horizontal)
+            Text(title).font(.title3.bold()).padding(.horizontal)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-                ForEach(SoundCategory.all) { c in
+                ForEach(cats) { c in
                     NavigationLink { SoundResultsView(category: c, query: c.query, title: c.name) } label: {
                         Image(uiImage: SoundArt.image(symbol: c.symbol, name: c.name, colors: c.colors, size: 320))
                             .resizable().aspectRatio(1, contentMode: .fit)
@@ -153,6 +197,11 @@ struct SoundResultsView: View {
     let category: SoundCategory
     let query: String
     let title: String
+    /// Search filters (SoundSearchView); categories use their own.
+    var minSeconds: Int? = nil
+    var maxSeconds: Int? = nil
+    var sort: String? = nil
+    var tags: [String]? = nil
     @Environment(PlayerEngine.self) private var player
     @State private var store = SoundStore.shared
     @State private var sounds: [FreesoundSound] = []
@@ -228,8 +277,9 @@ struct SoundResultsView: View {
     private func load(_ p: Int) async {
         if p == 1 { state = .loading }
         do {
-            let got = try await Freesound.search(query, page: p, minSeconds: category.id == "search" ? 5 : 30,
-                                                 sort: category.id == "search" ? "score" : "downloads_desc")
+            let got = try await Freesound.search(query, page: p, minSeconds: minSeconds ?? (category.id == "search" ? 5 : category.minSeconds),
+                                                 maxSeconds: maxSeconds,
+                                                 sort: sort ?? (category.id == "search" ? "score" : "downloads_desc"), tags: tags ?? category.tags)
             let seen = Set(sounds.map(\.id))
             sounds += got.filter { !seen.contains($0.id) }
             page = p
@@ -249,6 +299,55 @@ struct SoundResultsView: View {
     }
 
     static func time(_ s: Double) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
+}
+
+/// Search all of Freesound (public domain), with filters for kind, length and order.
+struct SoundSearchView: View {
+    let query: String
+    @State private var kind = "all"
+    @State private var length = "any"
+    @State private var sort = "score"
+
+    private var tags: [String] { kind == "music" ? ["music"] : kind == "loops" ? ["loop"] : [] }
+    private var range: (Int, Int?) {
+        switch length {
+        case "short": return (0, 30)
+        case "medium": return (30, 180)
+        case "long": return (180, 900)
+        case "verylong": return (900, nil)
+        default: return (1, nil)
+        }
+    }
+
+    var body: some View {
+        SoundResultsView(category: .search, query: query, title: "“\(query)”", minSeconds: range.0, maxSeconds: range.1, sort: sort, tags: tags)
+            .id("\(kind)|\(length)|\(sort)")
+            .safeAreaInset(edge: .top, spacing: 0) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        filter("Kind", $kind, [("all", "Everything"), ("music", "Music"), ("loops", "Loops")])
+                        filter("Length", $length, [("any", "Any length"), ("short", "Under 30 s"), ("medium", "30 s – 3 min"), ("long", "3 – 15 min"), ("verylong", "Over 15 min")])
+                        filter("Order", $sort, [("score", "Best match"), ("downloads_desc", "Most downloaded"), ("rating_desc", "Top rated"), ("created_desc", "Newest"), ("duration_desc", "Longest")])
+                    }
+                    .padding(.horizontal).padding(.vertical, 6)
+                }
+                .background(.bar)
+            }
+    }
+
+    private func filter(_ title: String, _ value: Binding<String>, _ options: [(String, String)]) -> some View {
+        Menu {
+            Picker(title, selection: value) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } }
+        } label: {
+            HStack(spacing: 4) {
+                Text(options.first { $0.0 == value.wrappedValue }?.1 ?? title)
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+            }
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(.white.opacity(0.1), in: Capsule())
+        }
+    }
 }
 
 /// Shown until there's a Freesound API key. Best done on a computer (the setup page), but it can

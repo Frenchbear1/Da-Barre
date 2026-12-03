@@ -19,6 +19,11 @@ struct WatchCustomizeView: View {
                 Picker("Order", selection: $watch.prefs.sort) {
                     ForEach(WatchPrefs.Sort.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
+                NavigationLink {
+                    TabOrderEditor(title: "Watch tabs", order: $watch.prefs.tabOrder, label: { $0.capitalized })
+                } label: {
+                    LabeledContent("Tab order", value: watch.prefs.tabOrder.prefix(3).map(\.capitalized).joined(separator: ", ") + "…")
+                }
                 Toggle("Only downloaded playlists", isOn: $watch.prefs.downloadedOnly)
                 Toggle("Song counts", isOn: $watch.prefs.showSongCounts)
             }
@@ -63,8 +68,10 @@ private struct WatchPreview: View {
                     } else {
                         ForEach(0..<(prefs.layout == .compact ? 5 : 3), id: \.self) { i in
                             HStack(spacing: 6) {
-                                RoundedRectangle(cornerRadius: 4).fill(Color(hue: Double(i) / 5, saturation: 0.55, brightness: 0.7))
-                                    .frame(width: prefs.layout == .compact ? 12 : 22, height: prefs.layout == .compact ? 12 : 22)
+                                if prefs.layout != .compact {
+                                    RoundedRectangle(cornerRadius: 4).fill(Color(hue: Double(i) / 5, saturation: 0.55, brightness: 0.7))
+                                        .frame(width: 22, height: 22)
+                                }
                                 VStack(alignment: .leading, spacing: 2) {
                                     Capsule().fill(.white.opacity(0.8)).frame(width: 60, height: 5)
                                     if prefs.showSongCounts && prefs.layout != .compact { Capsule().fill(.white.opacity(0.35)).frame(width: 36, height: 4) }
@@ -79,5 +86,23 @@ private struct WatchPreview: View {
                 .frame(width: 168, height: 204, alignment: .topLeading)
             }
             .padding(.vertical, 6)
+    }
+}
+
+
+/// Drag tabs into the order you want (used for the watch and for the iPhone's Library tabs).
+struct TabOrderEditor: View {
+    let title: String
+    @Binding var order: [String]
+    let label: (String) -> String
+    var body: some View {
+        List {
+            Section {
+                ForEach(order, id: \.self) { t in Text(label(t)) }
+                    .onMove { order.move(fromOffsets: $0, toOffset: $1) }
+            } footer: { Text("Drag the handles to reorder. The first tab is the one that opens first.") }
+        }
+        .environment(\.editMode, .constant(.active))
+        .navigationTitle(title)
     }
 }

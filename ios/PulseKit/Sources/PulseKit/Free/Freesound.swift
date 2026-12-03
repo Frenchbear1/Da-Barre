@@ -49,12 +49,15 @@ public enum Freesound {
     public static var hasKey: Bool { apiKey != nil }
 
     /// Text search, strictly `license:"Creative Commons 0"`, longest-lasting loops first unless you typed a search.
-    public static func search(_ query: String, page: Int = 1, minSeconds: Int = 20, sort: String = "score") async throws -> [FreesoundSound] {
+    public static func search(_ query: String, page: Int = 1, minSeconds: Int = 20, maxSeconds: Int? = nil, sort: String = "score",
+                              tags: [String] = []) async throws -> [FreesoundSound] {
         guard let key = apiKey else { throw Failure.noKey }
+        var filter = "license:\"Creative Commons 0\" duration:[\(minSeconds) TO \(maxSeconds.map(String.init) ?? "*")]"
+        for t in tags { filter += " tag:\(t)" }
         var c = URLComponents(string: "https://freesound.org/apiv2/search/text/")!
         c.queryItems = [
             .init(name: "query", value: query),
-            .init(name: "filter", value: "license:\"Creative Commons 0\" duration:[\(minSeconds) TO *]"),
+            .init(name: "filter", value: filter),
             .init(name: "sort", value: sort),
             .init(name: "fields", value: "id,name,username,duration,previews,tags,avg_rating,num_downloads,license"),
             .init(name: "page_size", value: "40"),
