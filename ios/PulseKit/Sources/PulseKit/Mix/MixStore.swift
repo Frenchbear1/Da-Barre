@@ -31,8 +31,8 @@ public final class MixStore {
     private static let mixesURL = AppGroup.file("mixes.json")
 
     init() {
-        analysis = AppGroup.read([SongID: MixAnalysis].self, from: Self.analysisURL) ?? [:]
-        mixes = AppGroup.read([String: MixSettings].self, from: Self.mixesURL) ?? [:]
+        analysis = JSONFile.read([SongID: MixAnalysis].self, from: Self.analysisURL) ?? [:]
+        mixes = JSONFile.read([String: MixSettings].self, from: Self.mixesURL) ?? [:]
     }
 
     public func info(_ id: SongID) -> MixAnalysis? { analysis[id].flatMap { $0.bpm > 0 ? $0 : nil } }
@@ -75,10 +75,10 @@ public final class MixStore {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             guard let self, !Task.isCancelled else { return }
             let a = self.analysis
-            try? AppGroup.write(a, to: Self.analysisURL)
+            try? JSONFile.write(a, to: Self.analysisURL)
         }
     }
-    private func saveMixes() { try? AppGroup.write(mixes, to: Self.mixesURL) }
+    private func saveMixes() { try? JSONFile.write(mixes, to: Self.mixesURL) }
 
     // MARK: The set
 
