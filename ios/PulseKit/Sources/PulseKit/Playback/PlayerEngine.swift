@@ -85,6 +85,10 @@ public final class PlayerEngine {
     /// One AVAudioPlayerNode plus what it is currently playing.
     final class Deck {
         let node = AVAudioPlayerNode()
+        /// Mix effects, per song: format adapter -> tempo (beat-match) -> bass / mid / treble / high-pass / low-pass
+        let adapter = AVAudioMixerNode()
+        let tempo = AVAudioUnitTimePitch()
+        let fx = AVAudioUnitEQ(numberOfBands: 5)
         var file: AVAudioFile?
         var songID: SongID?
         /// Frame in the file where the current segment started (seek target).
@@ -143,12 +147,24 @@ public final class PlayerEngine {
     }
 
     private func buildGraph() {
-        for d in decks { engine.attach(d.node) }
+        for d in decks { [d.node, d.adapter, d.tempo, d.fx].forEach { engine.attach($0) } }
         [deckMixer, varispeed, timePitch, eq, leveler].forEach { engine.attach($0) }
 
         let hwRate = engine.outputNode.outputFormat(forBus: 0).sampleRate
         let fmt = AVAudioFormat(standardFormatWithSampleRate: hwRate > 0 ? hwRate : 44_100, channels: 2)
-        for (i, d) in decks.enumerated() { engine.connect(d.node, to: deckMixer, fromBus: 0, toBus: i, format: fmt) }
+        for (i, d) in decks.enumerated() {
+            engine.connect(d.node, to: d.adapter, format: fmt)
+            engine.connect(d.adapter, to: d.tempo, format: fmt)
+            engine.connect(d.tempo, to: d.fx, format: fmt)
+            engine.connect(d.fx, to: deckMixer, fromBus: 0, toBus: i, format: fmt)
+            let b = d.fx.bands
+            b[0].filterType = .lowShelf; b[0].frequency = 200
+            b[1].filterType = .parametric; b[1].frequency = 1000; b[1].bandwidth = 1.5
+            b[2].filterType = .highShelf; b[2].frequency = 3500
+            b[3].filterType = .highPass; b[3].frequency = 10; b[3].bandwidth = 0.5
+            b[4].filterType = .lowPass; b[4].frequency = 20_000; b[4].bandwidth = 0.5
+            resetFX(d)
+        }
         engine.connect(deckMixer, to: varispeed, format: fmt)
         engine.connect(varispeed, to: timePitch, format: fmt)
         engine.connect(timePitch, to: eq, format: fmt)
@@ -345,6 +361,7 @@ public final class PlayerEngine {
         }
         let d = deck
         stop(d)
+        resetFX(d)
         connect(d, for: file)
         d.file = file
         d.songID = id
@@ -363,12 +380,11 @@ public final class PlayerEngine {
     /// Reconnect a deck if the file's format (sample rate / channels) differs from the connection;
     /// AVAudioPlayerNode requires them to match. Reconnecting a mixer input is legal while running.
     private func connect(_ d: Deck, for file: AVAudioFile) {
-        let bus = decks.firstIndex { $0 === d } ?? 0
         let current = d.node.outputFormat(forBus: 0)
         let want = file.processingFormat
         if current.sampleRate != want.sampleRate || current.channelCount != want.channelCount {
             engine.disconnectNodeOutput(d.node)
-            engine.connect(d.node, to: deckMixer, fromBus: 0, toBus: bus, format: want)
+            engine.connect(d.node, to: d.adapter, format: want)
         }
     }
 
@@ -570,6 +586,7 @@ public final class PlayerEngine {
         }
 
         guard d > 0, abLoop?.end == nil, sleepTimer != .endOfSong else { return }
+        if mixActive { mixTick(t); return }
         let remaining = d - t
         let xf = settings.crossfade
         if xf > 0 {
@@ -686,12 +703,135 @@ public final class PlayerEngine {
     }
 
     private func cancelCrossfade() {
+        mixPlanKey = nil
         guard crossfading else { return }
         fadeTimer?.invalidate(); fadeTimer = nil
+        rateTimer?.invalidate(); rateTimer = nil
         stop(otherDeck)
-        decks.forEach { $0.node.volume = 1 }
+        decks.forEach { $0.node.volume = 1; resetFX($0) }
         crossfading = false
     }
+
+    // MARK: - Mix: DJ-style handoffs (plans come from MixStore)
+
+    /// Returns the plan for handing off from one song to the next (given the outgoing song's length).
+    @ObservationIgnored public var mixPlanner: ((SongID, SongID, TimeInterval) -> MixPlan?)?
+    /// The playlist being played as a mix.
+    @ObservationIgnored public var mixSourceID: String?
+    @ObservationIgnored private var mixPlanKey: String?
+    @ObservationIgnored private var mixPlanValue: MixPlan?
+    @ObservationIgnored private var rateTimer: Timer?
+
+    /// True while playing a playlist as a mix.
+    public var isMixing: Bool { queue.source?.kind == .mix && queue.source?.reference == mixSourceID && mixPlanner != nil }
+    private var mixActive: Bool { isMixing && settings.repeatMode != .one && abLoop == nil && sleepTimer != .endOfSong }
+    /// Call after a transition was edited so the next handoff uses it.
+    public func invalidateMixPlan() { mixPlanKey = nil }
+
+    private func mixPlan(_ a: SongID, _ b: SongID) -> MixPlan? {
+        let k = a + ">" + b
+        if k != mixPlanKey { mixPlanKey = k; mixPlanValue = mixPlanner?(a, b, duration) }
+        return mixPlanValue
+    }
+
+    private func mixTick(_ t: TimeInterval) {
+        guard !crossfading, let cur = currentSongID, let next = queue.peekNext(current: cur), next != cur,
+              let plan = mixPlan(cur, next) else { return }
+        // start a touch early and let the engine place the next song exactly on the beat
+        let lead = 0.35
+        if t >= plan.outAt - lead { startMix(plan, next: next, delay: max(0, (plan.outAt - t) / Double(max(0.25, settings.speed)))) }
+    }
+
+    private func resetFX(_ d: Deck) {
+        let b = d.fx.bands
+        b[0].gain = 0; b[1].gain = 0; b[2].gain = 0
+        b[3].frequency = 10; b[4].frequency = 20_000
+        b.forEach { $0.bypass = true }
+        d.tempo.rate = 1; d.tempo.bypass = true
+    }
+
+    private func applyFX(_ d: Deck, _ v: DeckValues) {
+        d.node.volume = v.g
+        let b = d.fx.bands
+        b[0].gain = v.low; b[1].gain = v.mid; b[2].gain = v.high
+        b[0].bypass = v.low == 0; b[1].bypass = v.mid == 0; b[2].bypass = v.high == 0
+        b[3].frequency = max(10, v.hp); b[3].bypass = v.hp <= 11
+        let nyq = Float(d.sampleRate / 2 - 200)
+        b[4].frequency = min(nyq, max(20, v.lp)); b[4].bypass = v.lp >= 19_000
+    }
+
+    private func startMix(_ plan: MixPlan, next nextID: SongID, delay: TimeInterval) {
+        guard let library, let song = library.song(nextID), let url = library.fileURL(for: song),
+              let file = try? AVAudioFile(forReading: url) else {
+            // can't open the next song: forget the plan and let the song end normally
+            mixPlanKey = (currentSongID ?? "") + ">" + nextID; mixPlanValue = nil; return
+        }
+        _ = queue.advance(manual: false, current: currentSongID)
+        crossfading = true
+        let from = deck, to = otherDeck, tr = plan.transition
+        stop(to)
+        resetFX(to)
+        connect(to, for: file)
+        to.file = file; to.songID = nextID
+        let first = MixCore.curves(tr, at: 0)
+        applyFX(to, first.in); applyFX(from, first.out)
+        if tr.beatmatch, abs(tr.rate - 1) > 0.001 { to.tempo.bypass = false; to.tempo.rate = Float(tr.rate) }
+        schedule(to, from: plan.inAt)
+        // sample-accurate start: `delay` seconds after the outgoing deck's last render
+        if delay > 0.005, let lr = from.node.lastRenderTime, lr.isHostTimeValid {
+            to.node.play(at: AVAudioTime(hostTime: lr.hostTime + AVAudioTime.hostTime(forSeconds: delay)))
+        } else { to.node.play() }
+        active = 1 - active
+        currentSongID = nextID
+        duration = to.fileDuration
+        currentTime = plan.inAt
+        to.frozenTime = plan.inAt
+        countedPlay = false
+        artworkImage = library.artwork.image(for: song.artworkKey, size: .large)
+        publishNowPlaying()
+        onStateChange?(.track)
+        onStateChange?(.queue)
+
+        let began = Date().addingTimeInterval(delay)
+        let D = max(0.04, plan.duration)
+        fadeTimer?.invalidate()
+        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
+                let p = Date().timeIntervalSince(began) / D
+                if p < 0 { return }
+                let c = MixCore.curves(tr, at: min(1, p))
+                self.applyFX(from, c.out); self.applyFX(to, c.in)
+                if p >= 1 {
+                    timer.invalidate()
+                    self.stop(from); from.node.volume = 1; self.resetFX(from)
+                    to.node.volume = 1
+                    self.crossfading = false
+                    self.easeTempoBack(to)
+                }
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        fadeTimer = t
+    }
+
+    /// After a beat-matched handoff the song is running slightly fast or slow: drift it back over a few bars.
+    private func easeTempoBack(_ d: Deck) {
+        guard !d.tempo.bypass, abs(d.tempo.rate - 1) > 0.0005 else { resetTempo(d); return }
+        let r0 = d.tempo.rate, began = Date()
+        rateTimer?.invalidate()
+        let t = Timer(timeInterval: 0.2, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self, d === self.deck else { timer.invalidate(); return }
+                let u = Float(min(1, Date().timeIntervalSince(began) / 8))
+                d.tempo.rate = r0 + (1 - r0) * u
+                if u >= 1 { timer.invalidate(); self.resetTempo(d) }
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        rateTimer = t
+    }
+    private func resetTempo(_ d: Deck) { d.tempo.rate = 1; d.tempo.bypass = true }
 
     /// Short volume ramps for fade-on-pause.
     private func ramp(to target: Float, over seconds: TimeInterval, then done: (() -> Void)? = nil) {

@@ -25,6 +25,19 @@ struct PlaylistView: View {
                     Text(p.summary).font(.subheadline).foregroundStyle(.secondary)
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
+                if ids.count > 1 {
+                    NavigationLink(value: Route.mix(playlistID)) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "dial.medium.fill").font(.title3).foregroundStyle(services.theme.accentInk)
+                                .frame(width: 40, height: 40).background(Circle().fill(services.theme.gradient))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Mix").font(.headline)
+                                Text("Play it as one continuous set with DJ transitions").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                }
                 if ids.isEmpty {
                     // Below the header, not an overlay (which drew on top of it).
                     ContentUnavailableView("No songs yet", systemImage: "music.note.list",

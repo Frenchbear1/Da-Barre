@@ -173,4 +173,5 @@ enum Route: Hashable {
     case diskFolder(String)
     case songs, albums, artists, genres, diskFolders
     case liked, recent, mostPlayed, videos, stats
+    case mix(String)
 }
