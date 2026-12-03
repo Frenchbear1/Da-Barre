@@ -29,19 +29,36 @@ public struct MixAnalysis: Codable, Hashable, Sendable {
 public enum MixVolume: String, Codable, CaseIterable, Sendable {
     case smooth, overlap, fadecut, center, dip
     public var label: String {
-        switch self { case .smooth: "Smooth crossfade"; case .overlap: "Overlap"; case .fadecut: "Fade in, cut out"; case .center: "Center cut"; case .dip: "Fade in, fade out" }
+        switch self {
+        case .smooth: "Smooth crossfade"
+        case .overlap: "Overlap"
+        case .fadecut: "Fade in, cut out"
+        case .center: "Center cut"
+        case .dip: "Fade in, fade out"
+        }
     }
 }
 public enum MixEQ: String, Codable, CaseIterable, Sendable {
     case center, end, bands, none
     public var label: String {
-        switch self { case .center: "Bass swap in the middle"; case .end: "Bass swap at the end"; case .bands: "3-band handoff"; case .none: "None" }
+        switch self {
+        case .center: "Bass swap in the middle"
+        case .end: "Bass swap at the end"
+        case .bands: "3-band handoff"
+        case .none: "None"
+        }
     }
 }
 public enum MixFilter: String, Codable, CaseIterable, Sendable {
     case hphalf, lplp, hphp, lphp, none
     public var label: String {
-        switch self { case .hphalf: "High-pass the outgoing song"; case .lplp: "Low-pass in and out"; case .hphp: "High-pass in and out"; case .lphp: "Low-pass in, high-pass out"; case .none: "None" }
+        switch self {
+        case .hphalf: "High-pass the outgoing song"
+        case .lplp: "Low-pass in and out"
+        case .hphp: "High-pass in and out"
+        case .lphp: "Low-pass in, high-pass out"
+        case .none: "None"
+        }
     }
 }
 

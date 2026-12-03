@@ -204,7 +204,11 @@ struct MixTransitionRow: View {
         if tr.preset != .none { bits.append("\(tr.beats) beats") }
         if tr.beatmatch { bits.append("beat-matched") }
         if let a = A?.key, let b = B?.key {
-            switch MixCore.keyMatch(a, b) { case .good: bits.append("keys flow"); case .clash: bits.append("key change"); case .ok: break }
+            switch MixCore.keyMatch(a, b) {
+            case .good: bits.append("keys flow")
+            case .clash: bits.append("key change")
+            case .ok: break
+            }
         }
         if let A, let B { let f = MixCore.tempoFit(A.bpm, B.bpm); if f.ratio != 1 { bits.append(f.ratio == 2 ? "double time" : "half time") } }
         return bits.joined(separator: " · ")
