@@ -1264,11 +1264,6 @@ body.lowmem [data-ai], body.lowmem .lyr-sync, body.lowmem .lyr-fix { display: no
 #viz[data-mode="horizon"], #viz[data-mode="mirror"] { opacity: .6; }
 
 /* Standard Windows window: the system title bar handles move/resize/close, and the window is solid */
-html:has(body.native-frame), body.native-frame { background: #08080a; }
-body.native-frame #app { border-radius: 0 !important; }
-body.native-frame .winbtns, body.native-frame #grips { display: none !important; }
-body.native-frame.mini #grips { display: block !important; }   /* mini player is frameless: our own resize edges */
-body.native-frame .tb-drag { cursor: default; }
 
 /* Freesound setup (Sounds page card + step-by-step walkthrough) */
 .fs-card { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 16px; flex-wrap: wrap; }
@@ -1327,14 +1322,17 @@ body.native-frame .tb-drag { cursor: default; }
 .sh-alt { margin: 6px 2px 0; text-align: right; font-size: 12.5px; } .sh-alt a { cursor: pointer; text-decoration: underline; opacity: .75; }
 .sh-steps { margin: 8px 0 10px 18px; padding: 0; line-height: 1.6; }
 
-/* Da Barre's own window frame: solid background behind everything, rounded by Windows 11 (8 px) */
-html:has(body.desktop:not(.native-frame)) { background: #08080a; }
-html:has(body.desktop.mini:not(.native-frame)) { background: rgb(12,12,18); }
-body.desktop:not(.native-frame) { --win-r: 0px; }
-body.desktop.os-round:not(.native-frame):not(.maxed) { --win-r: 8px; }
-body.desktop.os-round:not(.native-frame) #mini { --mini-r: 8px !important; }
-body.desktop:not(.native-frame):not(.os-round) #mini { --mini-r: 0px !important; }
-body.desktop:not(.native-frame) #app { box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); }
+/* Window frame: Electron's frameless window. Windows clips it to its own rounded corners, draws the shadow and
+   border, and handles Snap and maximize; the app just fills it edge to edge (no rounding of its own). */
+html:has(body.desktop) { background: #0b0b0f; }
+html:has(body.desktop.mini) { background: rgb(12,12,18); }
+body.desktop, body.desktop.maxed { --win-r: 0px; }
+body.desktop #mini { --mini-r: 0px !important; }
+body.desktop #grips { display: none !important; }
+/* drag the window by the title bar (like any Windows app); its buttons and the search box stay clickable */
+body.desktop:not(.mini) #titlebar, body.desktop #np.open .np-top { -webkit-app-region: drag; }
+body.desktop #titlebar :is(button, input, label, a, select, kbd, .ib, .tb-search, .winbtns),
+body.desktop #np .np-top :is(button, input, label, a, select, .ib, .np-src, .seg, .pill) { -webkit-app-region: no-drag; }
 
 .acct-why { margin: 2px 4px 12px; opacity: .75; line-height: 1.5; }
 .acct-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

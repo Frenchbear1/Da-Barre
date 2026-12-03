@@ -1,7 +1,6 @@
-## Da Barre 1.10.0
+## Da Barre 1.11.0
 
-- **Control your devices from each other.** Signed in, your iPhone and this PC see each other under Devices in the full-screen player. Pick your iPhone and the play, pause, next, previous and seek controls here run it there. A bar at the bottom shows what it's playing. You can also move what's playing to the other device, or bring theirs here, with the same queue and spot. Turn it off in Settings › Account.
-- **Continue here keeps going.** Picking up from your iPhone now brings the rest of the queue, so music doesn't stop after that song.
-- **Sharing from a playlist shares just that playlist**, and playlist and folder covers always go along.
-- **Account sync no longer runs every couple of seconds.** It syncs when something changes.
-- **Freesound sounds can be turned off** (Settings › Online). Clearer messages when Freesound is busy or errors.
+- **A new window, built like Updated PDF Merger's.** Da Barre for Windows now runs on Electron with a frameless window that Windows itself rounds and shadows, with no black or square corners. Drag the top bar to move it. Drag it to a screen edge or corner to snap, or to the top to maximize. Double-click the bar to maximize, use Win + arrow keys, and resize from any edge. Minimize, maximize and close behave like any Windows app.
+- The "Window frame" setting is gone, since there's only one frame now.
+- Your library, playlists and settings carry over. You may need to sign in to your account once.
+- Use the new installer (DaBarre-Setup.exe). It replaces the old version and keeps your shortcuts working. DaBarre.exe is the portable version, which needs no install.

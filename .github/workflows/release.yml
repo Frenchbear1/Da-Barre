@@ -38,32 +38,25 @@ jobs:
   build:
     needs: usbtools
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install build tools
-        run: |
-          npm i -g @neutralinojs/neu@11
-          sudo apt-get update -qq && sudo apt-get install -y -qq nsis
-      - name: Get Neutralino binaries
-        working-directory: desktop
-        run: |
-          VER=$(node -p "require('./neutralino.config.json').cli.binaryVersion")
-          curl -sSL -o n.zip "https://github.com/neutralinojs/neutralinojs/releases/download/v$VER/neutralinojs-v$VER.zip"
-          mkdir -p bin && unzip -oq n.zip -d bin && rm n.zip
       - name: iPhone USB tools
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
           name: usbtools
           path: desktop/usbtools
-      - name: Build
-        run: |
-          chmod +x build.sh && ./build.sh
-          ls -la desktop/dist
+      - name: Build (Electron)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: ./build.sh
       - name: Read version
         id: v
         run: echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"

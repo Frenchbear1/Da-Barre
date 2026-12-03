@@ -117,7 +117,7 @@ async function bootCompanion() {
   app.companion = true; document.body.classList.add('mini', 'companion');
   applyTheme();
   const mod = await import('./platform-desktop.js'); const P = app.P = mod.createDesktopPlatform(); await P.init();
-  NP.initNP(); if (!app.P.nativeFrame) wireGrips();
+  NP.initNP();
   (await import('./companion.js')).runCompanion();
   requestAnimationFrame(() => document.body.classList.remove('booting'));
 }
@@ -125,29 +125,6 @@ async function quit() { saveSession(); await lib.saveNow(); await (await import(
 function setTray() { if (!isDesktop) return; app.P.win.setTray([{ id: 'show', text: 'Show Da Barre' }, { id: 'mini', text: 'Mini player' }, { id: 'sep1', text: '-' }, { id: 'play', text: player.playing ? 'Pause' : 'Play' }, { id: 'next', text: 'Next' }, { id: 'prev', text: 'Previous' }, { id: 'sep2', text: '-' }, { id: 'quit', text: 'Quit' }]); }
 const setTraySoon = debounce(setTray, 400);
 
-function wireGrips() {
-  const W = app.P.win;
-    $$('#grips .g').forEach((g) => g.addEventListener('pointerdown', async (e) => {
-      if (W._max) return;
-      e.preventDefault(); g.setPointerCapture(e.pointerId);
-      const mode = g.dataset.g; const s = await W.getSize(); const pos = await W.getPos(); const sx = e.screenX, sy = e.screenY;
-      const mini = document.body.classList.contains('mini'); const minW = mini ? 120 : 720, minH = mini ? 36 : 480;
-      const dpr = devicePixelRatio || 1;
-      const mv = throttle((ev) => {
-        const dx = ev.screenX - sx, dy = ev.screenY - sy;
-        let w = s.width, hh = s.height, x = pos.x, y = pos.y;
-        if (mode.includes('r')) w = Math.max(minW, s.width + dx);
-        if (mode.includes('b')) hh = Math.max(minH, s.height + dy);
-        const maxW = (screen.availWidth || 4000) - 20, maxH = (screen.availHeight || 3000) - 20;
-        w = Math.min(w, maxW); hh = Math.min(hh, maxH);
-        if (mode.includes('l')) { w = Math.min(maxW, Math.max(minW, s.width - dx)); x = pos.x + (s.width - w) * dpr; }
-        if (mode.includes('t')) { hh = Math.min(maxH, Math.max(minH, s.height - dy)); y = pos.y + (s.height - hh) * dpr; }
-        W.setSize(w, hh); if (x !== pos.x || y !== pos.y) W.move(x, y);
-      }, 16);
-      const up = () => { g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); if (mini) { document.dispatchEvent(new CustomEvent('miniresized')); NP.keepOnScreen(); } };
-      g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up);
-    }));
-}
 
 // ---------------- session ----------------
 function saveSession() { if (isCompanion || !lib.db) return; lib.db.session = player.snapshot(); lib.save(); }
@@ -307,21 +284,11 @@ function wireShell() {
     if (e === 'index') { if (!lib.scanning) autoFill(); if (['home', 'songs', 'albums', 'artists', 'folders', 'library', 'search', 'genre', 'liked'].includes(app.view)) { if (emptyBefore() && !lib.scanning) quietRefresh(); else pendingRefresh = true; } }
   });
 
-  // window controls (desktop)
+  // window controls (desktop): Windows handles dragging (the title bar is a drag region), double-click to
+  // maximize, Snap, and resizing at the edges; these buttons just ask it to minimize/maximize/close.
   if (isDesktop) {
     const W = app.P.win;
-    document.body.classList.toggle('native-frame', !!app.P.nativeFrame);
-    if (app.P.nativeFrame) { wireGrips(); /* Windows frames the main window; the frameless mini player resizes with our edge grips */ } else {
     $('#wMin').onclick = W.minimize; $('#wMax').onclick = () => W.toggleMax(); $('#wClose').onclick = W.close;
-    const dragAreas = ['#dragZone', '.tb-drag', '#titlebar', '.np-top'];
-    document.addEventListener('pointerdown', async (e) => {
-      if (e.button !== 0) return; const z = e.target.closest(dragAreas.join(',')); if (!z || e.target.closest('button, input, a, label, .np-src')) return;
-      if (W._max) return; // maximized stays put — use the button or double-click the bar to restore
-      W.dragFrom(e);
-    });
-    $('#titlebar').addEventListener('dblclick', (e) => { if (!e.target.closest('button, input, a, label')) $('#wMax').click(); });
-    wireGrips();
-    }
   }
 
   // keyboard

@@ -3,3 +3,7 @@ desktop/resources/
 desktop/dist/
 desktop/.tmp/
 node_modules/
+desktop/app/
+desktop/bundled/
+desktop/node_modules/
+desktop/usbtools/

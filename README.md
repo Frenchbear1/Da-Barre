@@ -2,7 +2,7 @@
 
 A lightweight, animated music player for your own song files.
 
-- **Windows**: a single ~3 MB `DaBarre.exe` (Neutralinojs + the built-in Edge WebView2). Reads your music folders directly, streams with instant seeking, caches covers to disk, watches folders for changes.
+- **Windows**: an Electron app (`DaBarre-Setup.exe` installer, or the portable `DaBarre.exe`) with a native frameless window: Windows rounds it, snaps it and maximizes it. Reads your music folders directly, streams with instant seeking, caches covers to disk, watches folders for changes.
 - **iPhone / iPad**: the same app as an installable web app (PWA). Songs you import are stored inside the app so they play offline.
 
 Both share one codebase: the web app lives at the repo root (served by GitHub Pages), and `desktop/` wraps it into the exe.
@@ -32,10 +32,9 @@ Both share one codebase: the web app lives at the repo root (served by GitHub Pa
 
 ## Build the Windows exe
 ```
-npm i -g @neutralinojs/neu
-cd desktop && neu update && cd ..
-./build.sh        # -> desktop/dist/DaBarre.exe and DaBarre-Setup.exe (installer needs NSIS)
+./build.sh        # on Windows with Node.js -> desktop/dist/DaBarre-Setup.exe and DaBarre.exe (portable)
 ```
+For a quick run while developing: copy the web app into `desktop/app` (as build.sh does), then `cd desktop && npm install && npx electron .`
 ### Publishing a release
 Bump `VERSION`, update `RELEASE_NOTES.md`, commit, then push a matching tag (`git tag v1.2.0 && git push origin v1.2.0`). GitHub Actions builds `DaBarre.exe` + `DaBarre-Setup.exe` and publishes the Release automatically.
 
