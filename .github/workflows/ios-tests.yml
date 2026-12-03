@@ -17,4 +17,4 @@ jobs:
           SIM=$(xcrun simctl list devices available iPhone -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted(d,reverse=True) if 'iOS' in k for x in d[k]))")
           echo "Simulator $SIM"
           set -o pipefail
-          xcodebuild test -scheme PulseKit -destination "id=$SIM" 2>&1 | tee test.log | grep -E "PLAYBACK-DIAG|SOUND-DIAG|error:|Test Case|failed|passed|XCTAssert|\*\* TEST" ; exit ${PIPESTATUS[0]}
+          xcodebuild test -scheme PulseKit -destination "id=$SIM" 2>&1 | tee test.log | grep -E "PLAYBACK-DIAG|SOUND-DIAG|MIX-DIAG|error:|Test Case|failed|passed|XCTAssert|\*\* TEST" ; exit ${PIPESTATUS[0]}

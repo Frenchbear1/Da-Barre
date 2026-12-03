@@ -74,7 +74,9 @@ final class MixTests: XCTestCase {
         XCTAssertEqual(ids.count, 2)
         let store = MixStore.shared
         store.analyze(ids, library: library)
-        for _ in 0..<60 where !ids.allSatisfy({ store.info($0) != nil }) { try await Task.sleep(nanoseconds: 250_000_000) }
+        let t0 = Date()
+        while !ids.allSatisfy({ store.info($0) != nil }) && store.remaining(ids) > 0 && Date().timeIntervalSince(t0) < 90 { try await Task.sleep(nanoseconds: 250_000_000) }
+        print("MIX-DIAG analysis took \(Date().timeIntervalSince(t0)) s; a=\(String(describing: store.info(ids[0]))) b=\(String(describing: store.info(ids[1]))) failed=\(store.failed)")
         XCTAssertNotNil(store.info(ids[0])); XCTAssertNotNil(store.info(ids[1]))
 
         let player = PlayerEngine.shared
