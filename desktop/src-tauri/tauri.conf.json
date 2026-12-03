@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Da Barre",
+  "mainBinaryName": "Da Barre",
+  "version": "1.12.0",
+  "identifier": "com.davidlabarre.dabarre",
+  "build": { "frontendDist": "../app" },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "publisher": "David LaBarre",
+    "copyright": "© David LaBarre",
+    "category": "Music",
+    "shortDescription": "A lightweight player for your music and videos",
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "./windows/hooks.nsh"
+      }
+    }
+  }
+}

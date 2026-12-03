@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-nl-write"
+description = "Enables the nl_write command without any pre-configured scope."
+commands.allow = ["nl_write"]
+
+[[permission]]
+identifier = "deny-nl-write"
+description = "Denies the nl_write command without any pre-configured scope."
+commands.deny = ["nl_write"]

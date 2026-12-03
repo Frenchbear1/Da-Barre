@@ -284,11 +284,22 @@ function wireShell() {
     if (e === 'index') { if (!lib.scanning) autoFill(); if (['home', 'songs', 'albums', 'artists', 'folders', 'library', 'search', 'genre', 'liked'].includes(app.view)) { if (emptyBefore() && !lib.scanning) quietRefresh(); else pendingRefresh = true; } }
   });
 
-  // window controls (desktop): Windows handles dragging (the title bar is a drag region), double-click to
-  // maximize, Snap, and resizing at the edges; these buttons just ask it to minimize/maximize/close.
+  // window controls (desktop). Dragging the title bar hands the move to Windows itself (start_dragging), so
+  // Snap, drag-to-top to maximize and Win+arrow keys all work; double-click the bar to maximize or restore.
   if (isDesktop) {
     const W = app.P.win;
     $('#wMin').onclick = W.minimize; $('#wMax').onclick = () => W.toggleMax(); $('#wClose').onclick = W.close;
+    const bars = '#titlebar, #np.open .np-top';
+    const skip = 'button, input, a, label, select, textarea, kbd, .tb-search, .np-src, .seg, .pill, .slider';
+    document.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || e.detail > 1 || document.body.classList.contains('mini')) return;
+      if (!e.target.closest(bars) || e.target.closest(skip)) return;
+      e.preventDefault(); W.startDrag();
+    });
+    document.addEventListener('dblclick', (e) => {
+      if (document.body.classList.contains('mini') || !e.target.closest(bars) || e.target.closest(skip)) return;
+      W.toggleMax();
+    });
   }
 
   // keyboard

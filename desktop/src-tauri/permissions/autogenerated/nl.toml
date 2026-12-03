@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-nl"
+description = "Enables the nl command without any pre-configured scope."
+commands.allow = ["nl"]
+
+[[permission]]
+identifier = "deny-nl"
+description = "Denies the nl command without any pre-configured scope."
+commands.deny = ["nl"]

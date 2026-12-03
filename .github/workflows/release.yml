@@ -47,16 +47,45 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
       - name: iPhone USB tools
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
           name: usbtools
           path: desktop/usbtools
-      - name: Build (Electron)
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Build (Tauri)
         run: ./build.sh
+      # Start the app on the runner, screenshot it and log its memory, so a broken build never ships.
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item -ItemType Directory -Force smoke | Out-Null
+          $t0 = Get-Date
+          $p = Start-Process -FilePath desktop/dist/DaBarre.exe -PassThru
+          Start-Sleep -Seconds 12
+          if ($p.HasExited) { throw "Da Barre exited right after starting (code $($p.ExitCode))" }
+          $q = Get-Process -Id $p.Id
+          $views = @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue)
+          $vPriv = ($views | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB
+          "Da Barre.exe private {0:N1} MB | WebView2 x{1} private {2:N1} MB | total {3:N1} MB" -f ($q.PrivateMemorySize64/1MB), $views.Count, $vPriv, (($q.PrivateMemorySize64/1MB) + $vPriv) | Tee-Object smoke/memory.txt
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("smoke/windows.png")
+          Stop-Process -Id $p.Id -Force
+          Get-ChildItem desktop/dist | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-test
+          path: smoke/*
+          if-no-files-found: ignore
       - name: Read version
         id: v
         run: echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"

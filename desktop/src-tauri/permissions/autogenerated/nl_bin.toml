@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-nl-bin"
+description = "Enables the nl_bin command without any pre-configured scope."
+commands.allow = ["nl_bin"]
+
+[[permission]]
+identifier = "deny-nl-bin"
+description = "Denies the nl_bin command without any pre-configured scope."
+commands.deny = ["nl_bin"]

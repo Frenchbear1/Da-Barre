@@ -75,7 +75,7 @@ export function createDesktopPlatform() {
       N().events.on('windowClose', () => p.emit('close'));
       N().events.on('watchFile', debounce(() => p.emit('fschange'), 1500));
       N().events.on('trayMenuItemClicked', (e) => p.emit('tray', e.detail.id));
-      // The window is Electron's frameless window: Windows rounds it, shadows it, snaps and maximizes it.
+      // The window is a frameless Windows window with Windows' own shadow: Windows rounds it, snaps and maximizes it.
       p.nativeFrame = false;
       p.fixFrame = async () => {};
       N().events.on('windowMaximize', () => { p.win._max = true; p.emit('maxchange', true); });
@@ -229,6 +229,7 @@ export function createDesktopPlatform() {
       // Real Windows maximize (stops at the taskbar, works with Snap and Win+arrow keys).
       _max: false,
       async toggleMax() { return (await N().window.isMaximized()) ? p.win.restore() : p.win.maximize(); },
+      startDrag: () => N().window.startDragging?.().catch(() => {}),
       async maximize() { await N().window.maximize(); },
       async restore() { await N().window.unmaximize(); },
       close: () => p.emit('close'),
@@ -242,7 +243,7 @@ export function createDesktopPlatform() {
       getSize: async () => ({ width: outerWidth, height: outerHeight }),
       getPos: () => N().window.getPosition(),
       move: (x, y) => N().window.move(Math.round(x), Math.round(y)),
-      // Drag the (frameless) mini player by hand; the main window's title bar drags natively (-webkit-app-region).
+      // Drag the (frameless) mini player by hand; the main window's title bar hands the move to Windows (startDrag).
       dragFrom(e, onEnd) {
         const el = e.currentTarget?.setPointerCapture ? e.currentTarget : e.target; const dpr = devicePixelRatio || 1; const sx = e.screenX, sy = e.screenY;
         let base = null, moved = false, busy = false, want = null;

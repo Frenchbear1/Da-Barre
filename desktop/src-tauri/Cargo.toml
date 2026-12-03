@@ -1,0 +1,37 @@
+[package]
+name = "da-barre"
+version = "1.12.0"
+description = "Da Barre"
+authors = ["David LaBarre"]
+edition = "2021"
+
+[lib]
+name = "dabarre_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiny_http = "0.12"
+include_dir = "0.7"
+notify = "8"
+trash = "5"
+dirs = "6"
+open = "5"
+ureq = { version = "2", features = ["tls", "native-certs"] }
+arboard = { version = "3", default-features = false }
+percent-encoding = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "unwind"
+strip = true

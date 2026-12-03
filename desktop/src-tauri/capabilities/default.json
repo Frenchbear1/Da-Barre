@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Da Barre's windows (served by its own local server) may use the bridge",
+  "windows": ["*"],
+  "remote": { "urls": ["http://127.0.0.1:*", "http://127.0.0.1:*/*", "http://localhost:*/*"] },
+  "permissions": ["core:default", "allow-nl", "allow-nl-bin", "allow-nl-write"]
+}
