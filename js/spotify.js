@@ -531,3 +531,139 @@ export function openSpotifyReview(nodeId) {
   m.querySelector('[data-save]').onclick = () => { sp.map = l.res.map((x) => x.use || null); rebuildTracks(n); lib.save(); lib.emit('nodes'); closeLayer(); refresh(); toast('Playlist updated'); };
   m.querySelector('[data-recheck]').onclick = () => { buildIndex(); let f = 0; l.res.forEach((x, i) => { if (x.use) return; const r = matchItem(sp.items[i]); const st = classify(r); if (st !== 'missing') { x.r = r; x.st = st; if (st === 'matched') { x.use = r.id; f++; } } }); rv.redraw(); toast(f ? `Found ${f} more` : 'No new matches yet'); };
 }
+
+// =====================================================================
+// Spotify updates: notice new playlists and changed ones in each new Crate export, keep the linked
+// playlists in step, and show what's new (and which of those songs you don't have yet).
+// =====================================================================
+const WKEY = 'pulse.spotifyWatch';
+const itemKey = (it) => it.uri || (it.isrc ? 'isrc:' + it.isrc : 'tn:' + normTitle(it.t) + '|' + (splitArtists(it.a)[0] || ''));
+const listKey = (name) => loose(name);
+const wstate = () => { try { return JSON.parse(localStorage.getItem(WKEY) || '{}'); } catch { return {}; } };
+const wsave = (s) => { try { localStorage.setItem(WKEY, JSON.stringify(s)); } catch {} };
+export const spotifyUpdates = { pending: null, checking: false };
+
+/** Look at the newest Crate export; if it's new, compare it with what Da Barre last saw. */
+export async function checkSpotifyChanges({ force = false, quiet = false } = {}) {
+  if (!app.isDesktop || !app.P.crateLink || spotifyUpdates.checking) return null;
+  const link = await app.P.crateLink(); if (!link?.zip) { if (!quiet) toast('Crate hasn’t made an export yet: run it once with “Send to Da Barre” on'); return null; }
+  const st = wstate();
+  if (!force && st.zip === link.zip && st.mtime >= (link.mtime || 0)) return spotifyUpdates.pending;
+  spotifyUpdates.checking = true;
+  try {
+    const lists = await loadExports([{ name: link.zip.replace(/^.*[\\/]/, ''), bytes: await app.P.readFileBytes(link.zip) }]);
+    if (!lists.length) return null;
+    // What we saw last time (first run: what you imported, so only real changes show up)
+    let seen = st.seen;
+    if (!seen) {
+      seen = {};
+      for (const n of Object.values(lib.db.nodes)) if (n.spotify?.items) seen[listKey(n.name)] = n.spotify.items.map(itemKey);
+      for (const l of lists) if (!seen[listKey(l.name)]) seen[listKey(l.name)] = l.items.map(itemKey);
+    }
+    const changes = { at: Date.now(), playlists: [], fresh: [] };
+    buildIndex();
+    for (const l of lists) {
+      const k = listKey(l.name), before = seen[k];
+      const linked = Object.values(lib.db.nodes).find((n) => n.type === 'playlist' && n.spotify && listKey(n.name) === k);
+      if (!before) { changes.fresh.push({ name: l.name, count: l.items.length, list: l }); continue; }
+      const was = new Set(before), now = new Set(l.items.map(itemKey));
+      const added = l.items.filter((it) => !was.has(itemKey(it)));
+      const removed = before.filter((x) => !now.has(x)).length;
+      if (!added.length && !removed) continue;
+      // keep the linked playlist the same as Spotify: new songs in their spot, removed ones gone
+      if (linked?.spotify?.sync !== false && linked) {
+        const old = new Map(linked.spotify.items.map((it, i) => [itemKey(it), linked.spotify.map[i]]));
+        linked.spotify.items = l.items.map(({ t, a, al, d, isrc, uri }) => ({ t, a, al, d, isrc, uri }));
+        linked.spotify.map = l.items.map((it) => { const id = old.get(itemKey(it)); if (id && lib.track(id)) return id; const r = matchItem(it); return classify(r) === 'matched' ? r.id : null; });
+        rebuildTracks(linked); linked.updated = Date.now();
+      }
+      const songs = added.map((it) => { const r = matchItem(it); const id = classify(r) === 'matched' ? r.id : null; return { t: it.t, a: it.a, al: it.al, d: it.d, have: id }; });
+      changes.playlists.push({ name: l.name, node: linked?.id || null, added: songs, removed });
+    }
+    st.seen = Object.fromEntries(lists.map((l) => [listKey(l.name), l.items.map(itemKey)]));
+    // playlists you haven't imported stay "new" until you add or dismiss them
+    for (const f of changes.fresh) delete st.seen[listKey(f.name)];
+    for (const name of st.ignored || []) { const l = lists.find((x) => listKey(x.name) === name); if (l) st.seen[name] = l.items.map(itemKey); }
+    changes.fresh = changes.fresh.filter((f) => !(st.ignored || []).includes(listKey(f.name)));
+    st.zip = link.zip; st.mtime = link.mtime || Date.now(); st.checked = Date.now(); wsave(st);
+    if (changes.playlists.length) { lib.save(); lib.emit('nodes'); }
+    if (!changes.playlists.length && !changes.fresh.length) { if (!quiet) toast('Your Spotify playlists haven’t changed'); return null; }
+    spotifyUpdates.pending = changes;
+    announce(changes);
+    return changes;
+  } catch (e) { console.warn('spotify check', e); if (!quiet) toast('Couldn’t read Crate’s export: ' + (e.message || e)); return null; }
+  finally { spotifyUpdates.checking = false; }
+}
+
+function summary(c) {
+  const songs = c.playlists.reduce((a, p) => a + p.added.length, 0), missing = c.playlists.reduce((a, p) => a + p.added.filter((s) => !s.have).length, 0);
+  const parts = [];
+  if (c.playlists.length) parts.push(`${c.playlists.length} playlist${c.playlists.length === 1 ? '' : 's'} changed`);
+  if (c.fresh.length) parts.push(`${c.fresh.length} new playlist${c.fresh.length === 1 ? '' : 's'}`);
+  return { text: 'Spotify: ' + parts.join(', '), songs, missing };
+}
+
+function announce(c) {
+  const s = summary(c);
+  const detail = s.songs ? ` · ${s.songs} new song${s.songs === 1 ? '' : 's'}${s.missing ? `, ${s.missing} not in your library yet` : ''}` : '';
+  window.__pulseNotes?.note(s.text + detail, { label: 'Review', run: () => openSpotifyUpdates() });
+  if (!document.hasFocus()) app.P.win?.notify?.('Da Barre', s.text + detail);
+  else toast(s.text + detail + ' (bell › Review)', 5000);
+}
+
+/** What changed in Spotify since last time: new songs per playlist (✓ you have it), and new playlists to add. */
+export function openSpotifyUpdates() {
+  const c = spotifyUpdates.pending;
+  if (!c) { checkSpotifyChanges({ force: true }).then((x) => x && openSpotifyUpdates()); return; }
+  const s = summary(c);
+  const row = (x) => `<div class="su-song ${x.have ? 'have' : ''}"><span class="su-ic">${x.have ? ico('check') : '·'}</span><div class="p"><b>${esc(x.t)}</b><small>${esc(x.a)}${x.al ? ' · ' + esc(x.al) : ''}</small></div>${x.have ? '<small class="su-tag">In your library</small>' : `<button class="pill sm" data-find='${esc(JSON.stringify({ t: x.t, a: x.a }))}'>Find</button>`}</div>`;
+  const m = modal(`<h2>${esc(s.text)} <button class="ib sm" data-close>${ico('x')}</button></h2>
+    <p class="set-note" style="margin-top:0">${s.songs ? `${s.songs} new song${s.songs === 1 ? '' : 's'}: ${s.songs - s.missing} already in your library ${s.songs - s.missing ? '(added to the playlist)' : ''}${s.missing ? `, ${s.missing} you don't have yet. Get them however you like; when they land in your music folder they slot into the right spot by themselves.` : '.'}` : ''}</p>
+    <div class="su-list">
+      ${c.fresh.map((f, i) => `<div class="su-pl fresh"><div class="su-h"><b>${esc(f.name)}</b><small>New playlist · ${f.count} songs</small><span class="grow"></span><button class="pill sm" data-ignore="${i}">Not interested</button><button class="pill sm solid" data-add="${i}">${ico('plus')}Add to Da Barre</button></div></div>`).join('')}
+      ${c.playlists.map((p) => `<div class="su-pl"><div class="su-h"><b>${esc(p.name)}</b><small>${p.added.length ? `+${p.added.length} song${p.added.length === 1 ? '' : 's'}` : ''}${p.added.length && p.removed ? ' · ' : ''}${p.removed ? `${p.removed} removed` : ''}${p.node ? '' : ' · not in Da Barre'}</small><span class="grow"></span>${p.node ? `<button class="pill sm" data-open="${esc(p.node)}">Open</button>` : ''}</div>${p.added.map(row).join('')}</div>`).join('')}
+    </div>
+    <div class="row">${s.missing ? '<button class="pill" data-copy>Copy the missing list</button>' : ''}<button class="pill" data-recheck>Check again</button><button class="pill solid" data-done>Done</button></div>`);
+  m.classList.add('wide');
+  m.addEventListener('click', async (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.find) { const it = JSON.parse(b.dataset.find); menuLinks(b, it); return; }
+    if (b.dataset.open) { closeLayer(); go('playlist', b.dataset.open); return; }
+    if (b.hasAttribute('data-copy')) {
+      const lines = c.playlists.flatMap((p) => p.added.filter((x) => !x.have).map((x) => `${primaryArtist(x.a)} - ${x.t}`));
+      copyText([...new Set(lines)].join('\n')); toast(`Copied ${new Set(lines).size} songs`); return;
+    }
+    if (b.hasAttribute('data-recheck')) { closeLayer(); spotifyUpdates.pending = null; checkSpotifyChanges({ force: true }).then((x) => x && openSpotifyUpdates()); return; }
+    if (b.hasAttribute('data-done')) { spotifyUpdates.pending = null; closeLayer(); refresh(); return; }
+    if (b.dataset.ignore != null) {
+      const f = c.fresh[+b.dataset.ignore]; const st = wstate(); st.ignored = [...new Set([...(st.ignored || []), listKey(f.name)])]; wsave(st);
+      c.fresh.splice(+b.dataset.ignore, 1); closeLayer(); openSpotifyUpdates(); return;
+    }
+    if (b.dataset.add != null) {
+      const f = c.fresh[+b.dataset.add]; b.disabled = true; b.textContent = 'Matching…';
+      await matchLists([f.list]); f.list.include = true;
+      const crate = !!f.list.crate;
+      const r = createFromLists([f.list], { parent: null, dupes: 'merge', sync: true, enrich: true, crateFolders: crate, crateCovers: crate });
+      const st = wstate(); st.seen = { ...(st.seen || {}), [listKey(f.name)]: f.list.items.map(itemKey) }; wsave(st);
+      const have = f.list.res.filter((x) => x.use).length;
+      c.fresh.splice(+b.dataset.add, 1);
+      toast(`Added “${f.name}”: ${have} of ${f.list.items.length} songs are in your library`);
+      closeLayer(); if (c.fresh.length || c.playlists.length) openSpotifyUpdates(); else if (r.made[0]) go('playlist', r.made[0].id);
+    }
+  });
+}
+function menuLinks(anchor, it) {
+  import('./core.js').then(({ menu }) => {
+    const r = anchor.getBoundingClientRect();
+    menu(findLinks(it).map(([label, url]) => ({ label: 'Search ' + label, icon: 'export', action: () => openLink(url) })), { x: r.left - 120, y: r.bottom + 4 });
+  });
+}
+
+/** Checks when Crate makes a new export (Da Barre opening, then every couple of minutes). */
+export function startSpotifyWatch() {
+  if (!app.isDesktop || !app.P.crateLink || startSpotifyWatch.on) return;
+  startSpotifyWatch.on = true;
+  const tick = () => { if (!lib.scanning && Object.keys(lib.db.tracks).length && localStorage.getItem('pulse.spotifyWatch.off') !== '1') checkSpotifyChanges({ quiet: true }); };
+  setTimeout(tick, 15000);
+  setInterval(tick, 120000);
+}

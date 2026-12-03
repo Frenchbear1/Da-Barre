@@ -1351,3 +1351,12 @@ body.desktop #grips { display: none !important; }
 .hid-row:hover { background: var(--s1); }
 .hid-row .p { flex: 1; min-width: 0; display: grid; } .hid-row .p b, .hid-row .p small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .hid-row small { opacity: .65; }
 .hid-removed { margin: 4px 0 10px; } .hid-removed summary { cursor: pointer; opacity: .8; padding: 6px 4px; }
+.su-list { max-height: 58vh; overflow: auto; display: grid; gap: 10px; margin: 6px 0 10px; }
+.su-pl { border: 1px solid var(--edge); border-radius: 14px; padding: 8px 10px; background: var(--s1); }
+.su-pl.fresh { border-color: rgba(var(--acc-rgb), .45); }
+.su-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 2px 2px 6px; }
+.su-h small { opacity: .65; } .su-h .grow { flex: 1; }
+.su-song { display: flex; align-items: center; gap: 10px; padding: 5px 2px; border-top: 1px solid var(--edge); }
+.su-song .p { flex: 1; min-width: 0; display: grid; } .su-song .p b, .su-song .p small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .su-song .p small { opacity: .6; }
+.su-ic { width: 18px; display: grid; place-items: center; opacity: .5; } .su-song.have .su-ic { color: var(--acc); opacity: 1; }
+.su-tag { opacity: .55; font-size: 11.5px; }

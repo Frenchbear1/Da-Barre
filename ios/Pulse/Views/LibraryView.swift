@@ -26,10 +26,11 @@ struct LibraryView: View {
             }
         }
     }
-    private var tab: LibraryTab { LibraryTab(rawValue: tabRaw) ?? .playlists }
+    private var tab: LibraryTab { let t = LibraryTab(rawValue: tabRaw) ?? .playlists; return t == .stats ? .playlists : t }
     private var order: [LibraryTab] {
         let saved = orderRaw.split(separator: ",").compactMap { LibraryTab(rawValue: String($0)) }
-        return saved + LibraryTab.allCases.filter { !saved.contains($0) }
+        // Library itself is what shows with no tab picked, and Stats lives in Settings, so neither is a chip.
+        return (saved + LibraryTab.allCases.filter { !saved.contains($0) }).filter { $0 != .playlists && $0 != .stats }
     }
     private func move(_ dragged: LibraryTab, before target: LibraryTab) {
         var o = order
@@ -48,7 +49,7 @@ struct LibraryView: View {
         .safeAreaInset(edge: .top, spacing: 0) { tabsRow }
         .sheet(isPresented: $editingOrder) {
             NavigationStack {
-                TabOrderEditor(title: "Library tabs", order: Binding(get: { order.map(\.rawValue) }, set: { orderRaw = $0.joined(separator: ",") }),
+                TabOrderEditor(title: "Library filters", order: Binding(get: { order.map(\.rawValue) }, set: { orderRaw = $0.joined(separator: ",") }),
                                label: { LibraryTab(rawValue: $0)?.label ?? $0 })
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { editingOrder = false } } }
             }
@@ -83,7 +84,8 @@ struct LibraryView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(order) { t in
-                        Button { withAnimation(.snappy(duration: 0.2)) { tabRaw = t.rawValue } } label: {
+                        // tap a tab to filter the library; tap it again to go back to your library
+                        Button { withAnimation(.snappy(duration: 0.2)) { tabRaw = t == tab ? LibraryTab.playlists.rawValue : t.rawValue } } label: {
                             Text(t.label).font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14).padding(.vertical, 7)
                                 .background(t == tab ? AnyShapeStyle(.tint) : AnyShapeStyle(.white.opacity(0.1)), in: Capsule())

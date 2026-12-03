@@ -5,7 +5,7 @@ import { $, $$, fmtTime, debounce, throttle, clamp, norm, overlayScroll, h, esc 
 import { albumKeyOf, primaryArtist } from './library.js';
 import { trackMenu, albumKey, treeEl, rerenderTrees, createMenu, importMusic, addFolder, libSortMenu } from './views.js';
 import * as NP from './np.js';
-import { autoFill } from './spotify.js';
+import { autoFill, startSpotifyWatch } from './spotify.js';
 import { practicePanel, practiceKeys } from './practice.js';
 
 const isDesktop = !!window.PULSE_DESKTOP;
@@ -59,6 +59,7 @@ async function boot() {
   if (!isCompanion) import('./cloud.js').then((m) => {
     app.onSyncedSettings = () => { applyTheme(); try { player.applyEQ(); player.applyLeveler(); } catch {} refresh(); window.dispatchEvent(new Event('pulse:settings')); };
     m.initCloud(app);
+    startSpotifyWatch();
     // While your controls drive another device: a strip showing what plays there.
     const strip = h('<div id="remoteStrip" hidden></div>'); document.body.appendChild(strip);
     const draw = () => {

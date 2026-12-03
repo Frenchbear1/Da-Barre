@@ -1,4 +1,3 @@
-## Da Barre 1.13.0
+## Da Barre 1.14.0
 
-- **Hide songs you don't want** (⋯ › Hide this song). They stop playing everywhere, including your iPhone, CarPlay and watch. Settings › Library › Hidden songs can delete the files for good, and Da Barre remembers them so new copies stay hidden.
-- **Share in parts:** Save folder can split a big library into folders of 300 to 2,000 songs for Apple Devices. The playlist header also blends in when you scroll.
+- **Spotify updates:** each time Crate makes a new export, Da Barre updates your linked Spotify playlists. The bell then shows what changed, which new songs you already have, and which ones you don't yet. New Spotify playlists can be added in one click. Find it in Settings › Library.
