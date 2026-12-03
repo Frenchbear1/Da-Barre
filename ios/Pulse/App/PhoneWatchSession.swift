@@ -25,6 +25,13 @@ final class PhoneWatchSession: NSObject {
     }
 
     /// The watch removed a download: cancel whatever of it is still being prepared or sent.
+    /// Erase Da Barre: the watch forgets its downloads and library too (delivered whenever it's next in reach).
+    func eraseWatch() {
+        guard let s = session, s.isPaired, s.isWatchAppInstalled else { return }
+        s.transferUserInfo([WatchKeys.eraseAll: Date().timeIntervalSince1970])
+        if s.isReachable { s.sendMessage([WatchKeys.eraseAll: Date().timeIntervalSince1970], replyHandler: nil, errorHandler: nil) }
+    }
+
     func cancelSync(_ playlistID: String) {
         guard let s = session else { return }
         let all = playlistID == "*"

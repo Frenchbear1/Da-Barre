@@ -8,6 +8,7 @@ const R = app.renderers;
 import { renderListen, homeSoundsRow } from './listen.js';
 import { renderStats, mixesRow, mixByKey, mixCover } from './smart.js';
 import { renderVideos } from './video.js';
+import { openMix } from './mix.js';
 import { cloud, signInWith, signInEmail, signUpEmail, signOut, resetPassword, continueHere, canContinue, remoteEnabled, setRemoteEnabled } from './cloud.js';
 R.listen = renderListen;
 R.videos = renderVideos;
@@ -738,6 +739,7 @@ export function nodeMenu(id, at) {
 
     ids.length && { label: 'Play', icon: 'play', action: () => player.playList(ids, 0, { type: 'node', id, label: n.name }) },
     ids.length && { label: 'Shuffle play', icon: 'shuffle', action: () => player.playList(ids, 0, { type: 'node', id, label: n.name }, { shuffle: true, randomStart: true }) },
+    ids.length > 1 && { label: 'Mix it (DJ transitions)', icon: 'djmix', action: () => openMix(id) },
     ids.length && { label: 'Add to queue', icon: 'queue', action: () => { player.addToQueue(ids); toast('Added to queue'); } },
     ids.length && '-',
     n.type === 'folder' && { label: 'New playlist inside', icon: 'playlist', action: async () => { const nm = await prompt('New playlist', '', 'Playlist name'); if (nm) { lib.createNode('playlist', nm, id); openState.add(id); saveOpen(); rerenderTrees(); } } },
@@ -773,7 +775,7 @@ R.node = ({ id }) => {
   hero.querySelector('h1').style.cursor = 'pointer'; hero.querySelector('h1').onclick = () => editNode(id);
   hero.addEventListener('click', (e) => { const a = e.target.closest('[data-node-link]'); if (a) go('node', { id: a.dataset.nodeLink }); if (e.target.closest('[data-lib]')) go('library'); });
   const src = { type: 'node', id, label: n.name };
-  const extra = `<button class="ib" data-more title="More">${ico('more')}</button>${n.type === 'playlist' ? `<button class="ib" data-addsongs title="Add songs">${ico('plus')}</button>` : `<button class="ib" data-newin title="Add inside">${ico('plus')}</button>`}`;
+  const extra = `${ids.length > 1 ? `<button class="pill mx-open" data-djmix title="Play this as a continuous DJ-style mix">${ico('djmix')}Mix</button>` : ''}<button class="ib" data-more title="More">${ico('more')}</button>${n.type === 'playlist' ? `<button class="ib" data-addsongs title="Add songs">${ico('plus')}</button>` : `<button class="ib" data-newin title="Add inside">${ico('plus')}</button>`}`;
   let el;
   if (n.type === 'playlist') {
     el = listPage({ title: n.name, ids, source: src, hero, playlistId: id, reorder: true, extraActions: extra, addedAt: n.addedAt && Object.keys(n.addedAt).length ? (tid) => n.addedAt[tid] : null, emptyHTML: `<h3>Let's find something for your playlist</h3><p>Drag songs onto it in the sidebar, use "Add to playlist" from any song's menu, or search below.</p>` });
@@ -786,6 +788,7 @@ R.node = ({ id }) => {
   }
   const acts = el.querySelector('.actions');
   acts.querySelector('[data-more]').onclick = (e) => nodeMenu(id, { el: e.currentTarget });
+  acts.querySelector('[data-djmix]')?.addEventListener('click', () => openMix(id));
   acts.querySelector('[data-addsongs]')?.addEventListener('click', () => { const x = el.querySelector('.add-songs'); if (x) x.scrollIntoView({ behavior: 'smooth' }); else { el.appendChild(addSongsPanel(id)); el.lastChild.scrollIntoView({ behavior: 'smooth' }); } });
   acts.querySelector('[data-newin]')?.addEventListener('click', (e) => { createMenu({ el: e.currentTarget }, id); });
   return el;

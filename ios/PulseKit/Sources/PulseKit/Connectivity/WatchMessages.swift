@@ -36,6 +36,8 @@ public enum WatchKeys {
     public static let volume = "volume"
     /// LyricsSnapshot of the song playing (on the phone, or the watch's own song when asked).
     public static let lyrics = "lyrics"
+    /// The iPhone was erased: the watch drops its downloads and what it knows too.
+    public static let eraseAll = "eraseAll"
 }
 
 /// One line in the watch's library tabs: a song (id = song id) or a group (album / artist / genre).

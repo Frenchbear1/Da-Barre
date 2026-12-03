@@ -2,6 +2,7 @@
 // 10-band EQ, loudness leveler, visualizer analyser, speed, sleep timer, Media Session.
 import { lib } from './library.js';
 import { clamp } from './util.js';
+import { sampleCurves, NEUTRAL } from './mixcore.js';
 
 export const EQ_FREQS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 export const EQ_PRESETS = {
@@ -123,11 +124,20 @@ export const player = {
       const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -20; comp.knee.value = 12; comp.ratio.value = 3.5; comp.attack.value = 0.01; comp.release.value = 0.3;
       const bypassComp = ctx.createGain(); const compIn = ctx.createGain(); const master = ctx.createGain();
       const analyser = ctx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.78;
-      const gains = this.els.map((a) => { const s = ctx.createMediaElementSource(a); const g = ctx.createGain(); s.connect(g); g.connect(pre); return g; });
+      // per song: gain -> bass / mid / treble -> high-pass -> low-pass (the Mix transitions drive these)
+      const decks = [];
+      const gains = this.els.map((a) => {
+        const s = ctx.createMediaElementSource(a); const g = ctx.createGain(); s.connect(g);
+        const bq = (type, f, q, gain) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; if (gain != null) b.gain.value = gain; return b; };
+        const low = bq('lowshelf', 200, 0.7, 0), mid = bq('peaking', 1000, 0.8, 0), high = bq('highshelf', 3500, 0.7, 0), hp = bq('highpass', 10, 0.7), lp = bq('lowpass', 22000, 0.7);
+        g.connect(low); low.connect(mid); mid.connect(high); high.connect(hp); hp.connect(lp); lp.connect(pre);
+        decks.push({ g, low, mid, high, hp, lp });
+        return g;
+      });
       let n = pre; for (const b of eq) { n.connect(b); n = b; }
       n.connect(compIn); compIn.connect(comp); comp.connect(master); n.connect(bypassComp); bypassComp.connect(master);
       master.connect(analyser); analyser.connect(ctx.destination);
-      this.ctx = ctx; this.nodes = { pre, eq, comp, compIn, bypassComp, master, analyser, gains };
+      this.ctx = ctx; this.nodes = { pre, eq, comp, compIn, bypassComp, master, analyser, gains, decks };
       this.engineOn = true;
       this.els.forEach((a) => (a.volume = 1));
       gains[1 - this.active].gain.value = 0;
@@ -252,6 +262,7 @@ export const player = {
     this._skipMissing = 0;
     clearTimeout(this._errT); this.cancelFade();
     this.fromUpNext = this._nextFromUp === id; this._nextFromUp = null; this._wasPaused = false;
+    this.resetDecks();
     if (t.live || t.ext) return this.loadLive(t, autoplay);
     if (this.liveMode) { (this.liveTrack || lib.track(this.current))?.stop?.(); this.liveTrack = null; this.live.pause(); this.live.srcObject = null; this.live.removeAttribute('src'); this.live.load(); this.liveMode = false; }
     if (this.loop && this.current !== id) this.clearLoop(true);
@@ -337,6 +348,7 @@ export const player = {
     }
     if (this.sleep?.mode === 'track' && d && d - t < 0.6) { this.sleepFire(); return; }
     if (!d || this.loop || this.sleep?.mode === 'track') return; // looping or stopping after this song: don't preload/crossfade away
+    if (this.mixActive()) { this.mixTick(t, d); return; }
     const remain = d - t;
     const xf = this.engineOn ? (this.settings.crossfade || 0) : 0;
     // preload the next track ~12s before the end for instant/gapless transitions
@@ -351,7 +363,76 @@ export const player = {
     if (!url) { this.preloaded = { id: null }; return; }
     if (this.preloaded?.id !== id) return;
     other.src = url; other.load(); other.playbackRate = this.settings.speed || 1; this.preloaded.srcSet = true;
-    other.addEventListener('canplay', () => { if (this.preloaded?.id === id) this.preloaded.ready = true; }, { once: true });
+    const cue = this.mixActive() ? this.mixPlan(this.current, id)?.inAt || 0 : 0;
+    if (cue > 0.05) {
+      // a mix starts the next song on its first beat: park it there so it's ready to go
+      other.addEventListener('loadedmetadata', () => { try { other.currentTime = cue; } catch {} other.addEventListener('seeked', () => { if (this.preloaded?.id === id) this.preloaded.ready = true; }, { once: true }); }, { once: true });
+    } else other.addEventListener('canplay', () => { if (this.preloaded?.id === id) this.preloaded.ready = true; }, { once: true });
+  },
+
+  // ---------- Mix: DJ-style transitions between songs (plans come from mix.js) ----------
+  mix: null,   // { id, plan(fromId, toId) -> { outAt, inAt, D, tr, rate } }
+  mixActive() { return !!(this.mix && this.engineOn && this.source?.type === 'djmix' && this.source.id === this.mix.id && !this.loop && this.repeat !== 'one' && !this.liveMode); },
+  mixPlan(from, to) {
+    const k = from + '>' + to; if (this._mixPlanK === k) return this._mixPlanV;
+    this._mixPlanK = k; this._mixPlanV = this.mix?.plan(from, to) || null; return this._mixPlanV;
+  },
+  mixTick(t, d) {
+    if (this.fading || !this.playing) return;
+    const next = this.peekNext(); if (!next || next === this.current) return;
+    const pl = this.mixPlan(this.current, next); if (!pl) return;
+    if (pl.outAt - t < 15 && !this.preloaded) this.preload();
+    if (!this.preloaded?.ready || this.preloaded.id !== next) return;
+    if (t >= pl.outAt - 0.05) { clearTimeout(this._mixArm); this._mixArm = 0; this.startMix(pl); return; }
+    if (!this._mixArm && pl.outAt - t < 1.2) {
+      // timeupdate is too coarse for beat-exact starts: wait out the last stretch with a timer
+      const el = this.el, rate = el.playbackRate || 1;
+      this._mixArm = setTimeout(() => {
+        this._mixArm = 0;
+        if (this.fading || !this.playing || this.el !== el || this.peekNext() !== next) return;
+        if (Math.abs(el.currentTime - pl.outAt) < 0.4) this.startMix(pl);
+      }, Math.max(0, (pl.outAt - t) / rate * 1000));
+    }
+  },
+  startMix(pl) {
+    const id = this.advance(false); if (!id) return;
+    const ctx = this.ctx, now = ctx.currentTime + 0.02, D = Math.max(0.04, pl.D), speed = this.settings.speed || 1;
+    const from = this.active, to = 1 - this.active, dF = this.nodes.decks[from], dT = this.nodes.decks[to];
+    this.fading = true;
+    const cv = sampleCurves(pl.tr, D < 0.3 ? 8 : 96);
+    const apply = (deck, side) => {
+      for (const k of Object.keys(NEUTRAL)) {
+        const p = k === 'g' ? deck.g.gain : (k === 'hp' || k === 'lp') ? deck[k].frequency : deck[k].gain;
+        p.cancelScheduledValues(0);
+        try { p.setValueCurveAtTime(cv[side][k], now, D); } catch { p.value = cv[side][k][cv[side][k].length - 1]; }
+      }
+    };
+    apply(dF, 'out'); apply(dT, 'in');
+    const elFrom = this.els[from], elTo = this.els[to];
+    elTo.playbackRate = speed * (pl.tr.beatmatch ? pl.rate : 1);
+    elTo.play().catch(() => {});
+    this.active = to; this.current = id; this.countedPlay = false; this.preloaded = null;
+    this.fromUpNext = this._nextFromUp === id; this._nextFromUp = null;
+    this.emit('track', this.track); this.emit('queue'); this.updateMediaSession(); this.updatePosition(); this.emit('mixed', pl);
+    this._fadeT = setTimeout(() => {
+      elFrom.pause(); this.fading = false; this.resetDeck(from);
+      // drift the borrowed tempo back to normal over a few bars
+      if (Math.abs(elTo.playbackRate - speed) > 0.001) {
+        const r0 = elTo.playbackRate, t0 = performance.now(); clearInterval(this._rateT);
+        this._rateT = setInterval(() => { const u = Math.min(1, (performance.now() - t0) / 8000); if (this.el !== elTo) { clearInterval(this._rateT); return; } elTo.playbackRate = r0 + (speed - r0) * u; if (u >= 1) clearInterval(this._rateT); }, 200);
+      }
+    }, D * 1000 + 120);
+  },
+  resetDeck(i) {
+    const d = this.nodes?.decks?.[i]; if (!d) return; const now = this.ctx.currentTime;
+    d.g.gain.cancelScheduledValues(0); d.g.gain.setValueAtTime(i === this.active ? 1 : 0, now);
+    for (const k of ['low', 'mid', 'high']) { d[k].gain.cancelScheduledValues(0); d[k].gain.setValueAtTime(0, now); }
+    d.hp.frequency.cancelScheduledValues(0); d.hp.frequency.setValueAtTime(10, now);
+    d.lp.frequency.cancelScheduledValues(0); d.lp.frequency.setValueAtTime(22000, now);
+  },
+  resetDecks() {
+    clearTimeout(this._mixArm); this._mixArm = 0; clearInterval(this._rateT); this._mixPlanK = null;
+    if (!this.nodes?.decks) return; this.resetDeck(0); this.resetDeck(1);
   },
   startCrossfade(xf, remain) {
     const id = this.advance(false); if (!id) return;
@@ -366,7 +447,7 @@ export const player = {
     this.emit('track', this.track); this.emit('queue'); this.updateMediaSession(); this.updatePosition();
     this._fadeT = setTimeout(() => { elFrom.pause(); this.fading = false; }, dur * 1000 + 80);
   },
-  cancelFade() { if (this.fading) { clearTimeout(this._fadeT); this.other.pause(); this.fading = false; } },
+  cancelFade() { if (this.fading) { clearTimeout(this._fadeT); this.other.pause(); this.fading = false; this.resetDecks(); } },
   onEnded() {
     if (this.sleep?.mode === 'track') { this.sleepFire(); return; }
     if (this.loop) { this.loopHit(); return; }

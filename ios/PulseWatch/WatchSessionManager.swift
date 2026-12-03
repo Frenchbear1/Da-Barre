@@ -166,6 +166,11 @@ final class WatchSessionManager: NSObject {
     // MARK: Incoming
 
     private func apply(_ dict: [String: Any]) {
+        if dict[WatchKeys.eraseAll] != nil {
+            WatchStorage.shared.removeAll()
+            phonePlaylists = []; browseRows = [:]; covers = [:]; lyrics = nil
+            return
+        }
         lastError = nil
         if let snap = WatchCoding.decode(NowPlayingSnapshot.self, from: dict[WatchKeys.nowPlaying]) {
             phoneNowPlaying = snap

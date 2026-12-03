@@ -319,6 +319,9 @@ struct SettingsView: View {
                 LabeledContent("Playlists", value: "\(library.db.playlists.count)")
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-")
             }
+            Section {
+                NavigationLink { WipeView() } label: { Label("Erase Da Barre…", systemImage: "trash").foregroundStyle(.red) }
+            } footer: { Text("Start completely fresh on this device.") }
     }
 }
 
