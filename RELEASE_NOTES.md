@@ -1,3 +1,4 @@
-## Da Barre 1.15.0
+## Da Barre 1.16.0
 
-- **Mix:** open any playlist and press **Mix** to play it as one continuous DJ set. Da Barre works out each song's tempo and key, orders songs so they flow (half- and double-time count as a match), and picks a transition for every handoff. Tap a transition to choose Fade, Rise, Blend, Wave, Melt, Slam, Dissolve, Surge or Afterglow, or set the volume, bass and filter moves and the length yourself, with beat-matching.
+- **Mix, in place:** the Mix button now turns a playlist or folder's own list into the set, and the song you tap is the song that plays, in the order you see. New modes: Best flow, Your order, Steady tempo (pick a BPM and lock every song to it) and Workout. The transition editor shows each song's real waveform.
+- **Faster Mix:** tempo and key are worked out in the background after imports. Progress is in Settings › Library.
