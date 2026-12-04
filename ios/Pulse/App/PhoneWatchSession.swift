@@ -158,18 +158,34 @@ final class PhoneWatchSession: NSObject {
         cancelled.remove(playlistID)
         preparing[playlistID, default: 0] += files.count
         recount()
-        Task.detached(priority: .utility) {
-            for (id, url) in files {
-                if await MainActor.run(body: { self.cancelled.contains(playlistID) }) { break }
-                let out = await WatchTranscoder.prepare(url, songID: id)
-                await MainActor.run {
-                    guard !self.cancelled.contains(playlistID) else { return }
-                    self.preparing[playlistID] = max(0, (self.preparing[playlistID] ?? 1) - 1)
-                    if self.preparing[playlistID] == 0 { self.preparing[playlistID] = nil }
-                    if let out { s.transferFile(out, metadata: [WatchKeys.fileSongID: id, WatchKeys.filePlaylistID: playlistID]) }
-                    self.recount()
+        // Keep preparing for a while if you leave the app; once a file is handed over, iOS and watchOS
+        // finish the transfer on their own (the apps don't need to be open).
+        let bg = UIApplication.shared.beginBackgroundTask(withName: "watch-sync")
+        Task.detached(priority: .userInitiated) {
+            // Two songs at a time; each is handed to WatchConnectivity the moment it's ready.
+            await withTaskGroup(of: (SongID, URL?).self) { group in
+                var next = 0
+                while next < min(2, files.count) {
+                    let (id, url) = files[next]; next += 1
+                    group.addTask { (id, await WatchTranscoder.prepare(url, songID: id)) }
+                }
+                while let (id, out) = await group.next() {
+                    let stop = await MainActor.run { () -> Bool in
+                        guard !self.cancelled.contains(playlistID) else { return true }
+                        self.preparing[playlistID] = max(0, (self.preparing[playlistID] ?? 1) - 1)
+                        if self.preparing[playlistID] == 0 { self.preparing[playlistID] = nil }
+                        if let out { s.transferFile(out, metadata: [WatchKeys.fileSongID: id, WatchKeys.filePlaylistID: playlistID]) }
+                        self.recount()
+                        return false
+                    }
+                    if stop { group.cancelAll(); break }
+                    if next < files.count {
+                        let (nid, nurl) = files[next]; next += 1
+                        group.addTask { (nid, await WatchTranscoder.prepare(nurl, songID: nid)) }
+                    }
                 }
             }
+            await MainActor.run { UIApplication.shared.endBackgroundTask(bg) }
         }
     }
 
@@ -419,29 +435,76 @@ extension PhoneWatchSession: WCSessionDelegate {
 /// WatchConnectivity hands us non-Sendable dictionaries/closures on its own queue.
 struct UncheckedSendable<T>: @unchecked Sendable { let value: T; init(_ v: T) { value = v } }
 
-/// Makes a watch-friendly copy of a song: AAC files are sent as-is, anything else (FLAC, WAV,
-/// ALAC, big MP3s) is converted to AAC .m4a with AVAssetExportSession.
+/// Makes a small watch copy of a song: 128 kbps AAC (about a third of a 320 kbps MP3), which is what
+/// makes watch downloads fast. Copies are kept (Caches/watch) so re-syncing a playlist sends right away.
 enum WatchTranscoder {
+    static let dir: URL = {
+        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("watch", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+
     static func prepare(_ url: URL, songID: SongID) async -> URL? {
+        let safeID = songID.replacingOccurrences(of: "/", with: "_")
+        let dest = dir.appendingPathComponent("\(safeID).m4a")
+        if FileManager.default.fileExists(atPath: dest.path) { return dest }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let tmp = FileManager.default.temporaryDirectory
         let ext = url.pathExtension.lowercased()
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        if (ext == "m4a" || ext == "aac" || ext == "mp3") && size < 12_000_000 {
-            // Keep the original extension: the watch's player picks the decoder from it.
-            let dest = tmp.appendingPathComponent("watch-\(songID).\(ext)")
-            try? FileManager.default.removeItem(at: dest)
-            // Copy so the transfer has a stable file even if the original moves.
-            return (try? FileManager.default.copyItem(at: url, to: dest)).map { dest }
-        }
-        let dest = tmp.appendingPathComponent("watch-\(songID).m4a")
-        try? FileManager.default.removeItem(at: dest)
         let asset = AVURLAsset(url: url)
+        let seconds = (try? await asset.load(.duration).seconds) ?? 0
+        // Already small AAC (≤ ~160 kbps): send as is.
+        if (ext == "m4a" || ext == "aac"), seconds > 0, Double(size) * 8 / seconds <= 170_000 {
+            let copy = dir.appendingPathComponent("\(safeID).\(ext)")
+            try? FileManager.default.removeItem(at: copy)
+            return (try? FileManager.default.copyItem(at: url, to: copy)).map { copy }
+        }
+        if await encode(asset, to: dest) { return dest }
+        // Fallback: Apple's preset
+        try? FileManager.default.removeItem(at: dest)
         guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else { return nil }
         export.outputURL = dest
         export.outputFileType = .m4a
         await export.export()
         return export.status == .completed ? dest : nil
+    }
+
+    /// Decode -> 128 kbps stereo AAC, faster than real time many times over.
+    private static func encode(_ asset: AVURLAsset, to dest: URL) async -> Bool {
+        guard let track = try? await asset.loadTracks(withMediaType: .audio).first,
+              let reader = try? AVAssetReader(asset: asset) else { return false }
+        let tmp = dest.deletingPathExtension().appendingPathExtension("part.m4a")
+        try? FileManager.default.removeItem(at: tmp)
+        guard let writer = try? AVAssetWriter(outputURL: tmp, fileType: .m4a) else { return false }
+        let pcm = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 2,
+        ])
+        pcm.alwaysCopiesSampleData = false
+        guard reader.canAdd(pcm) else { return false }
+        reader.add(pcm)
+        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 128_000,
+        ])
+        input.expectsMediaDataInRealTime = false
+        guard writer.canAdd(input) else { return false }
+        writer.add(input)
+        guard reader.startReading(), writer.startWriting() else { return false }
+        writer.startSession(atSourceTime: .zero)
+        var ok = true
+        while ok {
+            if input.isReadyForMoreMediaData {
+                if let buf = pcm.copyNextSampleBuffer() { ok = input.append(buf) } else { break }
+            } else {
+                try? await Task.sleep(nanoseconds: 2_000_000)
+            }
+        }
+        input.markAsFinished()
+        if !ok || reader.status == .failed { writer.cancelWriting(); return false }
+        await writer.finishWriting()
+        guard writer.status == .completed else { return false }
+        try? FileManager.default.removeItem(at: dest)
+        return (try? FileManager.default.moveItem(at: tmp, to: dest)) != nil
     }
 }

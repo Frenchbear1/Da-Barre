@@ -182,6 +182,14 @@ public struct PlayQueue: Codable, Sendable, Equatable {
 
     // MARK: Up Next editing
 
+    /// Swap the list being played for a new one (same source, new order) without interrupting the
+    /// current song: what follows comes from the new list. Up Next stays.
+    public mutating func replaceContext(_ ids: [SongID], current: SongID?, source: PlaybackSource?) {
+        context = ids; self.source = source; shuffle = false
+        order = Array(ids.indices)
+        position = current.flatMap { ids.firstIndex(of: $0) } ?? -1
+    }
+
     public mutating func playNext(_ ids: [SongID]) { upNext.insert(contentsOf: ids, at: 0) }
     public mutating func addToQueue(_ ids: [SongID]) { upNext.append(contentsOf: ids) }
     public mutating func removeUpNext(at offsets: IndexSet) {

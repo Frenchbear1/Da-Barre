@@ -174,9 +174,16 @@ struct HeroHeader<Art: View>: View {
             HStack(spacing: 12) {
                 Button(action: onPlay) { Label(mixOn == true ? "Play Mix" : "Play", systemImage: "play.fill").lineLimit(1).frame(maxWidth: .infinity) }
                     .buttonStyle(PillButtonStyle(prominent: true))
-                if mixOn != true {
+                if mixOn == nil {
                     Button(action: onShuffle) { Label("Shuffle", systemImage: "shuffle").lineLimit(1).frame(maxWidth: .infinity) }
                         .buttonStyle(PillButtonStyle(prominent: false))
+                } else if mixOn == false {
+                    // three buttons: Shuffle and Mix are round icons so nothing gets cut off
+                    Button(action: onShuffle) {
+                        Image(systemName: "shuffle").font(.headline).frame(width: 22, height: 22)
+                            .padding(13).background(Circle().fill(.ultraThinMaterial))
+                    }
+                    .buttonStyle(.plain).foregroundStyle(.tint).accessibilityLabel("Shuffle")
                 }
                 if let mixOn { MixToggleButton(on: mixOn, action: onMix) }
             }

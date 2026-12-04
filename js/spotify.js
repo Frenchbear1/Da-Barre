@@ -268,7 +268,7 @@ export function createFromLists(lists, opt) {
     let n = Object.values(lib.db.nodes).find((x) => x.type === 'playlist' && x.name === l.name && (x.parent || null) === (home || null));
     if (n && opt.dupes === 'replace') { n.spotify = spotify; n.tracks = []; rebuildTracks(n); n.addedAt = addedAt; }
     else if (n && opt.dupes === 'merge') { const have = new Set(n.tracks); n.spotify = spotify; for (const id of map) if (id && !have.has(id)) { n.tracks.push(id); have.add(id); } n.spotify.prevMapped = map.filter(Boolean); }
-    else { n = lib.createNode('playlist', l.name, home || null, { spotify, addedAt, desc: `Imported from Spotify (${l.items.length} songs)` }); rebuildTracks(n); }
+    else { n = lib.createNode('playlist', l.name, home || null, { spotify, addedAt }); rebuildTracks(n); }
     // "whole folders": every song in the matching music folder goes in — Spotify's order first, the rest after
     if (opt.wholeFolders && l.folderKey) { const f = lib.folderNode(l.folderKey); if (f) { const have = new Set(n.tracks); for (const id of lib.folderAllTracks(f).sort((a, b) => sortKeyOf(a).localeCompare(sortKeyOf(b)))) if (!have.has(id)) { n.tracks.push(id); have.add(id); } } }
     if (!n.addedAt) n.addedAt = addedAt;

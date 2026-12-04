@@ -167,7 +167,13 @@ public final class MixStore {
         mixes[Self.key(scope)] = m
         mixes.removeValue(forKey: scope.rawID)
         saveMixes()
-        PlayerEngine.shared.invalidateMixPlan()
+        let player = PlayerEngine.shared
+        player.invalidateMixPlan()
+        // Playing this mix right now: the queue follows the new mode / tempo straight away.
+        if let library, player.isMixing, player.queue.source?.reference == Self.key(scope), let src = player.queue.source {
+            let ids = set(scope, library: library).ids
+            if m.on { player.replaceContext(ids, source: src) }
+        }
     }
 
     // MARK: The set (cached, so the list you see is exactly the order that plays)

@@ -770,7 +770,7 @@ R.node = ({ id }) => {
   const path = lib.nodePath(id);
   const crumbs = path.length > 1 ? `<div class="crumbs"><a data-lib>Library</a>${path.slice(0, -1).map((p) => `${ico('fwd')}<a data-node-link="${p.id}">${esc(p.name)}</a>`).join('')}</div>` : '';
   const color = n.cover ? lib.db.covers[n.cover]?.color : (ids[0] && lib.db.covers[T(ids[0])?.cover]?.color);
-  const hero = heroEl({ kind: n.type === 'folder' ? 'Folder' : 'Playlist', title: n.name, desc: n.desc, crumbs, art: collectionCover(n, ids), color, editable: true, stats: n.type === 'folder' ? `${plural(n.children.length, 'item')} • ${plural(ids.length, 'song')} inside • ${fmtLong(sumDur(ids))}` : `${plural(ids.length, 'song')} • ${fmtLong(sumDur(ids))}` });
+  const hero = heroEl({ kind: n.type === 'folder' ? 'Folder' : 'Playlist', title: n.name, desc: /^Imported from Spotify/.test(n.desc || '') ? '' : n.desc, crumbs, art: collectionCover(n, ids), color, editable: true, stats: n.type === 'folder' ? `${plural(n.children.length, 'item')} • ${plural(ids.length, 'song')} inside • ${fmtLong(sumDur(ids))}` : `${plural(ids.length, 'song')} • ${fmtLong(sumDur(ids))}` });
   hero.querySelector('.hero-art').onclick = () => editNode(id);
   hero.querySelector('h1').style.cursor = 'pointer'; hero.querySelector('h1').onclick = () => editNode(id);
   hero.addEventListener('click', (e) => { const a = e.target.closest('[data-node-link]'); if (a) go('node', { id: a.dataset.nodeLink }); if (e.target.closest('[data-lib]')) go('library'); });

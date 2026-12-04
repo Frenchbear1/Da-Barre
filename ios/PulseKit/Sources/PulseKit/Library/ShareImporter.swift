@@ -256,7 +256,12 @@ extension LibraryStore {
         var folderCovers: [String: (key: String, info: ArtworkInfo)] = [:]
         for f in m.folders ?? [] { if let c = cover(f.cover) { folderCovers[((f.path ?? []) + [f.name]).joined(separator: "/")] = c } }
         var songCovers: [SongID: (key: String, info: ArtworkInfo)] = [:]
-        for (key, t) in m.tracks { if let id = ids[key], db.songs[id]?.artworkKey == nil, let c = cover(t.cover) { songCovers[id] = c } }
+        // Songs without a cover (or whose cover file went missing) get the share's.
+        for (key, t) in m.tracks {
+            guard let id = ids[key] else { continue }
+            let k = db.songs[id]?.artworkKey
+            if k == nil || !artwork.exists(k!), let c = cover(t.cover) { songCovers[id] = c }
+        }
         mutate(reindex: true) { db in
             for (key, t) in m.tracks {
                 guard let id = ids[key] else { continue }
@@ -280,7 +285,8 @@ extension LibraryStore {
             }
             for f in (m.folders ?? []).sorted(by: { ($0.path ?? []).count < ($1.path ?? []).count }) {
                 let full = (f.path ?? []) + [f.name]
-                if let id = folderID(full), let c = folderCovers[full.joined(separator: "/")] {
+                if let id = folderID(full), let c = folderCovers[full.joined(separator: "/")],
+                   db.folders[id]?.artworkKey.map({ !artwork.exists($0) }) ?? true {
                     db.artwork[c.key] = c.info
                     db.folders[id]?.artworkKey = c.key
                 }
@@ -296,13 +302,17 @@ extension LibraryStore {
                 let pid: String
                 if let existing = db.playlists.values.first(where: { $0.name == pl.name && $0.parentID == parent }) {
                     pid = existing.id
-                    db.playlists[pid]?.songIDs = songs
+                    // Keep what's already there (an older share brought in again mustn't undo later edits);
+                    // add the share's songs that are missing, in the share's order.
+                    let have = Set(existing.songIDs)
+                    db.playlists[pid]?.songIDs = existing.songIDs.isEmpty ? songs : existing.songIDs + songs.filter { !have.contains($0) }
                     db.playlists[pid]?.updated = Date()
                 } else {
                     pid = db.createPlaylist(named: pl.name, in: parent, songIDs: songs).id
                 }
                 if let d = pl.desc, !d.isEmpty { db.playlists[pid]?.summary = d }
-                if let art = covers[pl.name + "|" + (pl.path ?? []).joined(separator: "/")] {
+                if let art = covers[pl.name + "|" + (pl.path ?? []).joined(separator: "/")],
+                   db.playlists[pid]?.artworkKey.map({ !artwork.exists($0) }) ?? true {
                     db.artwork[art.key] = art.info
                     db.playlists[pid]?.artworkKey = art.key
                 }

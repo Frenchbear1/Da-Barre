@@ -25,7 +25,7 @@ struct PlaylistView: View {
                            mixOn: ids.count > 1 ? mixOn : nil,
                            onMix: { withAnimation(.snappy) { MixStore.shared.setOn(!mixOn, .playlist(playlistID)) } })
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                if !p.summary.isEmpty {
+                if !p.summary.isEmpty && !p.summary.hasPrefix("Imported from Spotify") {
                     Text(p.summary).font(.subheadline).foregroundStyle(.secondary)
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }

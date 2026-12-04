@@ -178,6 +178,16 @@ export const player = {
     this.load(this.ctxList[this.order[this.pos]], true, opts.startAt || 0);
     this.emit('queue'); this.emit('mode');
   },
+  /** Swap the list being played (a mix changed mode / tempo) without interrupting the current song. */
+  replaceContext(ids, source = this.source) {
+    ids = ids.filter((i) => lib.track(i)); if (!ids.length) return;
+    this.ctxList = ids.slice(); this.source = source;
+    this.order = ids.map((_, i) => i);
+    this.pos = ids.indexOf(this.current);
+    this._mixPlanK = null;
+    if (this.preloaded && !this.fading && this.preloaded.id !== this.peekNext()) { this.preloaded = null; clearTimeout(this._mixArm); this._mixArm = 0; }
+    this.emit('queue');
+  },
   buildOrder(startIdx) {
     const n = this.ctxList.length; const o = Array.from({ length: n }, (_, i) => i);
     if (this.shuffle) {

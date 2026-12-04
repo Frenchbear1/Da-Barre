@@ -119,6 +119,13 @@ export function playMix(pid, start = 0, startAt = 0) {
   player._mixPlanK = null;
   player.playList(ids, start, { type: 'djmix', id: pid, label: 'Mix · ' + n.name }, { shuffle: false, startAt });
 }
+/** This mix is playing and its list changed (mode, tempo): carry on, continuing from the new list. */
+function followQueue(pid) {
+  if (player.source?.type !== 'djmix' || player.source.id !== pid) return;
+  player.replaceContext(mixOrder(pid));
+  const L = lockFor(pid);
+  if (player.current && !player.fading) player.el.playbackRate = (player.settings.speed || 1) * (L ? lockRate(info(player.current), L) : 1);
+}
 function preview(pid, a) {
   const ids = mixOrder(pid); const i = ids.indexOf(a); if (i < 0) return;
   const nx = ids[i + 1]; if (!nx) return;
@@ -191,13 +198,13 @@ export function mixBody(id, hero, extraActions = '') {
     const b = e.target.closest('[data-mode]'); if (!b) return; m.mode = b.dataset.mode;
     // first time in Steady tempo: start at the tempo most of these songs share
     if (m.mode === 'tempo' && !m.bpmSet) { const t = all.map(info).filter(Boolean).map((A) => feltBpm(A.bpm, 125)).sort((x, y) => x - y); if (t.length) m.bpm = Math.round(t[Math.floor(t.length / 2)]); }
-    player._mixPlanK = null; lib.save(); refresh();
+    player._mixPlanK = null; lib.save(); followQueue(id); refresh();
   };
   const rng = acts.querySelector('.mx-tempo input[type=range]');
   if (rng) {
     rng.oninput = () => { acts.querySelector('.mx-tempo b').textContent = rng.value; };
-    rng.onchange = () => { m.bpm = +rng.value; m.bpmSet = true; player._mixPlanK = null; lib.save(); refresh(); };
-    acts.querySelector('.mx-lock input').onchange = (e) => { m.lock = e.target.checked; player._mixPlanK = null; lib.save(); refresh(); };
+    rng.onchange = () => { m.bpm = +rng.value; m.bpmSet = true; player._mixPlanK = null; lib.save(); followQueue(id); refresh(); };
+    acts.querySelector('.mx-lock input').onchange = (e) => { m.lock = e.target.checked; player._mixPlanK = null; lib.save(); followQueue(id); refresh(); };
   }
   note.querySelector('[data-allauto]').onclick = () => { m.trans = {}; player._mixPlanK = null; lib.save(); refresh(); toast('Every transition is back on Auto'); };
   list.addEventListener('click', (e) => {

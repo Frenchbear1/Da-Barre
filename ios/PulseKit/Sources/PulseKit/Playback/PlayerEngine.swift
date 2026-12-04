@@ -750,6 +750,17 @@ public final class PlayerEngine {
     /// Call after a transition was edited so the next handoff uses it.
     public func invalidateMixPlan() { mixPlanKey = nil }
 
+    /// The mix's list changed (another mode, tempo, edits): keep playing the current song and continue
+    /// from the new list, no need to tap a song again.
+    public func replaceContext(_ ids: [SongID], source: PlaybackSource) {
+        guard !ids.isEmpty else { return }
+        queue.replaceContext(ids, current: currentSongID, source: source)
+        mixPlanKey = nil
+        if !crossfading { invalidateGapless() }
+        onStateChange?(.queue)
+        saveSession()
+    }
+
     private func mixPlan(_ a: SongID, _ b: SongID) -> MixPlan? {
         let k = a + ">" + b
         if k != mixPlanKey { mixPlanKey = k; mixPlanValue = mixPlanner?(a, b, duration) }
