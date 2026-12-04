@@ -161,11 +161,14 @@ final class PhoneWatchSession: NSObject {
         // Keep preparing for a while if you leave the app; once a file is handed over, iOS and watchOS
         // finish the transfer on their own (the apps don't need to be open).
         let bg = UIApplication.shared.beginBackgroundTask(withName: "watch-sync")
-        Task.detached(priority: .userInitiated) {
+        // Two at a time on the charger, one on battery (it's real work for the phone).
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let parallel = [UIDevice.BatteryState.charging, .full].contains(UIDevice.current.batteryState) && !ProcessInfo.processInfo.isLowPowerModeEnabled ? 2 : 1
+        Task.detached(priority: .utility) {
             // Two songs at a time; each is handed to WatchConnectivity the moment it's ready.
             await withTaskGroup(of: (SongID, URL?).self) { group in
                 var next = 0
-                while next < min(2, files.count) {
+                while next < min(parallel, files.count) {
                     let (id, url) = files[next]; next += 1
                     group.addTask { (id, await WatchTranscoder.prepare(url, songID: id)) }
                 }

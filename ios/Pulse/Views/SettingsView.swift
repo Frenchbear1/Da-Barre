@@ -280,13 +280,13 @@ struct SettingsView: View {
                     Text("\(p.done) of \(p.total)").monospacedDigit().foregroundStyle(.secondary)
                 }
                 ProgressView(value: Double(p.done), total: Double(max(p.total, 1))).tint(services.theme.accent)
-                Text(p.done >= p.total ? "Every song is ready to mix." : mix.backgroundOn ? "Working through your library in the background, one song at a time." : "Paused. Songs still get analyzed when you open them as a mix.")
+                Text(p.done >= p.total ? "Every song is ready to mix." : !mix.backgroundOn ? "Paused. Songs still get analyzed when you open them as a mix." : mix.waitingReason ?? "Working through your library while your phone charges, one song at a time.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)
             Toggle(isOn: $mix.backgroundOn) {
-                Text("Analyze new songs in the background")
-                Text("After every import, Da Barre works out each song's tempo and key so Mix opens instantly.")
+                Text("Analyze songs while charging")
+                Text("Da Barre works out each song's tempo and key while your phone charges, so it never slows the phone or drains the battery. Songs you open as a mix are done right away.")
             }
         } header: { Text("Mix") } footer: {
             Text("Turn on Mix with the dial button on any playlist or folder. Its list becomes the set that plays, with a transition between every pair of songs. Modes: Best flow, Your order, Steady tempo (pick a BPM, optionally lock every song to it) and Workout (warm up, peak, cool down).")

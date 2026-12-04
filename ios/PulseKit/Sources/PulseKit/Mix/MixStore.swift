@@ -1,6 +1,7 @@
 #if os(iOS)
 import Foundation
 import Observation
+import UIKit
 
 /// One playlist's / folder's mix settings: the mode, the tempo for Steady tempo, and the transitions you picked.
 public struct MixSettings: Codable, Hashable, Sendable {
@@ -40,7 +41,11 @@ public struct MixSettings: Codable, Hashable, Sendable {
 public final class MixStore {
     public static let shared = MixStore()
 
-    public private(set) var analysis: [SongID: MixAnalysis]
+    /// Not observed directly: thousands of songs arriving one by one would redraw every Mix screen each time.
+    /// Views watch `revision`, bumped at most every couple of seconds.
+    @ObservationIgnored public private(set) var analysis: [SongID: MixAnalysis]
+    public private(set) var revision = 0
+    @ObservationIgnored private var revisionPending = false
     public private(set) var mixes: [String: MixSettings]
     /// songs that couldn't be analyzed this session (not downloaded, unreadable, too long)
     public private(set) var failed: Set<SongID> = []
@@ -79,12 +84,45 @@ public final class MixStore {
     nonisolated public static func moveAnalysis(from old: SongID, to new: SongID) {
         Task { @MainActor in
             let m = MixStore.shared
-            if let a = m.analysis.removeValue(forKey: old) { m.analysis[new] = a; m.scheduleSave() }
+            if let a = m.analysis.removeValue(forKey: old) { m.analysis[new] = a; m.bumpRevision(); m.scheduleSave() }
         }
     }
 
-    public func info(_ id: SongID) -> MixAnalysis? { analysis[id].flatMap { $0.bpm > 0 ? $0 : nil } }
-    public func isAnalyzed(_ id: SongID) -> Bool { analysis[id] != nil || failed.contains(id) }
+    public func info(_ id: SongID) -> MixAnalysis? { _ = revision; return analysis[id].flatMap { $0.bpm > 0 ? $0 : nil } }
+    public func isAnalyzed(_ id: SongID) -> Bool { _ = revision; return analysis[id] != nil || failed.contains(id) }
+    private func bumpRevision() {
+        guard !revisionPending else { return }
+        revisionPending = true
+        Task { try? await Task.sleep(nanoseconds: 1_500_000_000); self.revisionPending = false; self.revision += 1 }
+    }
+
+    /// The whole-library pass is a "while charging" job (like Photos): on battery, in Low Power Mode or
+    /// when the phone is warm it waits, so it never makes the phone laggy or drains it. Songs you open
+    /// as a mix are still analyzed right away.
+    private var backgroundAllowed: Bool {
+        let p = ProcessInfo.processInfo
+        if p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical { return false }
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let b = UIDevice.current.batteryState
+        return b == .charging || b == .full
+    }
+    @ObservationIgnored private var watchingPower = false
+    private func watchPower() {
+        guard !watchingPower else { return }
+        watchingPower = true
+        let nc = NotificationCenter.default
+        for name in [UIDevice.batteryStateDidChangeNotification, Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
+            nc.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated { MixStore.shared.pump() } }
+        }
+    }
+    /// Why the library pass is waiting (Settings shows it).
+    public var waitingReason: String? {
+        guard backgroundOn, !bgQueue.isEmpty, !backgroundAllowed else { return nil }
+        let p = ProcessInfo.processInfo
+        if p.isLowPowerModeEnabled { return "Waiting: Low Power Mode is on" }
+        if p.thermalState == .serious || p.thermalState == .critical { return "Waiting for the phone to cool down" }
+        return "Continues while your phone is charging"
+    }
     public static func key(_ scope: LibraryItemID) -> String { (scope.isFolder ? "f:" : "p:") + scope.rawID }
     public func settings(_ scope: LibraryItemID) -> MixSettings { mixes[Self.key(scope)] ?? mixes[scope.rawID] ?? MixSettings() }
     public func isOn(_ scope: LibraryItemID) -> Bool { settings(scope).on }
@@ -116,19 +154,21 @@ public final class MixStore {
         pendingCount = fgQueue.count + bgQueue.count
         pump()
     }
-    public func remaining(_ ids: [SongID]) -> Int { ids.filter { analysis[$0] == nil && !failed.contains($0) }.count }
+    public func remaining(_ ids: [SongID]) -> Int { _ = revision; return ids.filter { analysis[$0] == nil && !failed.contains($0) }.count }
     /// (analyzed, total) for the whole library
     public func libraryProgress() -> (done: Int, total: Int) {
         guard let library else { return (0, 0) }
+        _ = revision
         let ids = library.db.songs.keys
         return (ids.filter { analysis[$0] != nil || failed.contains($0) }.count, ids.count)
     }
 
     private func pump() {
         guard let library else { return }
+        watchPower()
         while true {
             let fg = !fgQueue.isEmpty
-            let limit = fg ? 2 : (backgroundOn ? 1 : 0)
+            let limit = fg ? 2 : (backgroundOn && backgroundAllowed ? 1 : 0)
             guard running < limit else { return }
             let id: SongID
             if fg { id = fgQueue.removeFirst() } else if !bgQueue.isEmpty { id = bgQueue.removeFirst() } else { return }
@@ -139,11 +179,14 @@ public final class MixStore {
             running += 1
             let prio: TaskPriority = fg ? .userInitiated : .background
             Task.detached(priority: prio) {
-                let result = try? MixAnalyzer.analyze(url: url)
+                let result = autoreleasepool { try? MixAnalyzer.analyze(url: url) }
+                // the library pass breathes between songs
+                if !fg { try? await Task.sleep(nanoseconds: 1_500_000_000) }
                 await MainActor.run {
                     self.running -= 1
                     self.queued.remove(id)
                     if let result { self.analysis[id] = result } else { self.failed.insert(id) }
+                    self.bumpRevision()
                     self.scheduleSave()
                     self.pump()
                 }
@@ -154,7 +197,7 @@ public final class MixStore {
     private func scheduleSave() {
         guard saveTask == nil else { return }
         saveTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            try? await Task.sleep(nanoseconds: 20_000_000_000)   // one write every 20 s at most
             guard let self else { return }
             self.saveTask = nil
             let a = self.analysis, url = Self.analysisURL
