@@ -62,12 +62,9 @@ struct OpenDaBarreControl: ControlWidget {
 struct PlayAnythingControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         AppIntentControlConfiguration(kind: "DaBarre.PlayAnything", intent: PlayAnythingControlConfig.self) { config in
-            if let target = config.target {
-                ControlWidgetButton(action: PlayAnythingIntent(target: target, style: config.style)) {
-                    Label(target.name, systemImage: config.style == .play ? target.symbol : config.style.symbol)
-                }
-            } else {
-                ControlWidgetButton(action: OpenDaBarreIntent()) { Label("Choose music", systemImage: "music.note.list") }
+            ControlWidgetButton(action: PlayPickedIntent(target: config.target, style: config.style)) {
+                Label(config.target?.name ?? "Choose music",
+                      systemImage: config.style == .play ? (config.target?.symbol ?? "music.note.list") : config.style.symbol)
             }
         }
         .displayName("Play in Da Barre")

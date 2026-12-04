@@ -229,6 +229,22 @@ struct PlayAnythingIntent: AudioPlaybackIntent {
     }
 }
 
+/// The button of a configurable control (its music can still be unset).
+struct PlayPickedIntent: AudioPlaybackIntent {
+    static var title: LocalizedStringResource = "Play picked music"
+    static var isDiscoverable = false
+    @Parameter(title: "Music") var target: PlayTargetEntity?
+    @Parameter(title: "How", default: .shuffle) var style: PlayStyle
+    init() {}
+    init(target: PlayTargetEntity?, style: PlayStyle) { self.target = target; self.style = style }
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard let target else { throw PulseIntentError.notFound }
+        guard try await commandHandler().playTarget(id: target.id, mode: style.rawValue) else { throw PulseIntentError.notFound }
+        return .result()
+    }
+}
+
 /// What a configurable Control Center / Lock Screen control plays.
 @available(iOS 18.0, *)
 struct PlayAnythingControlConfig: ControlConfigurationIntent {
