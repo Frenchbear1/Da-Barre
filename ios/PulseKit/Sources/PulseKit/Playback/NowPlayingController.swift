@@ -103,11 +103,15 @@ final class NowPlayingController {
 
     /// Replaces the artist line on the Lock Screen / Control Center / CarPlay Dashboard card (current lyric line).
     var subtitle: String?
-    func setSubtitle(_ text: String?, fallback: String) {
+    func setSubtitle(_ text: String?, fallback: String, elapsed: TimeInterval, rate: Float, isPlaying: Bool) {
         subtitle = text
         let info = MPNowPlayingInfoCenter.default()
         guard var d = info.nowPlayingInfo else { return }
         d[MPMediaItemPropertyArtist] = text ?? fallback
+        // Re-sending the card resets its clock to whatever elapsed time it carries: give it the real one,
+        // or the timeline jumps back every time the lyric line changes.
+        d[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
+        d[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? Double(rate) : 0.0
         info.nowPlayingInfo = d
     }
 

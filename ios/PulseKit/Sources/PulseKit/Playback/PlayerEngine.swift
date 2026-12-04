@@ -328,7 +328,8 @@ public final class PlayerEngine {
     /// nil puts the artist back.
     public func setNowPlayingSubtitle(_ text: String?) {
         guard text != nowPlaying.subtitle else { return }
-        nowPlaying.setSubtitle(text, fallback: currentSong?.displayArtist ?? "")
+        let pos = deck.position(isRunning: engine.isRunning)
+        nowPlaying.setSubtitle(text, fallback: currentSong?.displayArtist ?? "", elapsed: pos, rate: settings.speed, isPlaying: isPlaying)
     }
 
     // MARK: - Output meter (diagnostics, tests)

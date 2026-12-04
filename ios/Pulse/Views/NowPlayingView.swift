@@ -141,10 +141,39 @@ struct NowPlayingView: View {
         let d = max(player.duration, 0.01)
         let shown = scrubbing ?? player.currentTime
         return VStack(spacing: 4) {
-            Slider(value: Binding(get: { shown }, set: { scrubbing = $0 }), in: 0...d) { editing in
-                if !editing, let t = scrubbing { player.seek(to: t); scrubbing = nil }
+            // Own drag handling (not a Slider): the sheet's swipe-to-close gesture could swallow the end of a
+            // Slider drag, so the song jumped back. This one always seeks where you let go.
+            GeometryReader { geo in
+                let w = max(1, geo.size.width)
+                let frac = CGFloat(min(1, max(0, shown / d)))
+                let active = scrubbing != nil
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.22)).frame(height: active ? 10 : 6)
+                    Capsule().fill(.white).frame(width: max(active ? 10 : 6, w * frac), height: active ? 10 : 6)
+                    Circle().fill(.white).frame(width: active ? 22 : 14, height: active ? 22 : 14)
+                        .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
+                        .offset(x: min(w - (active ? 22 : 14), max(0, w * frac - (active ? 11 : 7))))
+                    abMarkers(duration: d)
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .animation(.snappy(duration: 0.18), value: active)
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                        .onChanged { v in scrubbing = Double(min(1, max(0, v.location.x / w))) * d }
+                        .onEnded { v in
+                            let t = Double(min(1, max(0, v.location.x / w))) * d
+                            player.seek(to: t)
+                            scrubbing = nil
+                        }
+                )
             }
-            .overlay(alignment: .leading) { abMarkers(duration: d) }
+            .frame(height: 30)
+            .sensoryFeedback(.selection, trigger: scrubbing == nil)
+            .accessibilityElement()
+            .accessibilityLabel("Position")
+            .accessibilityValue(shown.clockString)
+            .accessibilityAdjustableAction { dir in player.seek(by: dir == .increment ? 10 : -10) }
             HStack {
                 Text(shown.clockString)
                 Spacer()
