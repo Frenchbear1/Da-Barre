@@ -6,7 +6,7 @@ import AVFoundation
 /// Tempo, beat grid, key (Camelot), loudness and where the sound starts/ends. Port of js/mixworker.js.
 public enum MixAnalyzer {
     public enum Failure: Error { case unreadable, tooLong }
-    public static let sampleRate: Double = 22_050
+    public static let sampleRate: Double = 11_025
 
     /// Decode a file to mono 22 050 Hz and analyze it. Slow-ish (a second or two per song): call off the main actor.
     public static func analyze(url: URL) throws -> MixAnalysis {
@@ -35,6 +35,32 @@ public enum MixAnalyzer {
         }
         guard pcm.count > Int(sampleRate * 2) else { throw Failure.unreadable }
         return analyze(pcm: pcm, sampleRate: sampleRate)
+    }
+
+    /// Loudest sample per column for `length` seconds starting at `from` (for drawing the real waveform of a handoff).
+    public static func peaks(url: URL, from: TimeInterval, length: TimeInterval, columns: Int) -> [Float] {
+        guard columns > 0, let file = try? AVAudioFile(forReading: url) else { return [] }
+        let fmt = file.processingFormat, sr = fmt.sampleRate
+        let start = AVAudioFramePosition(max(0, from) * sr)
+        guard start < file.length else { return [Float](repeating: 0, count: columns) }
+        let count = AVAudioFrameCount(min(Double(file.length - start), max(0.05, length) * sr))
+        guard let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: count) else { return [] }
+        file.framePosition = start
+        do { try file.read(into: buf, frameCount: count) } catch { return [] }
+        let n = Int(buf.frameLength), per = max(1, Int(max(0.05, length) * sr) / columns)
+        var out = [Float](repeating: 0, count: columns)
+        guard let ch = buf.floatChannelData else { return out }
+        for c in 0..<Int(fmt.channelCount) {
+            let p = ch[c]
+            for col in 0..<columns {
+                let a = col * per, b = min(n, a + per)
+                guard a < b else { continue }
+                var m: Float = 0
+                vDSP_maxmgv(p + a, 1, &m, vDSP_Length(b - a))
+                if m > out[col] { out[col] = m }
+            }
+        }
+        return out
     }
 
     // Krumhansl–Kessler key profiles; pitch class (C = 0) -> Camelot number
@@ -95,7 +121,7 @@ public enum MixAnalyzer {
         let loud = segE(s0, s1), eIn = segE(s0, s0 + 1500), eOut = segE(s1 - 1500, s1)
 
         // ---- onset strength: log spectral flux, 100 frames/s (plus a kick-weighted copy for the grid) ----
-        let W = 1024, hop = Int((sr / 100).rounded()), fps = sr / Double(hop)
+        let W = sr > 16_000 ? 1024 : 512, hop = Int((sr / 100).rounded()), fps = sr / Double(hop)
         let nf = max(0, (N - W) / hop)
         let spec = Spectrum(W)
         var mag = [Float](repeating: 0, count: W / 2), prev = [Float](repeating: 0, count: W / 2)
@@ -152,7 +178,7 @@ public enum MixAnalyzer {
         let steady = max(0, min(1, (onBeat / max(all, 1e-9)) * P / 3))
 
         // ---- key: chroma from a long FFT matched to major/minor profiles ----
-        let KW = 8192, kspec = Spectrum(KW), binHz = sr / Double(KW)
+        let KW = sr > 16_000 ? 8192 : 4096, kspec = Spectrum(KW), binHz = sr / Double(KW)
         var kmag = [Float](repeating: 0, count: KW / 2)
         var pcOf = [Int](repeating: -1, count: KW / 2)
         let lo = Int((60 / binHz).rounded(.up)), hi = min(KW / 2 - 1, Int(2100 / binHz))
@@ -160,7 +186,7 @@ public enum MixAnalyzer {
         var chroma = [Double](repeating: 0, count: 12)
         let kStart = Int(start * sr), kEnd = Int(end * sr) - KW
         if kEnd > kStart {
-            let step = max(4096, (kEnd - kStart) / 700)
+            let step = max(KW / 2, (kEnd - kStart) / 700)
             var o = kStart; var c = [Double](repeating: 0, count: 12)
             while o < kEnd {
                 kspec.magnitudes(x, offset: o, into: &kmag)

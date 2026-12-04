@@ -25,6 +25,8 @@ public final class LibraryStore {
     @ObservationIgnored var lyricsSearches: [SongID: Task<OnlineLyrics.Found?, Never>] = [:]
     public private(set) var index = LibraryIndex()
     public private(set) var scan: ScanProgress?
+    /// Called after a scan / import finishes (Mix analyzes the new songs).
+    @ObservationIgnored public var onScanFinished: (() -> Void)?
     public private(set) var isLoaded = false
     public private(set) var lastError: String?
 
@@ -488,7 +490,7 @@ public final class LibraryStore {
             if !rescanQueue.isEmpty {
                 let nextID = rescanQueue.removeFirst()
                 Task { await self.rescan(rootID: nextID) }
-            }
+            } else { onScanFinished?() }
         }
 
         let (files, pending) = await Task.detached(priority: .userInitiated) { FolderScanner.list(base) }.value

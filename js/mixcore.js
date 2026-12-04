@@ -52,34 +52,82 @@ export function pairCost(A, B) {
   return keyDist(A.key, B.key) + t.pct * 0.22 + (t.r !== 1 ? 0.35 : 0) + Math.abs((A.eo ?? A.e) - (B.ei ?? B.e)) * 0.04;
 }
 
-/** Order songs so each one flows into the next. Keeps the first song first; unanalyzed songs go at the end. */
-export function orderForMix(ids, info) {
+/** Order songs so each one flows into the next. Keeps the first song first; unanalyzed songs go at the end.
+ *  Deterministic (no time limits), so the list you see is exactly the order that plays. */
+export function orderForMix(ids, info, keepFirst = true) {
   const known = ids.filter((id) => info(id)), rest = ids.filter((id) => !info(id));
   if (known.length < 3) return known.concat(rest);
   const n = known.length, A = known.map(info);
-  const cost = (i, j) => (pairCost(A[i], A[j]) + pairCost(A[j], A[i])) / 2;
-  // greedy nearest neighbour from the first song
+  const memo = new Map();
+  const cost = (i, j) => { const k = i < j ? i * n + j : j * n + i; let v = memo.get(k); if (v === undefined) { v = (pairCost(A[i], A[j]) + pairCost(A[j], A[i])) / 2; if (n <= 1500) memo.set(k, v); } return v; };
   const used = new Uint8Array(n), path = [0]; used[0] = 1;
   for (let s = 1; s < n; s++) {
     const cur = path[s - 1]; let bj = -1, bc = Infinity;
     for (let j = 0; j < n; j++) if (!used[j]) { const c = cost(cur, j); if (c < bc) { bc = c; bj = j; } }
     path.push(bj); used[bj] = 1;
   }
-  // 2-opt polish (time-boxed so big playlists stay snappy)
-  const t0 = performance.now(); let improved = true;
-  while (improved && performance.now() - t0 < 250) {
-    improved = false;
+  // 2-opt polish: a fixed number of passes (big sets get fewer), never a clock
+  const passes = n <= 250 ? 6 : n <= 700 ? 2 : 0;
+  for (let pass = 0; pass < passes; pass++) {
+    let improved = false;
     for (let i = 1; i < n - 1; i++) {
       for (let k = i + 1; k < n; k++) {
         const a = path[i - 1], b = path[i], c = path[k], d = path[k + 1];
         const before = cost(a, b) + (d != null ? cost(c, d) : 0);
         const after = cost(a, c) + (d != null ? cost(b, d) : 0);
-        if (after + 1e-6 < before) { path.splice(i, k - i + 1, ...path.slice(i, k + 1).reverse()); improved = true; }
+        if (after + 1e-9 < before) { for (let x = i, y = k; x < y; x++, y--) { const t = path[x]; path[x] = path[y]; path[y] = t; } improved = true; }
       }
-      if (performance.now() - t0 > 250) break;
     }
+    if (!improved) break;
   }
   return path.map((i) => known[i]).concat(rest);
+}
+
+// ---------- modes ----------
+export const MODES = {
+  flow: { name: 'Best flow', desc: 'Ordered so keys and tempos flow from song to song' },
+  keep: { name: 'Your order', desc: 'Your order, with transitions between songs' },
+  tempo: { name: 'Steady tempo', desc: 'Only songs near one tempo, back to back' },
+  workout: { name: 'Workout', desc: 'Warm up, build to a peak, cool down' },
+};
+/** the tempo nearest `target` this song can be felt at (half / double time count) */
+export const feltBpm = (bpm, target = 120) => { if (!bpm) return 0; let b = bpm; while (b * 1.414 < target) b *= 2; while (b / 1.414 > target) b /= 2; return b; };
+/** speed to play a song at so it locks to `target` BPM (1 when it's too far to stretch cleanly) */
+export function lockRate(A, target) {
+  if (!A?.bpm || !target) return 1;
+  const r = target / feltBpm(A.bpm, target);
+  return r >= 0.92 && r <= 1.08 ? r : 1;
+}
+const intensity = (A) => (Math.min(190, feltBpm(A.bpm, 150)) - 100) / 70 + ((A.e ?? -14) + 24) / 14 * 0.6 + (A.st ?? 0.5) * 0.3;
+
+/** Build the set for a mode: { ids, out } where out = songs left out (and why). */
+export function buildSet(ids, info, opts = {}) {
+  const mode = opts.mode || 'flow';
+  if (mode === 'keep') return { ids: ids.slice(), out: [] };
+  if (mode === 'flow') return { ids: orderForMix(ids, info), out: [] };
+  const known = ids.filter((id) => info(id)), unknown = ids.filter((id) => !info(id));
+  if (mode === 'tempo') {
+    const target = opts.bpm || 128, tol = opts.tol || 6;
+    const fit = known.filter((id) => tempoFit(target, info(id).bpm).pct <= tol);
+    const away = known.filter((id) => !fit.includes(id));
+    return { ids: orderForMix(fit, info), out: away.map((id) => ({ id, why: 'tempo' })).concat(unknown.map((id) => ({ id, why: 'pending' }))) };
+  }
+  // workout: steady songs that can be felt at 110+ BPM; warm up -> peak -> cool down
+  const ok = known.filter((id) => { const A = info(id); return (A.st ?? 0.5) >= 0.25 && feltBpm(A.bpm, 150) >= 110; });
+  const away = known.filter((id) => !ok.includes(id));
+  const sorted = ok.slice().sort((a, b) => intensity(info(a)) - intensity(info(b)));
+  const coolN = sorted.length >= 8 ? Math.max(1, Math.round(sorted.length * 0.12)) : 0;
+  const cool = []; for (let i = 1; i < sorted.length && cool.length < coolN; i += 2) cool.push(sorted[i]);
+  const main = sorted.filter((id) => !cool.includes(id));
+  // smooth keys inside small windows without breaking the build-up
+  const smoothed = [];
+  for (let i = 0; i < main.length; i += 6) { const chunk = main.slice(i, i + 6); smoothed.push(...(smoothed.length ? orderFrom(smoothed[smoothed.length - 1], chunk, info) : chunk)); }
+  return { ids: smoothed.concat(cool.reverse()), out: away.map((id) => ({ id, why: 'workout' })).concat(unknown.map((id) => ({ id, why: 'pending' }))) };
+}
+function orderFrom(prev, chunk, info) {
+  const left = chunk.slice(), out = []; let cur = prev;
+  while (left.length) { let bi = 0, bc = Infinity; left.forEach((id, i) => { const c = pairCost(info(cur), info(id)); if (c < bc) { bc = c; bi = i; } }); cur = left.splice(bi, 1)[0]; out.push(cur); }
+  return out;
 }
 
 /** What "Auto" picks for a pair of songs */
@@ -96,10 +144,16 @@ export function autoPreset(A, B) {
 }
 
 /** Resolve the saved setting for a pair into a full transition description */
-export function resolveTransition(A, B, saved = {}) {
+export function resolveTransition(A, B, saved = {}, lock = 0) {
   const pk = saved.p && saved.p !== 'auto' ? saved.p : autoPreset(A, B);
   const p = PRESETS[pk] || PRESETS.fade;
   const t = tempoFit(A?.bpm, B?.bpm);
+  if (lock) {
+    // steady tempo: every song already plays locked to the same BPM, so beats line up by themselves
+    const rb = lockRate(B, lock);
+    return { preset: pk, auto: !saved.p || saved.p === 'auto', vol: saved.vol || p.vol, eq: saved.eq || p.eq, flt: saved.flt || p.flt, beats: saved.beats ?? p.beats,
+      beatmatch: true, canMatch: true, rate: rb, hold: true, tempo: t };
+  }
   const canMatch = !!(A?.bpm && B?.bpm) && t.pct <= 8;
   return {
     preset: pk, auto: !saved.p || saved.p === 'auto',

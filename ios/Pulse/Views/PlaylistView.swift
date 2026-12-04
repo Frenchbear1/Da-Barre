@@ -11,32 +11,23 @@ struct PlaylistView: View {
     let playlistID: String
     @State private var editingDetails = false
     @State private var editingAI = false
+    @State private var mixEditing: MixPair?
 
     var body: some View {
         if let p = library.db.playlists[playlistID] {
             let ids = library.db.songIDs(in: .playlist(playlistID))
+            let mixOn = ids.count > 1 && MixStore.shared.isOn(.playlist(playlistID))
             List {
                 HeroHeader(kind: "Playlist", title: p.name, subtitle: stats(ids),
                            art: { LibraryItemArtwork(item: .playlist(playlistID), radius: 18).onTapGesture { editingDetails = true } },
-                           onPlay: { play(ids, at: 0, shuffle: false) },
-                           onShuffle: { play(ids, at: 0, shuffle: true) })
+                           onPlay: { if mixOn { MixStore.shared.play(.playlist(playlistID), library: library, player: player) } else { play(ids, at: 0, shuffle: false) } },
+                           onShuffle: { play(ids, at: 0, shuffle: true) },
+                           mixOn: ids.count > 1 ? mixOn : nil,
+                           onMix: { withAnimation(.snappy) { MixStore.shared.setOn(!mixOn, .playlist(playlistID)) } })
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 if !p.summary.isEmpty {
                     Text(p.summary).font(.subheadline).foregroundStyle(.secondary)
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                }
-                if ids.count > 1 {
-                    NavigationLink(value: Route.mix(playlistID)) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "dial.medium.fill").font(.title3).foregroundStyle(services.theme.accentInk)
-                                .frame(width: 40, height: 40).background(Circle().fill(services.theme.gradient))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Mix").font(.headline)
-                                Text("Play it as one continuous set with DJ transitions").font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
                 if ids.isEmpty {
                     // Below the header, not an overlay (which drew on top of it).
@@ -45,6 +36,9 @@ struct PlaylistView: View {
                         .frame(maxWidth: .infinity).padding(.vertical, 24)
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
+                if mixOn {
+                    MixListContent(scope: .playlist(playlistID), editing: $mixEditing)
+                } else {
                 ForEach(Array(ids.enumerated()), id: \.offset) { i, id in
                     if let song = library.song(id) {
                         TrackRow(song: song, extraActions: [
@@ -58,7 +52,9 @@ struct PlaylistView: View {
                 }
                 .onMove { from, to in library.mutate { $0.moveSongs(from: from, to: to, inPlaylist: playlistID) } }
                 .onDelete { offsets in library.mutate { $0.removeSongs(at: offsets, fromPlaylist: playlistID) } }
+                }
             }
+            .mixSupport(scope: .playlist(playlistID), active: mixOn, editing: $mixEditing)
             .listStyle(.plain)
             .navigationTitle(p.name)
             .navigationBarTitleDisplayMode(.inline)

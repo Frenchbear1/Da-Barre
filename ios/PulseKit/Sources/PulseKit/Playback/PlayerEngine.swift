@@ -366,6 +366,7 @@ public final class PlayerEngine {
         d.file = file
         d.songID = id
         currentSongID = id
+        if isMixing, let r = mixRate?(id), abs(r - 1) > 0.001 { d.tempo.bypass = false; d.tempo.rate = Float(r) }
         duration = d.fileDuration
         countedPlay = false
         abLoop = nil
@@ -718,6 +719,8 @@ public final class PlayerEngine {
     @ObservationIgnored public var mixPlanner: ((SongID, SongID, TimeInterval) -> MixPlan?)?
     /// The playlist being played as a mix.
     @ObservationIgnored public var mixSourceID: String?
+    /// Steady-tempo mixes: the speed each song plays at to stay on the beat.
+    @ObservationIgnored public var mixRate: ((SongID) -> Double)?
     @ObservationIgnored private var mixPlanKey: String?
     @ObservationIgnored private var mixPlanValue: MixPlan?
     @ObservationIgnored private var rateTimer: Timer?
@@ -807,7 +810,7 @@ public final class PlayerEngine {
                     self.stop(from); from.node.volume = 1; self.resetFX(from)
                     to.node.volume = 1
                     self.crossfading = false
-                    self.easeTempoBack(to)
+                    if !tr.hold { self.easeTempoBack(to) }
                 }
             }
         }

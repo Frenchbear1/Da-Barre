@@ -283,6 +283,7 @@ export const player = {
       if (this.engineOn) { this.nodes.gains[this.active].gain.value = 1; this.nodes.gains[1 - this.active].gain.value = 0; }
     }
     this.applySpeed();
+    if (this.mixActive()) { const r = this.mix.rateFor?.(id) || 1; if (r !== 1) el.playbackRate = (this.settings.speed || 1) * r; }
     const rp = lib.db.resume?.[id]; if (!startAt && rp && this.settings.resumeLong !== false) startAt = rp;
     if (startAt) { const set = () => { try { el.currentTime = startAt; } catch {} }; if (el.readyState >= 1) set(); else el.addEventListener('loadedmetadata', set, { once: true }); }
     this.loading = false;
@@ -416,7 +417,8 @@ export const player = {
     this.emit('track', this.track); this.emit('queue'); this.updateMediaSession(); this.updatePosition(); this.emit('mixed', pl);
     this._fadeT = setTimeout(() => {
       elFrom.pause(); this.fading = false; this.resetDeck(from);
-      // drift the borrowed tempo back to normal over a few bars
+      // drift the borrowed tempo back to normal over a few bars (steady-tempo mixes keep it)
+      if (pl.hold) return;
       if (Math.abs(elTo.playbackRate - speed) > 0.001) {
         const r0 = elTo.playbackRate, t0 = performance.now(); clearInterval(this._rateT);
         this._rateT = setInterval(() => { const u = Math.min(1, (performance.now() - t0) / 8000); if (this.el !== elTo) { clearInterval(this._rateT); return; } elTo.playbackRate = r0 + (speed - r0) * u; if (u >= 1) clearInterval(this._rateT); }, 200);

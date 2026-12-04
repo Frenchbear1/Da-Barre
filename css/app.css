@@ -1424,3 +1424,19 @@ body.light .mx-key { color: hsl(var(--h) 70% 34%); }
 .mx-bm .tog:disabled { opacity: .4; cursor: default; }
 .mx-modal .row .grow { flex: 1; }
 @media (max-width: 700px) { .mx-row { grid-template-columns: 26px 40px minmax(0,1fr) 46px 46px; } .mx-row .du { display: none; } .mx-tr { margin-left: 44px; width: calc(100% - 44px); } .mx-lanes { grid-template-columns: 1fr; } }
+/* Mix in place */
+.pill.mx-open.on { background: var(--grad); color: #fff; border-color: transparent; }
+.mx-acts { flex-wrap: wrap; row-gap: 10px; }
+.mx-modes button { white-space: nowrap; }
+.mx-tempo { display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 999px; background: rgba(127,127,127,.12); }
+.mx-tempo input[type=range] { width: 140px; }
+.mx-tempo b { font-variant-numeric: tabular-nums; min-width: 30px; text-align: right; } .mx-tempo small { opacity: .6; font-size: 11px; }
+.mx-lock { display: flex; align-items: center; gap: 4px; font-size: 12.5px; margin-left: 6px; opacity: .85; cursor: pointer; }
+.mx-note { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 0 32px 6px; font-size: 12.5px; opacity: .7; max-width: 980px; }
+.mx-note .mx-prog:empty { display: none; } .mx-note .mx-prog { color: rgb(var(--acc-rgb)); font-weight: 600; }
+.mx-note .lnk { margin-left: auto; background: none; color: inherit; text-decoration: underline; text-underline-offset: 3px; opacity: .8; font-size: 12.5px; }
+.mx-bpm i { display: block; font-style: normal; font-size: 10px; font-weight: 600; color: rgb(var(--acc-rgb)); }
+.mx-out { margin-top: 26px; } .mx-out h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; opacity: .55; margin: 0 12px 6px; }
+.mx-row.off { opacity: .45; cursor: default; } .mx-row.off:hover { background: none; }
+.mx-bar { display: block; height: 4px; border-radius: 3px; background: rgba(127,127,127,.2); margin-top: 6px; max-width: 280px; overflow: hidden; }
+.mx-bar i { display: block; height: 100%; background: var(--grad); border-radius: 3px; transition: width .4s; }

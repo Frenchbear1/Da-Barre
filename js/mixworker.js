@@ -58,7 +58,7 @@ function analyze(x, sr) {
   const eIn = segE(s0, s0 + 1500), eOut = segE(s1 - 1500, s1);
 
   // ---- onset strength (log spectral flux, 100 frames/s) ----
-  const W = 1024, hop = Math.round(sr / 100), fps = sr / hop, win = hann(W);
+  const W = sr > 16000 ? 1024 : 512, hop = Math.round(sr / 100), fps = sr / hop, win = hann(W);
   const nf = Math.max(0, Math.floor((N - W) / hop));
   const re = new Float32Array(W), im = new Float32Array(W), prev = new Float32Array(W / 2), on = new Float32Array(nf), lowOn = new Float32Array(nf);
   const lowBin = Math.max(2, Math.round(160 / (sr / W)));
@@ -105,7 +105,7 @@ function analyze(x, sr) {
   const steady = Math.max(0, Math.min(1, (onBeat / (all || 1)) * P / 3));
 
   // ---- key: chroma from a long FFT, matched to major/minor profiles ----
-  const KW = 8192, khop = 4096, kwin = hann(KW), kre = new Float32Array(KW), kim = new Float32Array(KW);
+  const KW = sr > 16000 ? 8192 : 4096, khop = KW / 2, kwin = hann(KW), kre = new Float32Array(KW), kim = new Float32Array(KW);
   const chroma = new Float64Array(12), binHz = sr / KW;
   const pcOf = new Int8Array(KW / 2).fill(-1), lo = Math.ceil(60 / binHz), hi = Math.min(KW / 2 - 1, Math.floor(2100 / binHz));
   for (let k = lo; k <= hi; k++) { const midi = 69 + 12 * Math.log2(k * binHz / 440); const r = Math.round(midi); if (Math.abs(midi - r) < 0.35) pcOf[k] = ((r % 12) + 12) % 12; }

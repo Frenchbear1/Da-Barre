@@ -1,74 +1,122 @@
-// Mix: turn a playlist into a continuous DJ-style set.
-// Each song gets analyzed once (tempo, beat grid, key, loudness), the set is ordered so keys and tempos flow,
-// and every handoff gets a transition (Auto or one you pick and tweak).
-import { app, lib, player, toast, go, modal, closeLayer, coverImg, collectionCover, hydrate, ico, refresh } from './core.js';
-import { esc, h, fmtTime, fmtLong } from './util.js';
-import { PRESETS, PRESET_ORDER, VOL, EQ, FLT, keyMatch, camHue, tempoFit, orderForMix, resolveTransition, timing, curvesAt, autoPreset } from './mixcore.js';
+// Mix: play a playlist or folder as one continuous DJ-style set, right in its own song list.
+// Each song is analyzed once (tempo, beat grid, key, loudness) — in the background after import — the set is
+// built for the chosen mode, and every handoff gets a transition (Auto or one you pick and tweak).
+import { app, lib, player, toast, modal, closeLayer, coverImg, hydrate, ico, refresh } from './core.js';
+import { esc, h, fmtTime } from './util.js';
+import { PRESETS, PRESET_ORDER, VOL, EQ, FLT, MODES, keyMatch, camHue, tempoFit, buildSet, lockRate, feltBpm, resolveTransition, timing, curvesAt, autoPreset } from './mixcore.js';
 
 const R = app.renderers;
 const T = (id) => lib.track(id);
 export const info = (id) => { const a = lib.db.analysis?.[id]; return a && a.v === 1 && a.bpm ? a : null; };
 const store = () => (lib.db.djmix ||= {});
-const mixOf = (pid) => (store()[pid] ||= { reorder: true, trans: {} });
+export function mixOf(pid) {
+  const m = (store()[pid] ||= { mode: 'flow', trans: {} });
+  if (!m.mode) m.mode = m.reorder === false ? 'keep' : 'flow';
+  m.trans ||= {}; m.bpm ||= 128; if (m.lock == null) m.lock = true;
+  return m;
+}
 const pairKey = (a, b) => a + '>' + b;
+export const isMixOn = (pid) => !!store()[pid]?.on;
+export function setMixOn(pid, on) { mixOf(pid).on = !!on; lib.save(); }
 
-// ---------------------------------------------------------------- analysis
+// ---------------------------------------------------------------- analysis (foreground first, then the whole library quietly)
+const SR = 11025;
 let worker = null, wid = 0; const waiting = new Map();
 const queue = []; const queued = new Set(); let running = 0; const progressFns = new Set();
+export const bgOn = () => { try { return localStorage.getItem('pulse.mixBg') !== '0'; } catch { return true; } };
+export function setBgOn(v) { try { localStorage.setItem('pulse.mixBg', v ? '1' : '0'); } catch {} if (v) analyzeLibrary(); }
 function getWorker() {
   if (worker) return worker;
   worker = new Worker(new URL('./mixworker.js', import.meta.url));
   worker.onmessage = (e) => { const w = waiting.get(e.data.id); if (w) { waiting.delete(e.data.id); e.data.error ? w.reject(new Error(e.data.error)) : w.resolve(e.data.result); } };
   return worker;
 }
+const decoded = new Map();   // id -> mono Float32 at SR (last few, for waveforms)
+async function decode(id) {
+  if (decoded.has(id)) return decoded.get(id);
+  const t = T(id); const url = await app.P.audioURL(t); if (!url) return null;
+  const buf = await (await fetch(url)).arrayBuffer();
+  const ab = await new OfflineAudioContext(1, 1, SR).decodeAudioData(buf);
+  const n = ab.length, pcm = new Float32Array(n);
+  for (let c = 0; c < ab.numberOfChannels; c++) { const d = ab.getChannelData(c); for (let i = 0; i < n; i++) pcm[i] += d[i] / ab.numberOfChannels; }
+  decoded.set(id, pcm); if (decoded.size > 4) decoded.delete(decoded.keys().next().value);
+  return pcm;
+}
 async function analyzeOne(id) {
   const t = T(id); if (!t || t.live || t.ext) return null;
   if (t.duration && t.duration > 1500) return { v: 1, bpm: 0, skip: 'long' };   // DJ sets, podcasts: not worth it
-  const url = await app.P.audioURL(t); if (!url) return null;
-  const buf = await (await fetch(url)).arrayBuffer();
-  const ac = new OfflineAudioContext(1, 1, 22050);
-  const ab = await ac.decodeAudioData(buf);
-  const n = ab.length, pcm = new Float32Array(n);
-  for (let c = 0; c < ab.numberOfChannels; c++) { const d = ab.getChannelData(c); for (let i = 0; i < n; i++) pcm[i] += d[i] / ab.numberOfChannels; }
-  return new Promise((resolve, reject) => { const k = ++wid; waiting.set(k, { resolve, reject }); getWorker().postMessage({ id: k, pcm, sr: ab.sampleRate }, [pcm.buffer]); });
+  const pcm0 = await decode(id); if (!pcm0) return null;
+  const pcm = pcm0.slice();
+  return new Promise((resolve, reject) => { const k = ++wid; waiting.set(k, { resolve, reject }); getWorker().postMessage({ id: k, pcm, sr: SR }, [pcm.buffer]); });
 }
-let saveT = 0;
-async function pump() {
-  while (running < 2 && queue.length) {
-    const id = queue.shift(); running++;
-    analyzeOne(id).then((r) => { if (r) (lib.db.analysis ||= {})[id] = r; else (lib.db.analysis ||= {})[id] = { v: 1, bpm: 0, fail: 1 }; })
+let saveT = 0, bgTotal = 0;
+function pump() {
+  // songs you're looking at get two at a time; the background pass one at a time, and only when idle
+  const fg = queue.some((q) => q.fg);
+  const limit = fg ? 2 : 1;
+  while (running < limit && queue.length) {
+    if (!fg && player.loading) break;
+    const { id } = queue.shift(); running++;
+    analyzeOne(id).then((r) => { (lib.db.analysis ||= {})[id] = r || { v: 1, bpm: 0, fail: 1 }; })
       .catch((e) => { console.warn('mix analysis failed', T(id)?.title, e); (lib.db.analysis ||= {})[id] = { v: 1, bpm: 0, fail: 1 }; })
       .finally(() => {
         running--; queued.delete(id);
-        clearTimeout(saveT); saveT = setTimeout(() => lib.save(), 3000);
-        progressFns.forEach((f) => f(id)); pump();
+        clearTimeout(saveT); saveT = setTimeout(() => lib.save(), 4000);
+        progressFns.forEach((f) => f(id));
+        if (queue.some((q) => q.fg)) pump(); else setTimeout(pump, 250);
       });
   }
 }
-/** queue songs that haven't been analyzed yet */
+/** analyze these songs next (what's on screen) */
 export function analyze(ids) {
-  for (const id of ids) if (!lib.db.analysis?.[id] && !queued.has(id) && T(id) && !T(id).live) { queued.add(id); queue.push(id); }
+  const front = [];
+  for (const id of ids) {
+    if (lib.db.analysis?.[id] || !T(id) || T(id).live || T(id).ext) continue;
+    if (queued.has(id)) { const i = queue.findIndex((q) => q.id === id); if (i >= 0 && !queue[i].fg) { queue.splice(i, 1); front.push({ id, fg: true }); } continue; }
+    queued.add(id); front.push({ id, fg: true });
+  }
+  queue.unshift(...front); pump();
+}
+/** quietly analyze the whole library (after imports / on startup) */
+export function analyzeLibrary() {
+  if (!bgOn()) return;
+  const all = Object.keys(lib.db.tracks || {}).filter((id) => !lib.db.analysis?.[id] && !queued.has(id) && !T(id)?.live && !T(id)?.ext);
+  for (const id of all) { queued.add(id); queue.push({ id, fg: false }); }
+  bgTotal = Math.max(bgTotal, queue.length);
   pump();
 }
+export function analysisStatus() {
+  const ids = Object.keys(lib.db.tracks || {}).filter((id) => !T(id)?.live && !T(id)?.ext);
+  const done = ids.filter((id) => lib.db.analysis?.[id]).length;
+  return { done, total: ids.length, busy: running > 0 || queue.length > 0 };
+}
+export const onAnalysis = (f) => { progressFns.add(f); return () => progressFns.delete(f); };
 const pending = (ids) => ids.filter((id) => !lib.db.analysis?.[id]).length;
 
-// ---------------------------------------------------------------- the set
-export function mixOrder(pid) {
-  const ids = lib.nodeTracks(pid).filter(T);
-  return mixOf(pid).reorder ? orderForMix(ids, info) : ids;
+// ---------------------------------------------------------------- the set (cached, so what you see is exactly what plays)
+const setCache = new Map();
+export function mixSet(pid) {
+  const m = mixOf(pid), ids = lib.nodeTracks(pid).filter(T);
+  const sig = [m.mode, m.bpm, ids.length, ids.filter((id) => lib.db.analysis?.[id]).length, ids.join(',')].join('|');
+  const c = setCache.get(pid); if (c && c.sig === sig) return c.set;
+  const set = buildSet(ids, info, { mode: m.mode, bpm: m.bpm });
+  setCache.set(pid, { sig, set }); return set;
 }
-export function transitionFor(pid, a, b) { return resolveTransition(info(a), info(b), mixOf(pid).trans[pairKey(a, b)]); }
+export const mixOrder = (pid) => mixSet(pid).ids;
+const lockFor = (pid) => { const m = mixOf(pid); return m.mode === 'tempo' && m.lock ? m.bpm : 0; };
+export function transitionFor(pid, a, b) { return resolveTransition(info(a), info(b), mixOf(pid).trans[pairKey(a, b)], lockFor(pid)); }
 function plan(pid, a, b) {
   const tr = transitionFor(pid, a, b);
   const tm = timing(info(a), info(b), tr, T(a)?.duration || player.duration);
-  return { ...tm, tr, rate: tr.rate };
+  return { ...tm, tr, rate: tr.rate, hold: !!tr.hold };
 }
 export function playMix(pid, start = 0, startAt = 0) {
   const n = lib.node(pid); if (!n) return;
-  const ids = mixOrder(pid); if (!ids.length) return;
+  const ids = mixOrder(pid); if (!ids.length) { toast(mixOf(pid).mode === 'tempo' ? 'No songs here are near that tempo yet' : 'Nothing to mix yet'); return; }
   player.enableEngine();
   if (!player.engineOn) { toast('Mix needs the audio engine, which isn\'t available here'); return; }
-  player.mix = { id: pid, plan: (a, b) => plan(pid, a, b) };
+  player.mix = { id: pid, plan: (a, b) => plan(pid, a, b), rateFor: (id) => { const L = lockFor(pid); return L ? lockRate(info(id), L) : 1; } };
+  player._mixPlanK = null;
   player.playList(ids, start, { type: 'djmix', id: pid, label: 'Mix · ' + n.name }, { shuffle: false, startAt });
 }
 function preview(pid, a) {
@@ -79,7 +127,6 @@ function preview(pid, a) {
 }
 
 // ---------------------------------------------------------------- drawing helpers
-const tempoLabel = (A) => (A?.bpm ? Math.round(A.bpm) : '');
 const keyChip = (A) => (A?.key ? `<span class="mx-key" style="--h:${camHue(A.key)}" title="${esc(A.kn || '')}">${A.key}</span>` : '<span class="mx-key off">–</span>');
 /** tiny drawing of a preset's volume curves */
 function presetGlyph(tr, w = 34, hh = 16) {
@@ -97,49 +144,60 @@ function describe(tr, A, B) {
   return bits.join(' · ');
 }
 
-// ---------------------------------------------------------------- page
-R.djmix = ({ id }) => {
-  const n = lib.node(id); if (!n) return h('<div class="page"><div class="empty"><h3>This playlist was deleted</h3></div></div>');
-  const all = lib.nodeTracks(id).filter(T); const m = mixOf(id);
+
+// ---------------------------------------------------------------- in-place list (the playlist / folder page transforms)
+const modeLabel = (m) => (m.mode === 'tempo' ? `${MODES.tempo.name} · ${m.bpm} BPM` : MODES[m.mode]?.name || 'Best flow');
+/** The mix version of a playlist/folder page: hero stays, actions + list become the mix. */
+export function mixBody(id, hero, extraActions = '') {
+  const n = lib.node(id), m = mixOf(id);
+  const all = lib.nodeTracks(id).filter(T);
   analyze(all);
-  const el = h('<div class="mx"></div>');
-  const ids = mixOrder(id);
-  const src = { type: 'djmix', id };
+  const { ids, out } = mixSet(id);
   const isHere = () => player.source?.type === 'djmix' && player.source.id === id;
   const left = pending(all);
-  el.innerHTML = `<div class="hero mx-hero"><div class="hero-art">${collectionCover(n, all)}<span class="mx-badge">${ico('djmix')}</span></div>
-    <div class="hero-info"><div class="kind">Mix</div><h1>${esc(n.name)}</h1>
-    <div class="desc">One continuous set: songs ordered so tempo and key flow, with a DJ-style transition at every handoff.</div>
-    <div class="stats">${all.length} songs • ${fmtLong(all.reduce((a, i) => a + (T(i).duration || 0), 0))}<span class="mx-prog">${left ? ` • listening to songs… ${all.length - left} of ${all.length}` : ''}</span></div></div></div>
-    <div class="actions mx-acts"><button class="bigplay ${isHere() && player.playing ? 'is-playing' : ''}" title="Play mix">${ico('play').replace('<svg>', '<svg class="i-play">')}${ico('pause').replace('<svg>', '<svg class="i-pause">')}</button>
-      <div class="seg"><button data-ord="1" class="${m.reorder ? 'on' : ''}">Best flow</button><button data-ord="0" class="${m.reorder ? '' : 'on'}">Playlist order</button></div>
-      <button class="pill" data-allauto title="Set every transition back to Auto">${ico('spark')}All Auto</button>
-      <span class="grow"></span><button class="pill" data-back>${ico('back')}Playlist</button></div>
-    <div class="page mx-list"></div>`;
-  const list = el.querySelector('.mx-list');
+  const el = h('<div class="mx"></div>');
+  el.appendChild(hero);
+  const acts = h(`<div class="actions mx-acts"><button class="bigplay ${isHere() && player.playing ? 'is-playing' : ''}" title="Play mix">${ico('play').replace('<svg>', '<svg class="i-play">')}${ico('pause').replace('<svg>', '<svg class="i-pause">')}</button>
+    <button class="pill mx-open on" data-djmix title="Back to the normal list">${ico('djmix')}Mix</button>
+    <div class="seg mx-modes">${Object.entries(MODES).map(([k, v]) => `<button data-mode="${k}" class="${m.mode === k ? 'on' : ''}" title="${esc(v.desc)}">${v.name}</button>`).join('')}</div>
+    ${m.mode === 'tempo' ? `<div class="mx-tempo"><input type="range" min="60" max="190" step="1" value="${m.bpm}"><b>${m.bpm}</b><small>BPM</small><label class="mx-lock" title="Play every song at exactly this tempo"><input type="checkbox" ${m.lock ? 'checked' : ''}> Lock</label></div>` : ''}
+    <span class="grow"></span>${extraActions}</div>`);
+  el.appendChild(acts);
+  const note = h(`<div class="mx-note"><span class="mx-prog">${left ? `Listening to songs… ${all.length - left} of ${all.length}` : ''}</span><span>${esc(MODES[m.mode].desc)}${out.filter((o) => o.why !== 'pending').length ? ` · ${out.filter((o) => o.why !== 'pending').length} songs left out` : ''}</span><button class="lnk" data-allauto>Set every transition to Auto</button></div>`);
+  el.appendChild(note);
+  const list = h('<div class="page mx-list"></div>'); el.appendChild(list);
   const rows = [];
   ids.forEach((tid, i) => {
     const t = T(tid), A = info(tid);
+    const r = lockFor(id) && A ? lockRate(A, lockFor(id)) : 1;
     rows.push(`<div class="mx-row ${tid === player.current && isHere() ? 'cur' : ''}" data-i="${i}" data-id="${tid}"><span class="n">${i + 1}</span><div class="th">${t.cover ? coverImg(t.cover, true) : ico('note')}</div>
       <div class="tt"><b>${esc(t.title)}</b><small>${esc(t.artist || '')}</small></div>
-      <span class="mx-bpm">${tempoLabel(A)}${A?.bpm ? '<small>BPM</small>' : ''}</span>${keyChip(A)}<span class="du">${t.duration ? fmtTime(t.duration) : ''}</span></div>`);
+      <span class="mx-bpm">${A?.bpm ? `${Math.round(A.bpm)}<small>BPM</small>${Math.abs(r - 1) > 0.002 ? `<i>${r > 1 ? '+' : ''}${((r - 1) * 100).toFixed(1)}%</i>` : ''}` : ''}</span>${keyChip(A)}<span class="du">${t.duration ? fmtTime(t.duration) : ''}</span></div>`);
     const nx = ids[i + 1];
     if (nx) {
       const tr = transitionFor(id, tid, nx), B = info(nx);
-      const nm = PRESETS[tr.preset]?.name || 'Fade';
-      rows.push(`<button class="mx-tr ${tr.auto ? 'auto' : ''}" data-a="${tid}" data-b="${nx}"><span class="mx-chip">${presetGlyph(tr)}${tr.auto ? `<em>Auto</em>` : ''}${esc(nm)}</span><span class="mx-meta">${esc(describe(tr, A, B))}</span>${ico('edit')}</button>`);
+      rows.push(`<button class="mx-tr ${tr.auto ? 'auto' : ''}" data-a="${tid}" data-b="${nx}"><span class="mx-chip">${presetGlyph(tr)}${tr.auto ? '<em>Auto</em>' : ''}${esc(PRESETS[tr.preset]?.name || 'Fade')}</span><span class="mx-meta">${esc(describe(tr, A, B))}</span>${ico('edit')}</button>`);
     }
   });
-  list.innerHTML = rows.join('') || '<div class="empty"><p>Add songs to this playlist to mix them.</p></div>';
+  const outRows = out.filter((o) => o.why !== 'pending');
+  if (outRows.length) rows.push(`<div class="mx-out"><h3>Left out of this ${m.mode === 'tempo' ? 'tempo' : 'workout'}</h3>${outRows.slice(0, 200).map((o) => { const t = T(o.id), A = info(o.id); return `<div class="mx-row off"><span class="n"></span><div class="th">${t.cover ? coverImg(t.cover, true) : ico('note')}</div><div class="tt"><b>${esc(t.title)}</b><small>${esc(t.artist || '')}</small></div><span class="mx-bpm">${A?.bpm ? `${Math.round(A.bpm)}<small>BPM</small>` : ''}</span>${keyChip(A)}<span class="du"></span></div>`; }).join('')}</div>`);
+  list.innerHTML = rows.join('') || `<div class="empty"><p>${m.mode === 'tempo' ? 'No songs here are near that tempo. Slide the tempo or wait for songs to finish analyzing.' : 'Add songs to mix them.'}</p></div>`;
   hydrate(list);
-  const play = el.querySelector('.bigplay');
+
+  const play = acts.querySelector('.bigplay');
   play.onclick = () => { if (isHere() && player.current) player.toggle(); else playMix(id); };
-  el.querySelector('.seg').onclick = (e) => { const b = e.target.closest('[data-ord]'); if (!b) return; m.reorder = b.dataset.ord === '1'; lib.save(); refresh(); };
-  el.querySelector('[data-allauto]').onclick = () => { m.trans = {}; player._mixPlanK = null; lib.save(); refresh(); toast('Every transition is back on Auto'); };
-  el.querySelector('[data-back]').onclick = () => go('node', { id });
+  acts.querySelector('[data-djmix]').onclick = () => { setMixOn(id, false); refresh(); };
+  acts.querySelector('.mx-modes').onclick = (e) => { const b = e.target.closest('[data-mode]'); if (!b) return; m.mode = b.dataset.mode; player._mixPlanK = null; lib.save(); refresh(); };
+  const rng = acts.querySelector('.mx-tempo input[type=range]');
+  if (rng) {
+    rng.oninput = () => { acts.querySelector('.mx-tempo b').textContent = rng.value; };
+    rng.onchange = () => { m.bpm = +rng.value; player._mixPlanK = null; lib.save(); refresh(); };
+    acts.querySelector('.mx-lock input').onchange = (e) => { m.lock = e.target.checked; player._mixPlanK = null; lib.save(); refresh(); };
+  }
+  note.querySelector('[data-allauto]').onclick = () => { m.trans = {}; player._mixPlanK = null; lib.save(); refresh(); toast('Every transition is back on Auto'); };
   list.addEventListener('click', (e) => {
     const tb = e.target.closest('.mx-tr'); if (tb) { editTransition(id, tb.dataset.a, tb.dataset.b); return; }
-    const r = e.target.closest('.mx-row'); if (r) { if (isHere() && r.dataset.id === player.current) player.toggle(); else playMix(id, +r.dataset.i); }
+    const r = e.target.closest('.mx-row:not(.off)'); if (r) { if (isHere() && r.dataset.id === player.current) player.toggle(); else playMix(id, +r.dataset.i); }
   });
   const onP = (e) => {
     if (e === 'state' || e === 'track') {
@@ -148,17 +206,18 @@ R.djmix = ({ id }) => {
     }
   };
   player.on(onP);
-  // results arriving: update the rows in place, then re-order once everything is in
   const onA = (tid) => {
     const r = list.querySelector(`.mx-row[data-id="${CSS.escape(tid)}"]`), A = info(tid);
     if (r) { r.querySelector('.mx-bpm').innerHTML = A?.bpm ? `${Math.round(A.bpm)}<small>BPM</small>` : ''; r.querySelector('.mx-key').outerHTML = keyChip(A); }
-    const l = pending(all); el.querySelector('.mx-prog').textContent = l ? ` • listening to songs… ${all.length - l} of ${all.length}` : '';
-    if (!l && !queue.length && app.view === 'djmix' && !document.querySelector('.modal')) setTimeout(refresh, 300);
+    const l = pending(all); note.querySelector('.mx-prog').textContent = l ? `Listening to songs… ${all.length - l} of ${all.length}` : '';
+    if (!l && all.includes(tid) && app.view === 'node' && !document.querySelector('.modal')) setTimeout(refresh, 300);
   };
   progressFns.add(onA);
   const pc = app.cleanup; app.cleanup = () => { pc?.(); player.listeners.delete(onP); progressFns.delete(onA); };
   return el;
-};
+}
+// old links to the separate page: open the playlist with Mix on
+R.djmix = ({ id }) => { setMixOn(id, true); return R.node({ id }); };
 
 // ---------------------------------------------------------------- transition editor
 function editTransition(pid, a, b) {
@@ -183,7 +242,9 @@ function editTransition(pid, a, b) {
     <div class="row"><button class="pill" data-prev>${ico('play')}Preview</button><button class="pill" data-every>Use for every transition</button><span class="grow"></span><button class="pill solid" data-close>Done</button></div>`, hydrate);
   md.classList.add('mx-modal');
   const cv = md.querySelector('canvas'), rng = md.querySelector('input[type=range]');
-  const cur = () => resolveTransition(A, B, saved);
+  const cur = () => resolveTransition(A, B, saved, lockFor(pid));
+  let pcmA = null, pcmB = null;
+  Promise.all([decode(a).catch(() => null), decode(b).catch(() => null)]).then(([x, y]) => { pcmA = x; pcmB = y; if (md.isConnected) draw(); });
   const persist = () => { if (Object.keys(saved).length) m.trans[key] = saved; else delete m.trans[key]; player._mixPlanK = null; lib.save(); };
   const draw = () => {
     const tr = cur();
@@ -198,7 +259,12 @@ function editTransition(pid, a, b) {
     md.querySelector('.mx-len').textContent = none ? '' : `${secs.toFixed(1)} s`;
     const bm = md.querySelector('.mx-bm .tog'); bm.classList.toggle('on', tr.beatmatch); bm.disabled = !tr.canMatch;
     md.querySelector('.mx-bm small').textContent = !A?.bpm || !B?.bpm ? 'Needs both songs analyzed' : !tr.canMatch ? `Tempos are too far apart (${Math.round(A.bpm)} → ${Math.round(B.bpm)})` : tr.beatmatch ? `Next song plays at ${(tr.rate * 100).toFixed(1)}% speed through the handoff, then eases back` : 'Off';
-    drawViz(cv, tr, A);
+    let waves = null;
+    if (pcmA && pcmB && tr.preset !== 'none') {
+      const tm = timing(A, B, tr, tA.duration || 0), cols = 220;
+      waves = { out: peaks(pcmA, tm.outAt, tm.D, cols), in: peaks(pcmB, tm.inAt, tm.D * (tr.beatmatch ? tr.rate : 1), cols) };
+    }
+    drawViz(cv, tr, A, waves);
   };
   md.querySelector('.mx-presets').onclick = (e) => { const x = e.target.closest('[data-p]'); if (!x) return; saved = x.dataset.p === 'auto' ? {} : { p: x.dataset.p, ...(saved.bm != null ? { bm: saved.bm } : {}) }; persist(); draw(); };
   md.querySelector('.mx-lanes').addEventListener('click', (e) => {
@@ -212,20 +278,26 @@ function editTransition(pid, a, b) {
     for (let i = 0; i < ids.length - 1; i++) { if (Object.keys(s).length) m.trans[pairKey(ids[i], ids[i + 1])] = { ...s }; else delete m.trans[pairKey(ids[i], ids[i + 1])]; }
     player._mixPlanK = null; lib.save(); toast('Applied to every transition in this mix');
   };
-  const onClose = new MutationObserver(() => { if (!md.isConnected) { onClose.disconnect(); if (app.view === 'djmix') refresh(); } });
+  const onClose = new MutationObserver(() => { if (!md.isConnected) { onClose.disconnect(); if (app.view === 'node') refresh(); } });
   onClose.observe(document.querySelector('#layer'), { childList: true, subtree: true });
   draw();
 }
 
-/** Volume, bass and filter lanes for both songs across the handoff */
-function drawViz(cv, tr, A) {
+/** loudest sample per column for `len` seconds of a song starting at `from` */
+function peaks(pcm, from, len, cols) {
+  const out = new Float32Array(cols), a = Math.floor(from * SR), n = Math.max(1, Math.floor(len * SR / cols));
+  for (let c = 0; c < cols; c++) { let m = 0; const s0 = a + c * n; for (let i = s0, e = Math.min(pcm.length, s0 + n); i < e; i++) { const v = pcm[i] < 0 ? -pcm[i] : pcm[i]; if (v > m) m = v; } out[c] = m; }
+  return out;
+}
+/** The real waveforms of both songs across the handoff (shaped by the volume moves), plus bass and filter lanes */
+function drawViz(cv, tr, A, waves) {
   const g = cv.getContext('2d'), W = cv.width, H = cv.height;
   const cs = getComputedStyle(document.body);
   const acc = cs.getPropertyValue('--acc-rgb').trim() || '236,72,153', acc2 = cs.getPropertyValue('--acc2-rgb').trim() || '99,102,241';
   const ink = document.body.classList.contains('light') ? '0,0,0' : '255,255,255';
   g.clearRect(0, 0, W, H);
   const L = 120, R = W - 16, X = (t) => L + (R - L) * t;
-  const lanes = { vol: [10, 170], bass: [186, 250], flt: [266, 350] };
+  const lanes = { vol: [8, 204], bass: [216, 264], flt: [276, 352] };
   g.font = '600 22px system-ui, sans-serif'; g.fillStyle = `rgba(${ink},.55)`; g.textBaseline = 'middle';
   g.fillText('Volume', 8, (lanes.vol[0] + lanes.vol[1]) / 2); g.fillText('Bass', 8, (lanes.bass[0] + lanes.bass[1]) / 2); g.fillText('Filter', 8, (lanes.flt[0] + lanes.flt[1]) / 2);
   for (const [y0, y1] of Object.values(lanes)) { g.fillStyle = `rgba(${ink},.05)`; g.beginPath(); g.roundRect(L, y0, R - L, y1 - y0, 12); g.fill(); }
@@ -240,8 +312,25 @@ function drawViz(cv, tr, A) {
     g.lineTo(X(1), y1); g.closePath(); g.fillStyle = `rgba(${rgb},.28)`; g.fill();
     g.beginPath(); samp.forEach((c, i) => { const y = y1 - (y1 - y0) * val(c[side]); i ? g.lineTo(X(i / N), y) : g.moveTo(X(0), y); }); g.strokeStyle = `rgba(${rgb},.95)`; g.lineWidth = 4; g.stroke();
   };
-  area('out', acc, lanes.vol[0] + 8, lanes.vol[1] - 4, (c) => c.g);
-  area('in', acc2, lanes.vol[0] + 8, lanes.vol[1] - 4, (c) => c.g);
+  if (waves) {
+    // two stacked waveforms: faint = the song as it is, solid = what you hear through the handoff
+    const top = lanes.vol[0] + 6, mid = (lanes.vol[0] + lanes.vol[1]) / 2, bot = lanes.vol[1] - 6;
+    let mx = 0.01; for (const w of [waves.out, waves.in]) for (const v of w) if (v > mx) mx = v;
+    const row = (w, side, rgb, y0, y1) => {
+      const cy = (y0 + y1) / 2, hh = (y1 - y0) / 2, cw = (R - L) / w.length;
+      for (let i = 0; i < w.length; i++) {
+        const t = i / (w.length - 1), c = curvesAt(tr, t)[side], amp = (w[i] / mx) * hh;
+        const bass = 1 - Math.min(1, -c.low / 26) * 0.3, hpCut = c.hp > 40 ? 0.55 + 0.45 * (1 - Math.min(1, Math.log10(c.hp / 10) / 2.2)) : 1, lpCut = c.lp < 18000 ? 0.5 + 0.5 * Math.min(1, Math.log10(c.lp / 300) / 1.9) : 1;
+        const heard = amp * c.g * bass * hpCut * lpCut;
+        g.fillStyle = `rgba(${rgb},.16)`; g.fillRect(L + i * cw, cy - amp, Math.max(1, cw - 1), amp * 2);
+        g.fillStyle = `rgba(${rgb},.9)`; g.fillRect(L + i * cw, cy - heard, Math.max(1, cw - 1), heard * 2);
+      }
+    };
+    row(waves.out, 'out', acc, top, mid - 3); row(waves.in, 'in', acc2, mid + 3, bot);
+  } else {
+    area('out', acc, lanes.vol[0] + 8, lanes.vol[1] - 4, (c) => c.g);
+    area('in', acc2, lanes.vol[0] + 8, lanes.vol[1] - 4, (c) => c.g);
+  }
   // bass: which song holds the low end (two rows)
   const bassRow = (side, rgb, y0, y1) => { for (let i = 0; i < N; i++) { const c = samp[i][side]; const on = 1 - Math.min(1, -c.low / 26); const vol = c.g; g.fillStyle = `rgba(${rgb},${(0.08 + 0.8 * on * Math.min(1, vol * 1.4)).toFixed(3)})`; g.fillRect(X(i / N), y0, (R - L) / N + 1, y1 - y0); } };
   bassRow('out', acc, lanes.bass[0] + 6, (lanes.bass[0] + lanes.bass[1]) / 2 - 2); bassRow('in', acc2, (lanes.bass[0] + lanes.bass[1]) / 2 + 2, lanes.bass[1] - 6);
@@ -255,5 +344,4 @@ function drawViz(cv, tr, A) {
   band('out', acc, lanes.flt[0] + 4, (lanes.flt[0] + lanes.flt[1]) / 2 - 1); band('in', acc2, (lanes.flt[0] + lanes.flt[1]) / 2 + 1, lanes.flt[1] - 4);
 }
 
-// open from a playlist
-export const openMix = (pid) => go('djmix', { id: pid });
+

@@ -2,30 +2,59 @@
 import Foundation
 import Observation
 
-/// One playlist's mix settings: keep your order or reorder for flow, plus the transitions you picked.
+/// One playlist's / folder's mix settings: the mode, the tempo for Steady tempo, and the transitions you picked.
 public struct MixSettings: Codable, Hashable, Sendable {
-    public var reorder = true
+    public var on = false
+    public var mode: MixMode = .flow
+    public var bpm: Double = 128
+    /// Steady tempo: play every song at exactly `bpm`
+    public var lock = true
     /// "songA>songB" -> what you picked for that handoff
     public var trans: [String: MixSaved] = [:]
     public init() {}
+
+    enum CodingKeys: String, CodingKey { case on, mode, bpm, lock, trans, reorder }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        on = try c.decodeIfPresent(Bool.self, forKey: .on) ?? false
+        let reorder = try c.decodeIfPresent(Bool.self, forKey: .reorder)
+        mode = try c.decodeIfPresent(MixMode.self, forKey: .mode) ?? (reorder == false ? .keep : .flow)
+        bpm = try c.decodeIfPresent(Double.self, forKey: .bpm) ?? 128
+        lock = try c.decodeIfPresent(Bool.self, forKey: .lock) ?? true
+        trans = try c.decodeIfPresent([String: MixSaved].self, forKey: .trans) ?? [:]
+    }
+    public func encode(to e: Encoder) throws {
+        var c = e.container(keyedBy: CodingKeys.self)
+        try c.encode(on, forKey: .on); try c.encode(mode, forKey: .mode); try c.encode(bpm, forKey: .bpm)
+        try c.encode(lock, forKey: .lock); try c.encode(trans, forKey: .trans)
+    }
+    /// BPM every song is locked to (0 = not locked)
+    public var lockBPM: Double { mode == .tempo && lock ? bpm : 0 }
 }
 
-/// Song analysis + per-playlist mix settings, and the plans the player follows.
+/// Song analysis (tempo / key, done quietly in the background) + per-playlist mix settings, and the plans the player follows.
 @MainActor @Observable
 public final class MixStore {
     public static let shared = MixStore()
 
     public private(set) var analysis: [SongID: MixAnalysis]
     public private(set) var mixes: [String: MixSettings]
-    /// songs waiting to be (or being) analyzed
-    public private(set) var pending: Set<SongID> = []
     /// songs that couldn't be analyzed this session (not downloaded, unreadable, too long)
     public private(set) var failed: Set<SongID> = []
+    /// songs waiting to be analyzed
+    public private(set) var pendingCount = 0
+    /// Background analysis of the whole library (Settings switch).
+    public var backgroundOn: Bool {
+        didSet { UserDefaults.standard.set(backgroundOn, forKey: "mix.background"); if backgroundOn { analyzeLibrary() } }
+    }
 
-    @ObservationIgnored private var queue: [SongID] = []
-    @ObservationIgnored private var working = false
+    @ObservationIgnored private var fgQueue: [SongID] = []
+    @ObservationIgnored private var bgQueue: [SongID] = []
+    @ObservationIgnored private var queued: Set<SongID> = []
+    @ObservationIgnored private var running = 0
     @ObservationIgnored private weak var library: LibraryStore?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var setCache: [String: (sig: Int, set: MixSet)] = [:]
 
     private static let analysisURL = AppGroup.file("mix-analysis.json")
     private static let mixesURL = AppGroup.file("mixes.json")
@@ -33,92 +62,166 @@ public final class MixStore {
     init() {
         analysis = JSONFile.read([SongID: MixAnalysis].self, from: Self.analysisURL) ?? [:]
         mixes = JSONFile.read([String: MixSettings].self, from: Self.mixesURL) ?? [:]
+        backgroundOn = UserDefaults.standard.object(forKey: "mix.background") as? Bool ?? true
+    }
+
+    /// Call once at launch: analyzes new songs after every scan / import.
+    public func start(library: LibraryStore) {
+        self.library = library
+        library.onScanFinished = { [weak self] in self?.analyzeLibrary() }
+        Task { try? await Task.sleep(nanoseconds: 15_000_000_000); self.analyzeLibrary() }
     }
 
     public func info(_ id: SongID) -> MixAnalysis? { analysis[id].flatMap { $0.bpm > 0 ? $0 : nil } }
-    public func settings(_ playlistID: String) -> MixSettings { mixes[playlistID] ?? MixSettings() }
+    public func isAnalyzed(_ id: SongID) -> Bool { analysis[id] != nil || failed.contains(id) }
+    public static func key(_ scope: LibraryItemID) -> String { (scope.isFolder ? "f:" : "p:") + scope.rawID }
+    public func settings(_ scope: LibraryItemID) -> MixSettings { mixes[Self.key(scope)] ?? mixes[scope.rawID] ?? MixSettings() }
+    public func isOn(_ scope: LibraryItemID) -> Bool { settings(scope).on }
     public static func pairKey(_ a: SongID, _ b: SongID) -> String { a + ">" + b }
 
     // MARK: Analysis
 
-    /// Queue songs that haven't been analyzed yet (runs in the background, one at a time).
+    /// What you're looking at goes first (two at a time).
     public func analyze(_ ids: [SongID], library: LibraryStore) {
         self.library = library
-        for id in ids where analysis[id] == nil && !pending.contains(id) && !failed.contains(id) {
-            pending.insert(id); queue.append(id)
+        var front: [SongID] = []
+        for id in ids where analysis[id] == nil && !failed.contains(id) {
+            if queued.contains(id) {
+                if let i = bgQueue.firstIndex(of: id) { bgQueue.remove(at: i); front.append(id) }
+                continue
+            }
+            queued.insert(id); front.append(id)
         }
+        fgQueue.insert(contentsOf: front, at: 0)
+        pendingCount = fgQueue.count + bgQueue.count
         pump()
     }
-    public func remaining(_ ids: [SongID]) -> Int { ids.filter { pending.contains($0) }.count }
+    /// The whole library, quietly, one song at a time.
+    public func analyzeLibrary() {
+        guard backgroundOn, let library else { return }
+        for id in library.db.songs.keys where analysis[id] == nil && !failed.contains(id) && !queued.contains(id) {
+            queued.insert(id); bgQueue.append(id)
+        }
+        pendingCount = fgQueue.count + bgQueue.count
+        pump()
+    }
+    public func remaining(_ ids: [SongID]) -> Int { ids.filter { analysis[$0] == nil && !failed.contains($0) }.count }
+    /// (analyzed, total) for the whole library
+    public func libraryProgress() -> (done: Int, total: Int) {
+        guard let library else { return (0, 0) }
+        let ids = library.db.songs.keys
+        return (ids.filter { analysis[$0] != nil || failed.contains($0) }.count, ids.count)
+    }
 
     private func pump() {
-        guard !working, let library else { return }
-        guard !queue.isEmpty else { return }
-        let id = queue.removeFirst()
-        guard let song = library.song(id), let url = library.fileURL(for: song) else { pending.remove(id); failed.insert(id); pump(); return }
-        working = true
-        Task.detached(priority: .utility) {
-            let result = try? MixAnalyzer.analyze(url: url)
-            await MainActor.run {
-                self.pending.remove(id)
-                if let result { self.analysis[id] = result } else { self.failed.insert(id) }
-                self.working = false
-                self.scheduleSave()
-                self.pump()
+        guard let library else { return }
+        while true {
+            let fg = !fgQueue.isEmpty
+            let limit = fg ? 2 : (backgroundOn ? 1 : 0)
+            guard running < limit else { return }
+            let id: SongID
+            if fg { id = fgQueue.removeFirst() } else if !bgQueue.isEmpty { id = bgQueue.removeFirst() } else { return }
+            pendingCount = fgQueue.count + bgQueue.count
+            guard let song = library.song(id), let url = library.fileURL(for: song), FileManager.default.fileExists(atPath: url.path) else {
+                queued.remove(id); failed.insert(id); continue
+            }
+            running += 1
+            let prio: TaskPriority = fg ? .userInitiated : .background
+            Task.detached(priority: prio) {
+                let result = try? MixAnalyzer.analyze(url: url)
+                await MainActor.run {
+                    self.running -= 1
+                    self.queued.remove(id)
+                    if let result { self.analysis[id] = result } else { self.failed.insert(id) }
+                    self.scheduleSave()
+                    self.pump()
+                }
             }
         }
     }
 
     private func scheduleSave() {
-        saveTask?.cancel()
+        guard saveTask == nil else { return }
         saveTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            guard let self, !Task.isCancelled else { return }
-            let a = self.analysis
-            try? JSONFile.write(a, to: Self.analysisURL)
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard let self else { return }
+            self.saveTask = nil
+            let a = self.analysis, url = Self.analysisURL
+            await Task.detached(priority: .utility) { try? JSONFile.write(a, to: url) }.value
         }
     }
     private func saveMixes() { try? JSONFile.write(mixes, to: Self.mixesURL) }
-
-    // MARK: The set
-
-    public func order(_ playlistID: String, library: LibraryStore) -> [SongID] {
-        let ids = library.db.songIDs(in: .playlist(playlistID))
-        return settings(playlistID).reorder ? MixCore.order(ids, info: { self.info($0) }) : ids
-    }
-    public func setReorder(_ on: Bool, for playlistID: String) { var m = settings(playlistID); m.reorder = on; mixes[playlistID] = m; saveMixes() }
-
-    public func saved(_ playlistID: String, _ a: SongID, _ b: SongID) -> MixSaved? { mixes[playlistID]?.trans[Self.pairKey(a, b)] }
-    public func setSaved(_ s: MixSaved?, _ playlistID: String, _ a: SongID, _ b: SongID) {
-        var m = settings(playlistID)
-        if let s, !s.isEmpty { m.trans[Self.pairKey(a, b)] = s } else { m.trans.removeValue(forKey: Self.pairKey(a, b)) }
-        mixes[playlistID] = m; saveMixes()
-    }
-    public func setAll(_ s: MixSaved?, _ playlistID: String, order: [SongID]) {
-        var m = settings(playlistID)
-        if s == nil || s!.isEmpty { m.trans = [:] } else { for i in 0..<max(0, order.count - 1) { m.trans[Self.pairKey(order[i], order[i + 1])] = s } }
-        mixes[playlistID] = m; saveMixes()
+    private func update(_ scope: LibraryItemID, _ f: (inout MixSettings) -> Void) {
+        var m = settings(scope); f(&m)
+        mixes[Self.key(scope)] = m
+        mixes.removeValue(forKey: scope.rawID)
+        saveMixes()
+        PlayerEngine.shared.invalidateMixPlan()
     }
 
-    public func transition(_ playlistID: String, _ a: SongID, _ b: SongID) -> MixTransition {
-        MixCore.resolve(info(a), info(b), saved: saved(playlistID, a, b))
+    // MARK: The set (cached, so the list you see is exactly the order that plays)
+
+    public func set(_ scope: LibraryItemID, library: LibraryStore) -> MixSet {
+        let ids = library.db.songIDs(in: scope)
+        let m = settings(scope)
+        var h = Hasher()
+        h.combine(ids); h.combine(m.mode); h.combine(m.bpm); h.combine(ids.filter { analysis[$0] != nil }.count)
+        let sig = h.finalize(), k = Self.key(scope)
+        if let c = setCache[k], c.sig == sig { return c.set }
+        let s = MixCore.buildSet(ids, info: { self.info($0) }, mode: m.mode, bpm: m.bpm)
+        setCache[k] = (sig, s)
+        return s
     }
-    public func plan(_ playlistID: String, _ a: SongID, _ b: SongID, durationA: TimeInterval) -> MixPlan {
-        let tr = transition(playlistID, a, b)
+    public func setOn(_ on: Bool, _ scope: LibraryItemID) { update(scope) { $0.on = on } }
+    public func setMode(_ mode: MixMode, _ scope: LibraryItemID) { update(scope) { $0.mode = mode } }
+    public func setTempo(_ bpm: Double, lock: Bool, _ scope: LibraryItemID) { update(scope) { $0.bpm = bpm; $0.lock = lock } }
+
+    public func saved(_ scope: LibraryItemID, _ a: SongID, _ b: SongID) -> MixSaved? { settings(scope).trans[Self.pairKey(a, b)] }
+    public func setSaved(_ s: MixSaved?, _ scope: LibraryItemID, _ a: SongID, _ b: SongID) {
+        update(scope) { m in
+            if let s, !s.isEmpty { m.trans[Self.pairKey(a, b)] = s } else { m.trans.removeValue(forKey: Self.pairKey(a, b)) }
+        }
+    }
+    public func setAll(_ s: MixSaved?, _ scope: LibraryItemID, order: [SongID]) {
+        update(scope) { m in
+            if s == nil || s!.isEmpty { m.trans = [:] } else { for i in 0..<max(0, order.count - 1) { m.trans[Self.pairKey(order[i], order[i + 1])] = s } }
+        }
+    }
+
+    public func transition(_ scope: LibraryItemID, _ a: SongID, _ b: SongID) -> MixTransition {
+        MixCore.resolve(info(a), info(b), saved: saved(scope, a, b), lock: settings(scope).lockBPM)
+    }
+    public func plan(_ scope: LibraryItemID, _ a: SongID, _ b: SongID, durationA: TimeInterval) -> MixPlan {
+        let tr = transition(scope, a, b)
         let t = MixCore.timing(info(a), info(b), tr, durationA: durationA)
         return MixPlan(outAt: t.outAt, inAt: t.inAt, duration: t.duration, transition: tr)
     }
+    public func rate(_ scope: LibraryItemID, _ id: SongID) -> Double {
+        let L = settings(scope).lockBPM
+        return L > 0 ? MixCore.lockRate(info(id), target: L) : 1
+    }
 
-    /// Play the playlist as a mix (starting at a song, optionally part-way in).
-    public func play(_ playlistID: String, library: LibraryStore, player: PlayerEngine, startAt index: Int = 0, offset: TimeInterval = 0) {
-        let ids = order(playlistID, library: library)
+    /// Play the playlist / folder as a mix, from a song in the list you see (optionally part-way in).
+    public func play(_ scope: LibraryItemID, library: LibraryStore, player: PlayerEngine, startAt index: Int = 0, offset: TimeInterval = 0) {
+        let ids = set(scope, library: library).ids
         guard !ids.isEmpty else { return }
-        let name = library.db.playlists[playlistID]?.name ?? "Playlist"
-        player.mixPlanner = { [weak self] a, b, dur in self?.plan(playlistID, a, b, durationA: dur) }
-        player.mixSourceID = playlistID
-        player.play(ids, startingAt: index, from: PlaybackSource(kind: .mix, label: "Mix · " + name, reference: playlistID), shuffle: false)
+        let name: String = scope.isFolder ? (library.db.folders[scope.rawID]?.name ?? "Folder") : (library.db.playlists[scope.rawID]?.name ?? "Playlist")
+        player.mixPlanner = { [weak self] a, b, dur in self?.plan(scope, a, b, durationA: dur) }
+        player.mixRate = { [weak self] id in self?.rate(scope, id) ?? 1 }
+        player.mixSourceID = Self.key(scope)
+        player.play(ids, startingAt: index, from: PlaybackSource(kind: .mix, label: "Mix · " + name, reference: Self.key(scope)), shuffle: false)
         if offset > 0 { player.seek(to: offset) }
         player.invalidateMixPlan()
+    }
+    /// For the watch / CarPlay / shortcuts: play a playlist or folder as a mix by id.
+    @discardableResult
+    public func play(itemID: String, library: LibraryStore, player: PlayerEngine) -> Bool {
+        let scope: LibraryItemID = library.db.folders[itemID] != nil ? .folder(itemID) : .playlist(itemID)
+        guard !library.db.songIDs(in: scope).isEmpty else { return false }
+        if !isOn(scope) { setOn(true, scope) }
+        analyze(library.db.songIDs(in: scope), library: library)
+        play(scope, library: library, player: player)
+        return true
     }
 }
 #endif

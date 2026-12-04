@@ -51,6 +51,7 @@ struct SettingsView: View {
                 row("Hidden songs", "eye.slash.fill", .gray, library.hidden.parked.isEmpty && library.hidden.removed.isEmpty ? "None" : "\(library.hidden.parked.count) hidden") { HiddenSongsView() }
                 row("Sync", "arrow.triangle.2.circlepath", .green, CloudSync.shared.enabled ? "iCloud on" : "Off") { page("Sync") { syncSection } }
                 row("Stats", "chart.bar.fill", .pink, nil) { StatsView() }
+                row("Mix", "dial.medium.fill", .mint, mixStatus) { page("Mix") { mixSection } }
             }
             Section {
                 row("Appearance", "paintpalette.fill", .purple, services.appearance.mode.label) { page("Appearance") { appearanceSection } }
@@ -263,6 +264,34 @@ struct SettingsView: View {
                 Text("Sounds come from Freesound (public domain only). Covers, genres and years come from MusicBrainz and the Cover Art Archive, one request a second, and only fill in what your files are missing.")
             }
 
+    }
+
+    private var mixStatus: String {
+        let p = MixStore.shared.libraryProgress()
+        return p.total == 0 || p.done >= p.total ? "Ready" : "\(p.done) of \(p.total)"
+    }
+    @ViewBuilder private var mixSection: some View {
+        @Bindable var mix = MixStore.shared
+        let p = mix.libraryProgress()
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Tempo & key").font(.body.weight(.semibold))
+                    Spacer()
+                    Text("\(p.done) of \(p.total)").monospacedDigit().foregroundStyle(.secondary)
+                }
+                ProgressView(value: Double(p.done), total: Double(max(p.total, 1))).tint(services.theme.accent)
+                Text(p.done >= p.total ? "Every song is ready to mix." : mix.backgroundOn ? "Working through your library in the background, one song at a time." : "Paused. Songs still get analyzed when you open them as a mix.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
+            Toggle(isOn: $mix.backgroundOn) {
+                Text("Analyze new songs in the background")
+                Text("After every import, Da Barre works out each song's tempo and key so Mix opens instantly.")
+            }
+        } header: { Text("Mix") } footer: {
+            Text("Turn on Mix with the dial button on any playlist or folder. Its list becomes the set that plays, with a transition between every pair of songs. Modes: Best flow, Your order, Steady tempo (pick a BPM, optionally lock every song to it) and Workout (warm up, peak, cool down).")
+        }
     }
 
     @ViewBuilder private var carSection: some View {

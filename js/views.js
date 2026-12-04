@@ -8,7 +8,7 @@ const R = app.renderers;
 import { renderListen, homeSoundsRow } from './listen.js';
 import { renderStats, mixesRow, mixByKey, mixCover } from './smart.js';
 import { renderVideos } from './video.js';
-import { openMix } from './mix.js';
+import { isMixOn, setMixOn, mixBody, playMix, analysisStatus, bgOn, setBgOn, onAnalysis } from './mix.js';
 import { cloud, signInWith, signInEmail, signUpEmail, signOut, resetPassword, continueHere, canContinue, remoteEnabled, setRemoteEnabled } from './cloud.js';
 R.listen = renderListen;
 R.videos = renderVideos;
@@ -739,7 +739,7 @@ export function nodeMenu(id, at) {
 
     ids.length && { label: 'Play', icon: 'play', action: () => player.playList(ids, 0, { type: 'node', id, label: n.name }) },
     ids.length && { label: 'Shuffle play', icon: 'shuffle', action: () => player.playList(ids, 0, { type: 'node', id, label: n.name }, { shuffle: true, randomStart: true }) },
-    ids.length > 1 && { label: 'Mix it (DJ transitions)', icon: 'djmix', action: () => openMix(id) },
+    ids.length > 1 && { label: 'Play as a mix', icon: 'djmix', action: () => { setMixOn(id, true); playMix(id); if (app.view === 'node' && app.params?.id === id) refresh(); } },
     ids.length && { label: 'Add to queue', icon: 'queue', action: () => { player.addToQueue(ids); toast('Added to queue'); } },
     ids.length && '-',
     n.type === 'folder' && { label: 'New playlist inside', icon: 'playlist', action: async () => { const nm = await prompt('New playlist', '', 'Playlist name'); if (nm) { lib.createNode('playlist', nm, id); openState.add(id); saveOpen(); rerenderTrees(); } } },
@@ -775,9 +775,12 @@ R.node = ({ id }) => {
   hero.querySelector('h1').style.cursor = 'pointer'; hero.querySelector('h1').onclick = () => editNode(id);
   hero.addEventListener('click', (e) => { const a = e.target.closest('[data-node-link]'); if (a) go('node', { id: a.dataset.nodeLink }); if (e.target.closest('[data-lib]')) go('library'); });
   const src = { type: 'node', id, label: n.name };
-  const extra = `${ids.length > 1 ? `<button class="pill mx-open" data-djmix title="Play this as a continuous DJ-style mix">${ico('djmix')}Mix</button>` : ''}<button class="ib" data-more title="More">${ico('more')}</button>${n.type === 'playlist' ? `<button class="ib" data-addsongs title="Add songs">${ico('plus')}</button>` : `<button class="ib" data-newin title="Add inside">${ico('plus')}</button>`}`;
+  const mixOn = ids.length > 1 && isMixOn(id);
+  const extra = `${ids.length > 1 && !mixOn ? `<button class="pill mx-open" data-djmix title="Turn this list into a continuous DJ-style mix">${ico('djmix')}Mix</button>` : ''}<button class="ib" data-more title="More">${ico('more')}</button>${n.type === 'playlist' ? `<button class="ib" data-addsongs title="Add songs">${ico('plus')}</button>` : `<button class="ib" data-newin title="Add inside">${ico('plus')}</button>`}`;
   let el;
-  if (n.type === 'playlist') {
+  if (mixOn) {
+    el = mixBody(id, hero, extra);
+  } else if (n.type === 'playlist') {
     el = listPage({ title: n.name, ids, source: src, hero, playlistId: id, reorder: true, extraActions: extra, addedAt: n.addedAt && Object.keys(n.addedAt).length ? (tid) => n.addedAt[tid] : null, emptyHTML: `<h3>Let's find something for your playlist</h3><p>Drag songs onto it in the sidebar, use "Add to playlist" from any song's menu, or search below.</p>` });
     if (!ids.length) el.appendChild(addSongsPanel(id));
   } else {
@@ -788,7 +791,7 @@ R.node = ({ id }) => {
   }
   const acts = el.querySelector('.actions');
   acts.querySelector('[data-more]').onclick = (e) => nodeMenu(id, { el: e.currentTarget });
-  acts.querySelector('[data-djmix]')?.addEventListener('click', () => openMix(id));
+  if (!mixOn) acts.querySelector('[data-djmix]')?.addEventListener('click', () => { setMixOn(id, true); refresh(); });
   acts.querySelector('[data-addsongs]')?.addEventListener('click', () => { const x = el.querySelector('.add-songs'); if (x) x.scrollIntoView({ behavior: 'smooth' }); else { el.appendChild(addSongsPanel(id)); el.lastChild.scrollIntoView({ behavior: 'smooth' }); } });
   acts.querySelector('[data-newin]')?.addEventListener('click', (e) => { createMenu({ el: e.currentTarget }, id); });
   return el;
@@ -899,10 +902,14 @@ R.settings = () => {
   }
   { const nh = lib.hiddenCount(), nr = Object.keys(lib.db.removed || {}).length;
     libHTML += opt('Hidden songs', nh || nr ? `${plural(nh, 'hidden song')}${nr ? ` • ${plural(nr, 'song')} deleted for good (remembered so new copies stay hidden)` : ''}` : 'Songs you hide (⋯ › Hide this song) never play anywhere: here, on your iPhone, in the car or on your watch', `<button class="pill" data-hidden>${ico('hide')}Manage</button>`); }
+  { const st = analysisStatus(), pct = st.total ? Math.round(st.done / st.total * 100) : 100;
+    libHTML += opt('Tempo & key for Mix', `<span data-mixstat>${st.done.toLocaleString()} of ${st.total.toLocaleString()} songs analyzed${st.done < st.total ? (bgOn() ? ' · working in the background' : ' · paused') : ''}</span><span class="mx-bar"><i style="width:${pct}%"></i></span>`, `<div class="tog ${bgOn() ? 'on' : ''}" data-mixbg title="Analyze new songs in the background"></div>`); }
   const noArt = Object.values(lib.db.tracks).filter((t) => !t.cover).length;
   if (total) libHTML += opt('Album covers', `${(total - noArt).toLocaleString()} of ${total.toLocaleString()} songs have art${lib.coverErrors.length ? ` • last problem: ${esc(lib.coverErrors[0])}` : ''}`, noArt ? `<button class="pill" data-repaircovers>${ico('refresh')}Find missing covers</button>` : `<span style="color:var(--tx3);font-size:13px">All set</span>`);
   libHTML += `</div>`;
   el.appendChild(h(`<div>${libHTML}</div>`));
+  { let tq = 0; const off = onAnalysis(() => { if (tq) return; tq = setTimeout(() => { tq = 0; const x = el.querySelector('[data-mixstat]'); if (!x) return; const st = analysisStatus(); x.textContent = `${st.done.toLocaleString()} of ${st.total.toLocaleString()} songs analyzed${st.done < st.total ? (bgOn() ? ' · working in the background' : ' · paused') : ''}`; const b = el.querySelector('.mx-bar i'); if (b) b.style.width = `${st.total ? Math.round(st.done / st.total * 100) : 100}%`; }, 500); });
+    const pc = app.cleanup; app.cleanup = () => { pc?.(); off(); }; }
   // Theme studio
   const segOf = (k, opts) => `<div class="seg" data-seg="${k}">${opts.map(([v, l]) => `<button data-v="${v}" class="${S[k] === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   const rng = (k, min, max, step, fmt) => `<input type="range" min="${min}" max="${max}" step="${step}" value="${S[k]}" data-range="${k}" data-fmt="${fmt}"><span class="val">${fmtVal(fmt, S[k])}</span>`;
@@ -1045,6 +1052,7 @@ R.settings = () => {
     if (t.closest('[data-repaircovers]')) { setTimeout(() => import('./online.js').then(async (O) => { if (!O.onlineOn('covers')) return; const n = await O.findMissingCovers((d, tot) => { if (tot) window.__pulsePill?.progress('Finding covers online', d, tot); }); window.__pulsePill?.finish(n ? `Found ${n} cover${n === 1 ? '' : 's'} online` : 'No more covers found online'); }), 2500); toast('Looking for covers…'); const r = await window.__pulseRepair?.(true); if (r) toast(r.fixed ? `Found ${r.fixed} covers` : `No embedded art found in ${r.total} song${r.total === 1 ? '' : 's'}${lib.coverErrors[0] ? ' — ' + lib.coverErrors[0] : ''}`, 5000); refresh(); return; }
     if (t.closest('[data-hidden]')) { hiddenSongsDialog(); return; }
     if (t.closest('[data-spcheck]')) { import('./spotify.js').then((m) => { m.spotifyUpdates.pending = null; m.checkSpotifyChanges({ force: true }).then((c) => c && m.openSpotifyUpdates()); }); return; }
+    if (t.closest('[data-mixbg]')) { const on = !bgOn(); setBgOn(on); t.closest('[data-mixbg]').classList.toggle('on', on); return; }
     if (t.closest('[data-spwatch]')) { const off = localStorage.getItem('pulse.spotifyWatch.off') === '1'; localStorage.setItem('pulse.spotifyWatch.off', off ? '0' : '1'); t.closest('[data-spwatch]').classList.toggle('on', off); return; }
     if (t.closest('[data-spimp]')) { import('./spotify.js').then((m) => m.openSpotifyImport()); return; }
     if (t.closest('[data-rescanall]')) { toast('Rescanning…'); await lib.rescanAll(); toast('Library up to date'); refresh(); return; }

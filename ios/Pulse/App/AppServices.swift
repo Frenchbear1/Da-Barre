@@ -63,6 +63,7 @@ final class AppServices {
         }
         liveActivity.endAll()
         player.attach(library: library)
+        MixStore.shared.start(library: library)
         player.onStateChange = { [weak self] change in self?.playerChanged(change) }
         library.onDidChange = { [weak self] in self?.libraryChanged() }
         watch.activate(services: self)

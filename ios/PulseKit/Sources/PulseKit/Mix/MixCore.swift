@@ -131,6 +131,8 @@ public struct MixTransition: Hashable, Sendable {
     public var beatmatch: Bool
     public var canMatch: Bool
     public var rate: Double
+    /// steady-tempo mixes: keep the incoming song at `rate` instead of easing back
+    public var hold = false
     public var tempo: TempoFit
     public init(preset: MixPreset, vol: MixVolume, eq: MixEQ, flt: MixFilter, beats: Int) {
         self.preset = preset; self.auto = false; self.vol = vol; self.eq = eq; self.flt = flt; self.beats = beats
@@ -144,6 +146,46 @@ public struct MixPlan: Sendable {
     public var inAt: TimeInterval
     public var duration: TimeInterval
     public var transition: MixTransition
+    public init(outAt: TimeInterval, inAt: TimeInterval, duration: TimeInterval, transition: MixTransition) {
+        self.outAt = outAt; self.inAt = inAt; self.duration = duration; self.transition = transition
+    }
+}
+
+/// How a mix builds its set (same as js/mixcore.js MODES).
+public enum MixMode: String, Codable, CaseIterable, Sendable, Identifiable {
+    case flow, keep, tempo, workout
+    public var id: String { rawValue }
+    public var name: String {
+        switch self {
+        case .flow: "Best flow"
+        case .keep: "Your order"
+        case .tempo: "Steady tempo"
+        case .workout: "Workout"
+        }
+    }
+    public var desc: String {
+        switch self {
+        case .flow: "Ordered so keys and tempos flow from song to song"
+        case .keep: "Your order, with transitions between songs"
+        case .tempo: "Only songs near one tempo, back to back"
+        case .workout: "Warm up, build to a peak, cool down"
+        }
+    }
+    public var symbol: String {
+        switch self {
+        case .flow: "point.3.connected.trianglepath.dotted"
+        case .keep: "list.number"
+        case .tempo: "metronome"
+        case .workout: "figure.run"
+        }
+    }
+}
+
+/// The songs a mix plays (in order) and the ones a mode left out.
+public struct MixSet: Sendable, Equatable {
+    public var ids: [SongID]
+    public var leftOut: [SongID]
+    public var pending: [SongID]
 }
 
 /// Settings for every control of one song during a handoff.
@@ -196,22 +238,80 @@ public enum MixCore {
             for j in 0..<n where !used[j] { let c = cost(cur, j); if c < bc { bc = c; bj = j } }
             path.append(bj); used[bj] = true
         }
-        // 2-opt polish, time-boxed so big playlists stay snappy
-        let t0 = Date(); var improved = true
-        outer: while improved {
-            improved = false
+        // 2-opt polish: a fixed number of passes (never a clock), so the list you see is exactly what plays
+        let passes = n <= 250 ? 6 : n <= 700 ? 2 : 0
+        var pass = 0
+        while pass < passes {
+            var improved = false
             for i in 1..<(n - 1) {
                 for k in (i + 1)..<n {
                     let a = path[i - 1], b = path[i], c = path[k]
                     let d: Int? = k + 1 < n ? path[k + 1] : nil
                     let before = cost(a, b) + (d.map { cost(c, $0) } ?? 0)
                     let after = cost(a, c) + (d.map { cost(b, $0) } ?? 0)
-                    if after + 1e-6 < before { path[i...k].reverse(); improved = true }
+                    if after + 1e-9 < before { path[i...k].reverse(); improved = true }
                 }
-                if Date().timeIntervalSince(t0) > 0.25 { break outer }
             }
+            if !improved { break }
+            pass += 1
         }
         return path.map { known[$0] } + rest
+    }
+
+    /// The tempo nearest `target` a song can be felt at (half / double time count).
+    public static func feltBPM(_ bpm: Double, near target: Double = 120) -> Double {
+        guard bpm > 0 else { return 0 }
+        var b = bpm
+        while b * 1.414 < target { b *= 2 }
+        while b / 1.414 > target { b /= 2 }
+        return b
+    }
+    /// Speed that locks a song to `target` BPM (1 when it's too far to stretch cleanly).
+    public static func lockRate(_ A: MixAnalysis?, target: Double) -> Double {
+        guard let A, A.bpm > 0, target > 0 else { return 1 }
+        let r = target / feltBPM(A.bpm, near: target)
+        return r >= 0.92 && r <= 1.08 ? r : 1
+    }
+    static func intensity(_ A: MixAnalysis) -> Double {
+        (min(190, feltBPM(A.bpm, near: 150)) - 100) / 70 + (A.e + 24) / 14 * 0.6 + A.st * 0.3
+    }
+
+    /// Build the set for a mode (same rules as js/mixcore.js buildSet).
+    public static func buildSet(_ ids: [SongID], info: (SongID) -> MixAnalysis?, mode: MixMode, bpm: Double = 128, tolerance: Double = 6) -> MixSet {
+        let known = ids.filter { info($0) != nil }, unknown = ids.filter { info($0) == nil }
+        switch mode {
+        case .keep: return MixSet(ids: ids, leftOut: [], pending: [])
+        case .flow: return MixSet(ids: order(ids, info: info), leftOut: [], pending: [])
+        case .tempo:
+            let fit = known.filter { tempoFit(bpm, info($0)!.bpm).pct <= tolerance }
+            let fitSet = Set(fit)
+            return MixSet(ids: order(fit, info: info), leftOut: known.filter { !fitSet.contains($0) }, pending: unknown)
+        case .workout:
+            let ok = known.filter { let A = info($0)!; return A.st >= 0.25 && feltBPM(A.bpm, near: 150) >= 110 }
+            let okSet = Set(ok)
+            let sorted = ok.sorted { intensity(info($0)!) < intensity(info($1)!) }
+            let coolN = sorted.count >= 8 ? max(1, Int((Double(sorted.count) * 0.12).rounded())) : 0
+            var cool: [SongID] = []
+            var i = 1
+            while i < sorted.count && cool.count < coolN { cool.append(sorted[i]); i += 2 }
+            let coolSet = Set(cool)
+            let main = sorted.filter { !coolSet.contains($0) }
+            var smoothed: [SongID] = []
+            var j = 0
+            while j < main.count {
+                let chunk = Array(main[j..<min(main.count, j + 6)])
+                if let prev = smoothed.last {
+                    var left = chunk, cur = prev
+                    while !left.isEmpty {
+                        var bi = 0, bc = Double.infinity
+                        for (x, id) in left.enumerated() { let c = pairCost(info(cur), info(id)); if c < bc { bc = c; bi = x } }
+                        cur = left.remove(at: bi); smoothed.append(cur)
+                    }
+                } else { smoothed += chunk }
+                j += 6
+            }
+            return MixSet(ids: smoothed + cool.reversed(), leftOut: known.filter { !okSet.contains($0) }, pending: unknown)
+        }
     }
 
     /// What Auto picks for a pair of songs.
@@ -226,7 +326,7 @@ public enum MixCore {
         return t.pct > 12 ? .dissolve : .fade
     }
 
-    public static func resolve(_ A: MixAnalysis?, _ B: MixAnalysis?, saved: MixSaved?) -> MixTransition {
+    public static func resolve(_ A: MixAnalysis?, _ B: MixAnalysis?, saved: MixSaved?, lock: Double = 0) -> MixTransition {
         let s = saved ?? MixSaved()
         let pk: MixPreset = (s.p == nil || s.p == .auto) ? autoPreset(A, B) : s.p!
         let r = pk.recipe
@@ -234,6 +334,12 @@ public enum MixCore {
         tr.auto = s.p == nil || s.p == .auto
         let t = tempoFit(A?.bpm, B?.bpm)
         tr.tempo = t
+        if lock > 0 {
+            // steady tempo: every song already plays locked to the same BPM
+            tr.canMatch = true; tr.beatmatch = true; tr.hold = true
+            tr.rate = lockRate(B, target: lock)
+            return tr
+        }
         tr.canMatch = (A?.bpm ?? 0) > 0 && (B?.bpm ?? 0) > 0 && t.pct <= 8
         tr.beatmatch = tr.canMatch && (s.bm ?? true)
         tr.rate = tr.canMatch ? t.rate : 1

@@ -60,6 +60,7 @@ async function boot() {
     app.onSyncedSettings = () => { applyTheme(); try { player.applyEQ(); player.applyLeveler(); } catch {} refresh(); window.dispatchEvent(new Event('pulse:settings')); };
     m.initCloud(app);
     startSpotifyWatch();
+    setTimeout(() => import('./mix.js').then((M) => M.analyzeLibrary()), 20000);   // tempo & key for Mix, quietly
     // While your controls drive another device: a strip showing what plays there.
     const strip = h('<div id="remoteStrip" hidden></div>'); document.body.appendChild(strip);
     const draw = () => {
@@ -276,7 +277,7 @@ function wireShell() {
   lib.on((e, d) => {
     if (e === 'liked') { const t = player.track; if (t && t.id === d) { setLikeBtn($('#barLike'), lib.isLiked(d)); setLikeBtn($('#mbLike'), lib.isLiked(d)); NP.updateNP(); NP.updateMini(); } rerenderTreesSoon(); }
     if (e === 'nodes') rerenderTreesSoon();
-    if (e === 'scan') { if (d) pill.progress(d.label, d.done, d.total); else { pill.finish(); setTimeout(checkLikedFolders, 1200); } }
+    if (e === 'scan') { if (d) pill.progress(d.label, d.done, d.total); else { pill.finish(); setTimeout(checkLikedFolders, 1200); setTimeout(() => import('./mix.js').then((M) => M.analyzeLibrary()), 8000); } }
     // Library changes land in the background: never re-render mid-scan, refresh once quietly at the end
     if (e === 'cover') { patchCover(d); return; }
     if (e === 'index' && d?.quiet) return;

@@ -152,6 +152,9 @@ struct HeroHeader<Art: View>: View {
     @ViewBuilder var art: () -> Art
     let onPlay: () -> Void
     let onShuffle: () -> Void
+    /// nil = no Mix button; true/false = Mix switched on/off
+    var mixOn: Bool? = nil
+    var onMix: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 14) {
@@ -162,10 +165,13 @@ struct HeroHeader<Art: View>: View {
                 Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
-                Button(action: onPlay) { Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity) }
+                Button(action: onPlay) { Label(mixOn == true ? "Play Mix" : "Play", systemImage: "play.fill").lineLimit(1).frame(maxWidth: .infinity) }
                     .buttonStyle(PillButtonStyle(prominent: true))
-                Button(action: onShuffle) { Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity) }
-                    .buttonStyle(PillButtonStyle(prominent: false))
+                if mixOn != true {
+                    Button(action: onShuffle) { Label("Shuffle", systemImage: "shuffle").lineLimit(1).frame(maxWidth: .infinity) }
+                        .buttonStyle(PillButtonStyle(prominent: false))
+                }
+                if let mixOn { MixToggleButton(on: mixOn, action: onMix) }
             }
             .padding(.horizontal, 24)
         }

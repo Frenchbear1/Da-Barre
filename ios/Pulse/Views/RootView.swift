@@ -93,7 +93,7 @@ struct RouteView: View {
     var body: some View {
         switch route {
         case .playlist(let id): PlaylistView(playlistID: id)
-        case .mix(let id): MixView(playlistID: id)
+        case .mix(let id): PlaylistView(playlistID: id).onAppear { MixStore.shared.setOn(true, .playlist(id)) }
         case .folder(let id): LibraryFolderView(folderID: id)
         case .album(let id):
             if let a = library.index.album(id) {

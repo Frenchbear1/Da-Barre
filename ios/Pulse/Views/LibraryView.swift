@@ -312,16 +312,35 @@ struct LibraryFolderView: View {
     @Environment(PlayerEngine.self) private var player
     let folderID: String
     @State private var editing = false
+    @State private var mixEditing: MixPair?
 
     var body: some View {
         let name = library.db.folders[folderID]?.name ?? "Folder"
-        LibraryItemsList(folderID: folderID, title: name, header: AnyView(
-            HeroHeader(kind: "Folder", title: name, subtitle: "\(library.db.songIDs(in: .folder(folderID)).count) songs",
-                       art: { LibraryItemArtwork(item: .folder(folderID), radius: 18).onTapGesture { editing = true } },
-                       onPlay: { _ = player.playLibraryItem(id: folderID, shuffle: false) },
-                       onShuffle: { _ = player.playLibraryItem(id: folderID, shuffle: true) })))
-            .onAppear { library.noteOpened(.folder(folderID)) }
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { editing = true } label: { Image(systemName: "pencil.circle") }.accessibilityLabel("Edit folder") } }
-            .sheet(isPresented: $editing) { EditItemSheet(item: .folder(folderID)) }
+        let count = library.db.songIDs(in: .folder(folderID)).count
+        let mixOn = count > 1 && MixStore.shared.isOn(.folder(folderID))
+        let hero = HeroHeader(kind: "Folder", title: name, subtitle: "\(count) songs",
+                              art: { LibraryItemArtwork(item: .folder(folderID), radius: 18).onTapGesture { editing = true } },
+                              onPlay: { if mixOn { MixStore.shared.play(.folder(folderID), library: library, player: player) } else { _ = player.playLibraryItem(id: folderID, shuffle: false) } },
+                              onShuffle: { _ = player.playLibraryItem(id: folderID, shuffle: true) },
+                              mixOn: count > 1 ? mixOn : nil,
+                              onMix: { withAnimation(.snappy) { MixStore.shared.setOn(!mixOn, .folder(folderID)) } })
+        Group {
+            if mixOn {
+                // Mix on: the folder's songs become the set (its playlists and folders come back when Mix is off)
+                List {
+                    hero.listRowBackground(Color.clear).listRowSeparator(.hidden)
+                    MixListContent(scope: .folder(folderID), editing: $mixEditing)
+                }
+                .listStyle(.plain)
+                .navigationTitle(name)
+                .navigationBarTitleDisplayMode(.inline)
+                .mixSupport(scope: .folder(folderID), active: true, editing: $mixEditing)
+            } else {
+                LibraryItemsList(folderID: folderID, title: name, header: AnyView(hero))
+            }
+        }
+        .onAppear { library.noteOpened(.folder(folderID)) }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { editing = true } label: { Image(systemName: "pencil.circle") }.accessibilityLabel("Edit folder") } }
+        .sheet(isPresented: $editing) { EditItemSheet(item: .folder(folderID)) }
     }
 }
