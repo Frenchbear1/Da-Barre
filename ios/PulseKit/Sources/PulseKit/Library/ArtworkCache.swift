@@ -68,11 +68,16 @@ public final class ArtworkCache: @unchecked Sendable {
     /// Delete covers nothing references any more (web gcCovers()).
     public func collectGarbage(keeping used: Set<String>) {
         let fm = FileManager.default
-        guard let files = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
+        guard let files = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+        // Covers stay a week after the last thing using them goes away: a share still arriving, a file
+        // mid-move in Files or still downloading from iCloud gets its cover back instead of losing it.
+        let cutoff = Date().addingTimeInterval(-7 * 86_400)
         for f in files {
             let name = f.deletingPathExtension().lastPathComponent
             let key = name.hasSuffix("_s") ? String(name.dropLast(2)) : name
-            if !used.contains(key) { try? fm.removeItem(at: f) }
+            guard !used.contains(key) else { continue }
+            let m = (try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            if m < cutoff { try? fm.removeItem(at: f) }
         }
     }
 

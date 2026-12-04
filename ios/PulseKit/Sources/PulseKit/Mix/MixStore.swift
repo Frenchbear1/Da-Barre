@@ -72,6 +72,14 @@ public final class MixStore {
         Task { try? await Task.sleep(nanoseconds: 15_000_000_000); self.analyzeLibrary() }
     }
 
+    /// A song file moved (new id): its analysis comes along.
+    nonisolated public static func moveAnalysis(from old: SongID, to new: SongID) {
+        Task { @MainActor in
+            let m = MixStore.shared
+            if let a = m.analysis.removeValue(forKey: old) { m.analysis[new] = a; m.scheduleSave() }
+        }
+    }
+
     public func info(_ id: SongID) -> MixAnalysis? { analysis[id].flatMap { $0.bpm > 0 ? $0 : nil } }
     public func isAnalyzed(_ id: SongID) -> Bool { analysis[id] != nil || failed.contains(id) }
     public static func key(_ scope: LibraryItemID) -> String { (scope.isFolder ? "f:" : "p:") + scope.rawID }

@@ -255,6 +255,13 @@ public final class PlayerEngine {
         session.deactivate()
     }
 
+    /// Show `text` (e.g. the current lyric line) instead of the artist on the system Now Playing card;
+    /// nil puts the artist back.
+    public func setNowPlayingSubtitle(_ text: String?) {
+        guard text != nowPlaying.subtitle else { return }
+        nowPlaying.setSubtitle(text, fallback: currentSong?.displayArtist ?? "")
+    }
+
     // MARK: - Output meter (diagnostics, tests)
 
     /// Loudest sample leaving the engine since the meter was turned on (0 = silence).

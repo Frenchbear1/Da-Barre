@@ -34,6 +34,12 @@ public struct LibraryDatabase: Codable, Sendable {
 
     /// Queue + position restored on next launch.
     public var session: PlaybackSession?
+    /// Covers of songs that left the library ("title|artist" -> artwork key), so a song that comes back
+    /// (re-imported, moved between folders, back from iCloud) gets its cover back. Optional: older files lack it.
+    public var rememberedCovers: [String: String]?
+    public static func coverMemoryKey(_ s: Song) -> String {
+        s.title.lowercased().trimmingCharacters(in: .whitespaces) + "|" + s.primaryArtist.lowercased().trimmingCharacters(in: .whitespaces)
+    }
 
     public init() {}
 
@@ -66,6 +72,10 @@ public struct LibraryDatabase: Codable, Sendable {
     public mutating func removeSongs(_ ids: some Sequence<SongID>) {
         let set = Set(ids)
         guard !set.isEmpty else { return }
+        var mem = rememberedCovers ?? [:]
+        for id in set { if let s = songs[id], let k = s.artworkKey { mem[Self.coverMemoryKey(s)] = k } }
+        if mem.count > 6000 { mem = Dictionary(uniqueKeysWithValues: mem.prefix(5000).map { ($0.key, $0.value) }) }
+        rememberedCovers = mem
         for id in set {
             songs[id] = nil; lyrics[id] = nil; liked[id] = nil; playCounts[id] = nil; lastPlayed[id] = nil
         }
@@ -73,11 +83,27 @@ public struct LibraryDatabase: Codable, Sendable {
         history.removeAll { set.contains($0) }
     }
 
+    /// A file moved (same file, new folder or name): carry the song's cover, likes, play counts, history,
+    /// lyrics and its places in playlists over to the new id instead of losing them.
+    public mutating func moveSong(from old: SongID, to new: SongID, rootID: String, relativePath: String, fileName: String, directories: [String], modified: Date?) {
+        guard var s = songs[old], old != new else { return }
+        s.id = new; s.rootID = rootID; s.relativePath = relativePath; s.fileName = fileName; s.directories = directories
+        if let modified { s.modified = modified }
+        songs[old] = nil; songs[new] = s
+        if let v = lyrics.removeValue(forKey: old) { lyrics[new] = v }
+        if let v = liked.removeValue(forKey: old) { liked[new] = v }
+        if let v = playCounts.removeValue(forKey: old) { playCounts[new, default: 0] += v }
+        if let v = lastPlayed.removeValue(forKey: old) { lastPlayed[new] = v }
+        for key in playlists.keys { playlists[key]?.songIDs = playlists[key]!.songIDs.map { $0 == old ? new : $0 } }
+        history = history.map { $0 == old ? new : $0 }
+    }
+
     /// Artwork keys still referenced by a song, playlist or folder.
     public var referencedArtworkKeys: Set<String> {
         var used = Set(songs.values.compactMap(\.artworkKey))
         used.formUnion(playlists.values.compactMap(\.artworkKey))
         used.formUnion(folders.values.compactMap(\.artworkKey))
+        used.formUnion((rememberedCovers ?? [:]).values)
         return used
     }
 

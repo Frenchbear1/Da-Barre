@@ -500,7 +500,26 @@ public final class LibraryStore {
         // Missing files leave the library (and their playlists / stats). Files iCloud is still
         // downloading are not missing: keep them (and their likes / playlists) until a scan says otherwise.
         let pendingIDs = Set(pending.map { Song.makeID(rootID: rootID, relativePath: $0) })
-        let gone = db.songs.values.filter { $0.rootID == rootID && byID[$0.id] == nil && !pendingIDs.contains($0.id) }.map(\.id)
+        var gone = db.songs.values.filter { $0.rootID == rootID && byID[$0.id] == nil && !pendingIDs.contains($0.id) }.map(\.id)
+        // Moved, not missing: a file that vanished from one place and showed up in another (same name and
+        // size) is the same song. Keep its cover, likes, plays and playlists instead of starting over.
+        if !gone.isEmpty {
+            var arrivals: [String: [(SongID, ScannedFile)]] = [:]
+            for (id, f) in byID where db.songs[id] == nil { arrivals["\(f.fileName.lowercased())|\(f.size)", default: []].append((id, f)) }
+            if !arrivals.isEmpty {
+                var moved = Set<SongID>()
+                for old in gone {
+                    guard let s = db.songs[old] else { continue }
+                    let k = "\(s.fileName.lowercased())|\(s.fileSize)"
+                    guard var list = arrivals[k], !list.isEmpty else { continue }
+                    let (newID, f) = list.removeFirst(); arrivals[k] = list
+                    db.moveSong(from: old, to: newID, rootID: rootID, relativePath: f.relativePath, fileName: f.fileName, directories: f.directories, modified: f.modified)
+                    MixStore.moveAnalysis(from: old, to: newID)
+                    moved.insert(old)
+                }
+                gone.removeAll { moved.contains($0) }
+            }
+        }
         if !gone.isEmpty { db.removeSongs(gone) }
         for (id, s) in hidden.parked where s.rootID == rootID && byID[id] == nil && !pendingIDs.contains(id) { hidden.parked[id] = nil }
 
@@ -553,7 +572,10 @@ public final class LibraryStore {
             if let art = b.artwork { db.artwork[art.key] = art.info }
             return
         }
-        db.songs[b.song.id] = b.song
+        var song = b.song
+        // No cover in the file, but we had one for this song before it left the library: use it again.
+        if song.artworkKey == nil, let k = db.rememberedCovers?[LibraryDatabase.coverMemoryKey(song)], artwork.exists(k) { song.artworkKey = k }
+        db.songs[song.id] = song
         if let art = b.artwork { db.artwork[art.key] = art.info }
         if let lyr = b.lyrics { db.lyrics[b.song.id] = lyr }
     }
@@ -675,8 +697,32 @@ public final class LibraryStore {
                          isFolder: item.isFolder)
         }
         let playlists = db.flattenedPlaylists().compactMap { summary(.playlist($0.playlist.id)) }
-        return LibrarySnapshot(playlists: playlists, recent: db.recentItems.prefix(8).compactMap(summary),
-                               likedCount: likedSongIDs.count, songCount: db.songs.count)
+        var snap = LibrarySnapshot(playlists: playlists, recent: db.recentItems.prefix(8).compactMap(summary),
+                                   likedCount: likedSongIDs.count, songCount: db.songs.count)
+        typealias T = LibrarySnapshot.PlayTarget
+        var targets: [T] = [T(id: "liked:liked", name: "Liked Songs", kind: .liked, detail: "\(likedSongIDs.count) songs"),
+                            T(id: "all:all", name: "All Songs", kind: .all, detail: "\(db.songs.count) songs")]
+        func walk(_ items: [LibraryItemID], path: String) {
+            for item in items {
+                let name = db.name(of: item)
+                guard !name.isEmpty else { continue }
+                let n = db.songIDs(in: item).count
+                let detail = (path.isEmpty ? "" : path + " · ") + "\(n) songs"
+                switch item {
+                case .folder(let id):
+                    targets.append(T(id: "folder:" + id, name: name, kind: .folder, detail: detail))
+                    walk(db.children(of: id), path: path.isEmpty ? name : path + " / " + name)
+                case .playlist(let id): targets.append(T(id: "playlist:" + id, name: name, kind: .playlist, detail: detail))
+                }
+            }
+        }
+        walk(db.rootItems, path: "")
+        targets += index.albums.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.prefix(400)
+            .map { T(id: "album:" + $0.id, name: $0.name, kind: .album, detail: $0.artist) }
+        targets += index.artists.sorted { $0.songIDs.count > $1.songIDs.count }.prefix(300)
+            .map { T(id: "artist:" + $0.id, name: $0.name, kind: .artist, detail: "\($0.songIDs.count) songs") }
+        snap.targets = targets
+        return snap
     }
 
     // MARK: - Backup (web <-> native)

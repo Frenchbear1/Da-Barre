@@ -80,7 +80,7 @@ final class NowPlayingController {
         guard let song else { info.nowPlayingInfo = nil; info.playbackState = .stopped; return }
         var d: [String: Any] = [
             MPMediaItemPropertyTitle: song.title,
-            MPMediaItemPropertyArtist: song.displayArtist,
+            MPMediaItemPropertyArtist: subtitle ?? song.displayArtist,
             MPMediaItemPropertyAlbumTitle: song.album,
             MPMediaItemPropertyPlaybackDuration: duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
@@ -99,6 +99,16 @@ final class NowPlayingController {
         }
         info.nowPlayingInfo = d
         info.playbackState = isPlaying ? .playing : .paused
+    }
+
+    /// Replaces the artist line on the Lock Screen / Control Center / CarPlay Dashboard card (current lyric line).
+    var subtitle: String?
+    func setSubtitle(_ text: String?, fallback: String) {
+        subtitle = text
+        let info = MPNowPlayingInfoCenter.default()
+        guard var d = info.nowPlayingInfo else { return }
+        d[MPMediaItemPropertyArtist] = text ?? fallback
+        info.nowPlayingInfo = d
     }
 
     /// Cheap position-only update (after a seek or rate change).

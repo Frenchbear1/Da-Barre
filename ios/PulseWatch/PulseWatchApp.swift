@@ -17,6 +17,7 @@ struct PulseWatchApp: App {
                 .environment(storage)
                 .environment(player)
                 .environment(router)
+                .onOpenURL { WatchSessionManager.shared.open($0) }
         }
     }
 }

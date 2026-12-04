@@ -81,7 +81,28 @@ public struct LibrarySnapshot: Codable, Sendable {
         }
     }
 
+    /// Anything a Control Center / Lock Screen / watch-face button can start: Liked, all songs,
+    /// folders, playlists, albums, artists, sounds. id = "<kind>:<id>" (see PlayTarget.Kind).
+    public struct PlayTarget: Codable, Sendable, Hashable, Identifiable {
+        public enum Kind: String, Codable, Sendable { case liked, all, folder, playlist, album, artist, sound, noise }
+        public var id: String
+        public var name: String
+        public var kind: Kind
+        public var detail: String
+        public init(id: String, name: String, kind: Kind, detail: String) { self.id = id; self.name = name; self.kind = kind; self.detail = detail }
+        public var symbol: String {
+            switch kind {
+            case .liked: "heart.fill"; case .all: "music.note"; case .folder: "folder.fill"; case .playlist: "music.note.list"
+            case .album: "square.stack"; case .artist: "music.mic"; case .sound: "waveform"; case .noise: "wind"
+            }
+        }
+        /// The raw id after the "<kind>:" prefix.
+        public var rawID: String { id.split(separator: ":", maxSplits: 1).last.map(String.init) ?? id }
+    }
+
     public var playlists: [PlaylistSummary]
+    /// Every play target (optional: older snapshots don't have it).
+    public var targets: [PlayTarget]?
     /// Recently opened playlists/folders first (Home "Jump back in").
     public var recent: [PlaylistSummary]
     public var likedCount: Int
@@ -96,6 +117,12 @@ public struct LibrarySnapshot: Codable, Sendable {
 
     public static func load() -> LibrarySnapshot {
         JSONFile.read(LibrarySnapshot.self, from: AppGroup.librarySnapshotURL) ?? LibrarySnapshot()
+    }
+    /// Every target, falling back to Liked + playlists for snapshots written by older versions.
+    public var allTargets: [PlayTarget] {
+        if let targets, !targets.isEmpty { return targets }
+        return [PlayTarget(id: "liked:liked", name: "Liked Songs", kind: .liked, detail: "\(likedCount) songs")]
+            + playlists.map { PlayTarget(id: ($0.isFolder ? "folder:" : "playlist:") + $0.id, name: $0.name, kind: $0.isFolder ? .folder : .playlist, detail: "\($0.songCount) songs") }
     }
     public func save() { try? JSONFile.write(self, to: AppGroup.librarySnapshotURL) }
 

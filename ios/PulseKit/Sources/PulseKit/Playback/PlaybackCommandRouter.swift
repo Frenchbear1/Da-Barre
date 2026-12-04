@@ -21,6 +21,8 @@ public protocol PlaybackCommandHandling: AnyObject {
     func toggleLikeCurrent() -> Bool?
     /// Start a playlist (or "liked") by id; returns false if it doesn't exist or is empty.
     func playLibraryItem(id: String, shuffle: Bool) -> Bool
+    /// Start any PlayTarget id ("playlist:…", "album:…", "noise:pink"…) as play / shuffle / mix.
+    func playTarget(id: String, mode: String) -> Bool
 }
 
 @MainActor

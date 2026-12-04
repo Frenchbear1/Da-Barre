@@ -173,3 +173,76 @@ struct OpenDaBarreIntent: AppIntent {
     init() {}
     func perform() async throws -> some IntentResult { .result() }
 }
+
+// MARK: - Play anything (Control Center, Lock Screen, Home Screen, Action button, Shortcuts)
+
+/// Liked, all songs, a folder, playlist, album, artist or a sound.
+struct PlayTargetEntity: AppEntity, Identifiable {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Music"
+    static var defaultQuery = PlayTargetQuery()
+    var id: String
+    var name: String
+    var detail: String
+    var symbol: String
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)", subtitle: detail.isEmpty ? nil : "\(detail)", image: .init(systemName: symbol))
+    }
+    init(_ t: LibrarySnapshot.PlayTarget) { id = t.id; name = t.name; detail = t.detail; symbol = t.symbol }
+}
+
+struct PlayTargetQuery: EntityStringQuery {
+    private func all() -> [PlayTargetEntity] { LibrarySnapshot.load().allTargets.map(PlayTargetEntity.init) }
+    func entities(for identifiers: [String]) async throws -> [PlayTargetEntity] {
+        let wanted = Set(identifiers); return all().filter { wanted.contains($0.id) }
+    }
+    func entities(matching string: String) async throws -> [PlayTargetEntity] {
+        let q = TextNormalizer.norm(string)
+        guard !q.isEmpty else { return all() }
+        return all().filter { TextNormalizer.norm($0.name).contains(q) || TextNormalizer.norm($0.detail).contains(q) }
+    }
+    func suggestedEntities() async throws -> [PlayTargetEntity] { all() }
+}
+
+enum PlayStyle: String, AppEnum {
+    case play, shuffle, mix
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "How"
+    static var caseDisplayRepresentations: [PlayStyle: DisplayRepresentation] = [
+        .play: DisplayRepresentation(title: "Play", image: .init(systemName: "play.fill")),
+        .shuffle: DisplayRepresentation(title: "Shuffle", image: .init(systemName: "shuffle")),
+        .mix: DisplayRepresentation(title: "Mix (playlists & folders)", image: .init(systemName: "dial.medium.fill")),
+    ]
+    var symbol: String { switch self { case .play: "play.fill"; case .shuffle: "shuffle"; case .mix: "dial.medium.fill" } }
+}
+
+struct PlayAnythingIntent: AudioPlaybackIntent {
+    static var title: LocalizedStringResource = "Play in Da Barre"
+    static var description = IntentDescription("Plays, shuffles or mixes any folder, playlist, album, artist or sound in Da Barre.")
+    @Parameter(title: "Music") var target: PlayTargetEntity
+    @Parameter(title: "How", default: .play) var style: PlayStyle
+    static var parameterSummary: some ParameterSummary { Summary("\(\.$style) \(\.$target)") }
+    init() {}
+    init(target: PlayTargetEntity, style: PlayStyle) { self.target = target; self.style = style }
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard try await commandHandler().playTarget(id: target.id, mode: style.rawValue) else { throw PulseIntentError.notFound }
+        return .result()
+    }
+}
+
+/// What a configurable Control Center / Lock Screen control plays.
+@available(iOS 18.0, *)
+struct PlayAnythingControlConfig: ControlConfigurationIntent {
+    static var title: LocalizedStringResource = "Da Barre shortcut"
+    @Parameter(title: "Music") var target: PlayTargetEntity?
+    @Parameter(title: "How", default: .shuffle) var style: PlayStyle
+    init() {}
+}
+
+/// What a Lock Screen / Home Screen "play" widget plays.
+struct PlayAnythingWidgetConfig: WidgetConfigurationIntent {
+    static var title: LocalizedStringResource = "Da Barre shortcut"
+    static var description = IntentDescription("Pick what this button plays.")
+    @Parameter(title: "Music") var target: PlayTargetEntity?
+    @Parameter(title: "How", default: .shuffle) var style: PlayStyle
+    init() {}
+}

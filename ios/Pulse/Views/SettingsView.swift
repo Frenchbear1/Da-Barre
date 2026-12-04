@@ -58,7 +58,6 @@ struct SettingsView: View {
                 row("Playback & sound", "slider.vertical.3", .red, nil) { page("Playback & sound") { playbackSection } }
                 row("Sounds & song info", "waveform", .teal, Freesound.hasKey ? "Freesound on" : nil) { page("Sounds & song info") { soundsSection } }
                 row("Lyrics timing", "quote.bubble.fill", .indigo, nil) { page("Lyrics timing") {
-                    widgetSection
                     carLyricsTimingSection
                 } }
             }
@@ -304,6 +303,10 @@ struct SettingsView: View {
                     Text("Compact").tag("compact")
                     Text("List").tag("list")
                     Text("Covers").tag("covers")
+                }
+                Toggle(isOn: Binding(get: { services.cardShowsLyrics }, set: { services.cardShowsLyrics = $0 })) {
+                    Text("Lyrics on the Dashboard")
+                    Text("The Now Playing card on the CarPlay Dashboard (next to Waze or Maps), the Lock Screen and Control Center shows the line being sung instead of the artist.")
                 }
                 Picker("CarPlay lyrics", selection: $carLyricsStyle) {
                     ForEach(CarPlayLyrics.Style.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }

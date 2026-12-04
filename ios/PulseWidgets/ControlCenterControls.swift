@@ -55,3 +55,23 @@ struct OpenDaBarreControl: ControlWidget {
         .displayName("Open Da Barre")
     }
 }
+
+/// A Control Center / Lock Screen / Action button control you point at anything: a folder, playlist,
+/// album, artist, Liked Songs or a sound, played, shuffled or mixed. Add as many as you like.
+@available(iOS 18.0, *)
+struct PlayAnythingControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        AppIntentControlConfiguration(kind: "DaBarre.PlayAnything", intent: PlayAnythingControlConfig.self) { config in
+            if let target = config.target {
+                ControlWidgetButton(action: PlayAnythingIntent(target: target, style: config.style)) {
+                    Label(target.name, systemImage: config.style == .play ? target.symbol : config.style.symbol)
+                }
+            } else {
+                ControlWidgetButton(action: OpenDaBarreIntent()) { Label("Choose music", systemImage: "music.note.list") }
+            }
+        }
+        .displayName("Play in Da Barre")
+        .description("Pick a folder, playlist, album, artist or sound; tap to play, shuffle or mix it.")
+        .promptsForUserConfiguration()
+    }
+}

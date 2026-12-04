@@ -146,6 +146,34 @@ final class WatchSessionManager: NSObject {
         deliver(msg, attempts: 3)
     }
 
+    /// What the configurable watch-face complication can start (it reads this from the App Group).
+    static func writeComplicationTargets(_ lists: [LibrarySnapshot.PlaylistSummary]) {
+        typealias T = LibrarySnapshot.PlayTarget
+        let t = lists.map { p -> T in
+            p.id == LibrarySnapshot.likedSongsID ? T(id: "liked:liked", name: "Liked Songs", kind: .liked, detail: "\(p.songCount) songs")
+                : T(id: (p.isFolder ? "folder:" : "playlist:") + p.id, name: p.name, kind: p.isFolder ? .folder : .playlist, detail: p.isFolder ? "Folder" : "\(p.songCount) songs")
+        }
+        try? JSONFile.write(t, to: AppGroup.file("watch-targets.json"))
+    }
+
+    /// A tapped watch-face shortcut: dabarre-watch://play?target=playlist:<id>&style=shuffle
+    func open(_ url: URL) {
+        guard url.host == "play", let c = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let target = c.queryItems?.first(where: { $0.name == "target" })?.value else { return }
+        let style = c.queryItems?.first(where: { $0.name == "style" })?.value ?? "shuffle"
+        let id = target.split(separator: ":", maxSplits: 1).last.map(String.init) ?? target
+        let playlistID = target.hasPrefix("liked:") ? LibrarySnapshot.likedSongsID : id
+        // Downloaded and away from the phone: play it right here on the watch
+        if !isReachable, let m = WatchStorage.shared.manifests.first(where: { $0.id == playlistID }) {
+            WatchPlayer.shared.play(m, startAt: nil, shuffle: style != "play")
+        } else if style == "mix" && !target.hasPrefix("liked:") {
+            playMixOnPhone(id)
+        } else {
+            playOnPhone(playlistID, shuffle: style != "play")
+        }
+        WatchRouter.shared.page = .nowPlaying
+    }
+
     /// Play a playlist or folder on the phone as a Mix.
     func playMixOnPhone(_ id: String) {
         WatchPlayer.shared.stop()
@@ -251,6 +279,7 @@ final class WatchSessionManager: NSObject {
             if lists != phonePlaylists {
                 phonePlaylists = lists
                 try? JSONEncoder().encode(lists).write(to: Self.playlistsURL)
+                Self.writeComplicationTargets(lists)
             }
             loadCovers(lists.map(\.id))
         }

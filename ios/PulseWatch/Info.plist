@@ -21,6 +21,17 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 
+	<!-- Watch-face shortcuts open dabarre-watch://play?... -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleURLSchemes</key>
+			<array><string>dabarre-watch</string></array>
+		</dict>
+	</array>
+
 	<!-- Single-target watch app (Xcode 14+ style), paired with the iPhone app. -->
 	<key>WKApplication</key>
 	<true/>

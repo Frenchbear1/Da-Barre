@@ -149,6 +149,34 @@ final class AppServices {
     /// Writes the current song's lyrics for the Lyrics widget (CarPlay Dashboard, Home Screen, StandBy).
     func refreshLyricsWidget() { publishLyricsForWidget() }
 
+    // MARK: Lyrics on the system Now Playing card (CarPlay Dashboard, Lock Screen, Control Center)
+
+    /// Settings › CarPlay › "Now Playing card shows": artist (default) or the line being sung.
+    var cardShowsLyrics: Bool = UserDefaults.standard.bool(forKey: "card.lyrics") {
+        didSet { UserDefaults.standard.set(cardShowsLyrics, forKey: "card.lyrics"); startCardLyrics() }
+    }
+    @ObservationIgnored private var cardLyrics: LyricsSnapshot?
+    @ObservationIgnored private var cardTimer: Timer?
+    private func startCardLyrics() {
+        cardTimer?.invalidate(); cardTimer = nil
+        guard cardShowsLyrics, cardLyrics != nil else { player.setNowPlayingSubtitle(nil); return }
+        let t = Timer(timeInterval: 0.25, repeats: true) { _ in MainActor.assumeIsolated { AppServices.shared.tickCardLyrics() } }
+        RunLoop.main.add(t, forMode: .common)
+        cardTimer = t
+        tickCardLyrics()
+    }
+    private func tickCardLyrics() {
+        guard let l = cardLyrics, l.songID == player.currentSongID, player.isPlaying else {
+            if cardLyrics?.songID != player.currentSongID { player.setNowPlayingSubtitle(nil) }
+            return
+        }
+        // Car stereos run behind the phone: use the CarPlay lyrics timing.
+        let delay = UserDefaults.standard.double(forKey: "carplay.lyricsDelay")
+        let i = l.activeIndex(at: player.currentTime - delay)
+        let text = i.map { l.lines[$0].text.isEmpty ? "♪" : l.lines[$0].text }
+        player.setNowPlayingSubtitle(text ?? player.currentSong?.displayArtist)
+    }
+
     private func publishLyricsForWidget() {
         lyricsTask?.cancel()
         let delay = UserDefaults.standard.double(forKey: "lyrics.widgetDelay")
@@ -169,6 +197,8 @@ final class AppServices {
             let allPlain = l?.synced == nil ? (l?.plain ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } : []
             self.widgets.publish(LyricsSnapshot(songID: id, lines: lines, plain: Array(allPlain.prefix(8)), delay: delay))
             self.watch.sendLyrics(LyricsSnapshot(songID: id, lines: lines, plain: allPlain))
+            self.cardLyrics = lines.isEmpty ? nil : LyricsSnapshot(songID: id, lines: lines, plain: [])
+            self.startCardLyrics()
         }
     }
 
@@ -240,7 +270,12 @@ final class AppServices {
     private func libraryChanged() {
         writeInventory()
         writeICloudIndex()
-        widgets.publish(library.makeSnapshot())
+        var snap = library.makeSnapshot()
+        // Sounds too, so a Control Center / Lock Screen button can start rain or brown noise
+        typealias T = LibrarySnapshot.PlayTarget
+        snap.targets = (snap.targets ?? []) + NoiseGenerator.Kind.allCases.map { T(id: "noise:" + $0.rawValue, name: $0.name, kind: .noise, detail: "Generated sound") }
+            + SoundStore.shared.downloaded.map { T(id: "sound:\($0.id)", name: $0.sound.displayName, kind: .sound, detail: "Downloaded sound") }
+        widgets.publish(snap)
         CarPlayCoordinator.shared.libraryChanged()
         watch.sendPlaylistList()
         ShortcutsVocabulary.refresh()
@@ -323,6 +358,37 @@ final class AppCommandHandler: PlaybackCommandHandling {
     func previousTrack() { player.previous() }
     func toggleLikeCurrent() -> Bool? { player.toggleLikeCurrent() }
     func playLibraryItem(id: String, shuffle: Bool) -> Bool { player.playLibraryItem(id: id, shuffle: shuffle) }
+
+    func playTarget(id: String, mode: String) -> Bool {
+        let lib = LibraryStore.shared
+        let parts = id.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return player.playLibraryItem(id: id, shuffle: mode == "shuffle") }
+        let kind = parts[0], ref = parts[1], shuffle = mode == "shuffle"
+        switch kind {
+        case "liked": return player.playLibraryItem(id: LibrarySnapshot.likedSongsID, shuffle: shuffle)
+        case "all":
+            let ids = lib.db.songs.values.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }.map(\.id)
+            guard !ids.isEmpty else { return false }
+            player.play(ids, from: .allSongs, shuffle: shuffle ? true : false); return true
+        case "playlist", "folder":
+            if mode == "mix" { return MixStore.shared.play(itemID: ref, library: lib, player: player) }
+            return player.playLibraryItem(id: ref, shuffle: shuffle)
+        case "album":
+            guard let a = lib.index.album(ref), !a.songIDs.isEmpty else { return false }
+            player.play(a.songIDs, from: PlaybackSource(kind: .album, label: a.name, reference: a.id), shuffle: shuffle ? true : false); return true
+        case "artist":
+            guard let a = lib.index.artist(ref), !a.songIDs.isEmpty else { return false }
+            player.play(a.songIDs, from: PlaybackSource(kind: .artist, label: a.name, reference: a.id), shuffle: shuffle ? true : false); return true
+        case "noise":
+            guard let k = NoiseGenerator.Kind(rawValue: ref) else { return false }
+            NoiseGenerator.shared.start(k); return true
+        case "sound":
+            guard let saved = SoundStore.shared.downloaded.first(where: { "\($0.id)" == ref }) else { return false }
+            let cat = (SoundCategory.all + SoundCategory.music + SoundCategory.effects).first { $0.id == saved.category } ?? .search
+            SoundStore.shared.play(saved.sound, category: cat); return true
+        default: return false
+        }
+    }
 }
 
 enum AppTab: Hashable { case home, library, free, search, settings }
