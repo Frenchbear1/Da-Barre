@@ -35,6 +35,7 @@ struct WatchRootView: View {
     @Environment(WatchSessionManager.self) private var session
     @Environment(WatchRouter.self) private var router
     @State private var path = NavigationPath()
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         @Bindable var router = router
@@ -55,5 +56,7 @@ struct WatchRootView: View {
             }
         }
         .onChange(of: router.page) { _, p in if p == .nowPlaying { path = NavigationPath() } }
+        // Back on the wrist: get the phone's real state first, so the buttons never show the opposite.
+        .onChange(of: phase) { _, p in if p == .active, !player.isActive { session.syncState() } }
     }
 }

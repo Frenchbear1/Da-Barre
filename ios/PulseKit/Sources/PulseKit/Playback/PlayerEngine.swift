@@ -144,6 +144,7 @@ public final class PlayerEngine {
             queue.prune { library.song($0) != nil }
             load(current, autoplay: false, startAt: s.position)
         }
+        if playWhenReady { playWhenReady = false; play() }
     }
 
     private func buildGraph() {
@@ -247,9 +248,10 @@ public final class PlayerEngine {
         decks.forEach { $0.node.stop() }
         engine.stop()
         isPlaying = false
-        nowPlaying.unregister()
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        MPNowPlayingInfoCenter.default().playbackState = .stopped
+        // Stay the "Now Playing" app (paused), so AirPods / Control Center can bring Da Barre back
+        // and resume where you left off.
+        nowPlaying.updatePosition(elapsed: currentTime, rate: 0, isPlaying: false)
+        MPNowPlayingInfoCenter.default().playbackState = .paused
         session.deactivate()
     }
 
@@ -362,6 +364,9 @@ public final class PlayerEngine {
         let d = deck
         stop(d)
         resetFX(d)
+        // Flush what the effects still hold of the old song (time-pitch keeps a buffer), so a skip
+        // never lets a scrap of the previous song slip in after the new one starts.
+        if !otherDeck.node.isPlaying { [timePitch, varispeed, eq, leveler, d.tempo, d.fx, d.adapter].forEach { $0.reset() } }
         connect(d, for: file)
         d.file = file
         d.songID = id
@@ -417,11 +422,18 @@ public final class PlayerEngine {
 
     public func play() {
         guard currentSongID != nil else {
+            // Launched in the background by AirPods / Control Center before the library is loaded:
+            // play as soon as the last session is restored.
+            if library == nil || library?.isLoaded == false { playWhenReady = true; return }
             // Nothing loaded: shuffle everything (web behaviour when pressing play on an empty player).
             if let all = library?.db.songs.keys, !all.isEmpty { play(Array(all), from: .allSongs, shuffle: true) }
             return
         }
+        let wasRunning = engine.isRunning
         guard startEngineIfNeeded() else { return }
+        // The engine had stopped (the app sat idle, another app took the audio, a route change): its
+        // scheduled audio is gone, so re-open the song where it was instead of "playing" silence.
+        if !wasRunning, let id = currentSongID, !crossfading { load(id, autoplay: true, startAt: currentTime); return }
         rampTimer?.invalidate()
         userVolumeScale = settings.fadeOnPause ? 0.0001 : 1
         applyVolume()
@@ -879,6 +891,7 @@ public final class PlayerEngine {
         }
     }
     @ObservationIgnored private var resumeAfterInterruption = false
+    @ObservationIgnored private var playWhenReady = false
 
     // MARK: - Now Playing / persistence
 

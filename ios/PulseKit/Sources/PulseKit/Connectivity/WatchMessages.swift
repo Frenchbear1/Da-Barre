@@ -38,6 +38,12 @@ public enum WatchKeys {
     public static let lyrics = "lyrics"
     /// The iPhone was erased: the watch drops its downloads and what it knows too.
     public static let eraseAll = "eraseAll"
+    /// Watch -> phone: when the watch sent the command (its clock). Phone -> watch: `ack` = the newest
+    /// command the phone had handled when it built the state, `stamp` = when it built it (phone clock).
+    /// Together they keep a quick play / pause / skip from being undone by an older state arriving late.
+    public static let seq = "seq"
+    public static let ack = "ack"
+    public static let stamp = "stamp"
 }
 
 /// One line in the watch's library tabs: a song (id = song id) or a group (album / artist / genre).
@@ -139,6 +145,10 @@ public enum WatchCommand: String, Codable, Sendable {
     case playSongs
     /// value: song id - hide it everywhere (the phone keeps the list and tells your other devices).
     case hideSong
+    /// value: playlist or folder id - play it on the phone as a Mix (DJ transitions).
+    case playMix
+    /// Nothing to do: the reply is the phone's current state (sent when the watch app opens).
+    case state
 }
 
 /// One playlist copied to the watch for offline playback.

@@ -110,6 +110,8 @@ struct TrackRow: View {
     }
 }
 
+private func sourceIsCollection(_ s: PlaybackSource) -> Bool { [.playlist, .folder, .mix].contains(s.kind) }
+
 /// The song actions menu (web trackMenu()).
 struct TrackMenu: View {
     @Environment(LibraryStore.self) private var library
@@ -127,6 +129,11 @@ struct TrackMenu: View {
         }
         Divider()
         // Buttons + an explicit path (NavigationLinks inside menus don't navigate reliably).
+        if song.id == player.currentSongID, let src = player.queue.source, let r = Route.source(src), sourceIsCollection(src) {
+            Button { ui.push(r) } label: {
+                Label(src.kind == .folder || src.reference?.hasPrefix("f:") == true ? "Go to Folder" : "Go to Playlist", systemImage: "music.note.list")
+            }
+        }
         Button { ui.push(.album(library.index.albumID(for: song))) } label: { Label("Go to Album", systemImage: "square.stack") }
         Button { ui.push(.artist(TextNormalizer.norm(song.primaryArtist.isEmpty ? "Unknown Artist" : song.primaryArtist))) } label: {
             Label("Go to Artist", systemImage: "music.mic")

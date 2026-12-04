@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import WatchConnectivity
 import PulseKit
 
@@ -45,6 +46,29 @@ final class WatchSessionManager: NSObject {
 
     nonisolated static let coversURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("covers.json")
     @ObservationIgnored private var coverRequests = Set<String>()
+    /// Decoded covers, made once per cover: rows redraw without re-decoding (which made covers flash).
+    @ObservationIgnored private var images: [String: (bytes: Int, image: UIImage)] = [:]
+    @ObservationIgnored private var phoneArtCache: (bytes: Int, image: UIImage)?
+    func phoneArtImage() -> UIImage? {
+        guard let d = phoneArt else { return nil }
+        if let c = phoneArtCache, c.bytes == d.count { return c.image }
+        guard let img = UIImage(data: d) else { return nil }
+        phoneArtCache = (d.count, img); return img
+    }
+    func image(_ key: String) -> UIImage? {
+        guard let d = covers[key] else { return nil }
+        if let c = images[key], c.bytes == d.count { return c.image }
+        guard let img = UIImage(data: d) else { return nil }
+        images[key] = (d.count, img)
+        return img
+    }
+
+    // MARK: Keeping up with the phone without flicker
+    /// When we last sent a command (watch clock); states built before the phone handled it are stale.
+    @ObservationIgnored private var lastCommandSeq: Double = 0
+    /// Newest phone state applied (phone clock).
+    @ObservationIgnored private var lastStamp: Double = 0
+    @ObservationIgnored private var lastPlaylistRefresh = Date.distantPast
 
     /// Big covers of songs the watch plays itself (kept for this run only, last 12).
     private(set) var songArt: [SongID: Data] = [:]
@@ -115,16 +139,18 @@ final class WatchSessionManager: NSObject {
     }
 
     private func raw(_ msg: [String: Any]) {
-        guard WCSession.default.activationState == .activated, WCSession.default.isReachable else {
-            lastError = "Open Da Barre on your iPhone"; return
-        }
-        WCSession.default.sendMessage(msg, replyHandler: { reply in
-            let box = UncheckedSendableBox(reply)
-            Task { @MainActor in self.apply(box.value) }
-        }, errorHandler: { error in
-            let text = error.localizedDescription
-            Task { @MainActor in self.lastError = text }
-        })
+        var msg = msg
+        let seq = max(Date().timeIntervalSince1970, lastCommandSeq + 0.001)
+        lastCommandSeq = seq
+        msg[WatchKeys.seq] = seq
+        deliver(msg, attempts: 3)
+    }
+
+    /// Play a playlist or folder on the phone as a Mix.
+    func playMixOnPhone(_ id: String) {
+        WatchPlayer.shared.stop()
+        device = .phone
+        raw([WatchKeys.command: WatchCommand.playMix.rawValue, WatchKeys.value: id])
     }
 
     func activate() {
@@ -136,27 +162,62 @@ final class WatchSessionManager: NSObject {
     // MARK: Commands to the phone
 
     func send(_ command: WatchCommand, value: Any? = nil) {
-        guard WCSession.default.activationState == .activated, WCSession.default.isReachable else {
-            lastError = "Open Da Barre on your iPhone"
-            return
-        }
         var msg: [String: Any] = [WatchKeys.command: command.rawValue]
         if let value { msg[WatchKeys.value] = value }
-        // Optimistic UI for the obvious ones; the reply corrects it.
-        if command == .togglePlayPause { phoneNowPlaying.isPlaying.toggle() }
-        if command == .toggleLike { phoneNowPlaying.isLiked.toggle() }
-        if command == .toggleShuffle { phoneShuffle.toggle() }
-        if command == .cycleRepeat { phoneRepeat = phoneRepeat.next }
-        WCSession.default.sendMessage(msg, replyHandler: { reply in
-            let box = UncheckedSendableBox(reply)
-            Task { @MainActor in self.apply(box.value) }
+        let isControl = [.togglePlayPause, .play, .pause, .next, .previous, .toggleShuffle, .cycleRepeat, .toggleLike].contains(command)
+        if isControl {
+            let seq = max(Date().timeIntervalSince1970, lastCommandSeq + 0.001)
+            lastCommandSeq = seq
+            msg[WatchKeys.seq] = seq
+            // Optimistic UI for the obvious ones; the phone's reply confirms or corrects it.
+            switch command {
+            case .togglePlayPause: phoneNowPlaying.isPlaying.toggle()
+            case .play: phoneNowPlaying.isPlaying = true
+            case .pause: phoneNowPlaying.isPlaying = false
+            case .toggleLike: phoneNowPlaying.isLiked.toggle()
+            case .toggleShuffle: phoneShuffle.toggle()
+            case .cycleRepeat: phoneRepeat = phoneRepeat.next
+            default: break
+            }
+        }
+        deliver(msg, attempts: isControl || command == .playMix || command == .state ? 3 : 1)
+    }
+
+    /// Send now if the phone is in reach; right after launch (or with the phone asleep) reachability can
+    /// take a moment, so wait briefly and retry instead of dropping the tap.
+    private func deliver(_ msg: [String: Any], attempts: Int) {
+        let s = WCSession.default
+        guard s.activationState == .activated, s.isReachable else {
+            if attempts > 1 {
+                Task { try? await Task.sleep(nanoseconds: 700_000_000); self.deliver(msg, attempts: attempts - 1) }
+            } else { lastError = "Open Da Barre on your iPhone" }
+            return
+        }
+        let box = UncheckedSendableBox(msg)
+        s.sendMessage(msg, replyHandler: { reply in
+            let r = UncheckedSendableBox(reply)
+            Task { @MainActor in self.apply(r.value) }
         }, errorHandler: { error in
             let text = error.localizedDescription
-            Task { @MainActor in self.lastError = text }
+            Task { @MainActor in
+                // The phone app was waking up: one more try usually lands.
+                if attempts > 1 { try? await Task.sleep(nanoseconds: 500_000_000); self.deliver(box.value, attempts: attempts - 1) }
+                else { self.lastError = text }
+            }
         })
     }
 
-    func refreshPlaylists() { send(.listPlaylists) }
+    /// Play or pause on the phone, from what the watch shows (never a blind toggle, so quick taps can't cross).
+    func setPhonePlaying(_ on: Bool) { send(on ? .play : .pause) }
+
+    func refreshPlaylists(force: Bool = false) {
+        // Opening the library again shouldn't refetch (and redraw) everything: once every 30 s is plenty.
+        guard force || phonePlaylists.isEmpty || Date().timeIntervalSince(lastPlaylistRefresh) > 30 else { return }
+        lastPlaylistRefresh = Date()
+        send(.listPlaylists)
+    }
+    /// Ask for the phone's current state (the watch app just opened / came back).
+    func syncState() { send(.state) }
 
     func requestSync(_ playlistID: String) {
         requestedSyncs.insert(playlistID)
@@ -172,44 +233,57 @@ final class WatchSessionManager: NSObject {
             return
         }
         lastError = nil
-        if let snap = WatchCoding.decode(NowPlayingSnapshot.self, from: dict[WatchKeys.nowPlaying]) {
-            phoneNowPlaying = snap
+        // States arrive by several routes (replies, application context); only the newest counts, and one
+        // built before the phone handled our last tap would undo it.
+        let stamp = dict[WatchKeys.stamp] as? Double ?? 0
+        let ack = dict[WatchKeys.ack] as? Double
+        let fresh = stamp == 0 || stamp >= lastStamp
+        // (a tap that never reached the phone stops blocking updates after a few seconds)
+        let caughtUp = (ack.map { $0 >= lastCommandSeq - 0.0005 } ?? false) || Date().timeIntervalSince1970 - lastCommandSeq > 4
+        let takeState = fresh && caughtUp
+        if fresh && stamp > 0 && caughtUp { lastStamp = stamp }
+        if takeState, let snap = WatchCoding.decode(NowPlayingSnapshot.self, from: dict[WatchKeys.nowPlaying]) {
+            if snap != phoneNowPlaying { phoneNowPlaying = snap }
             if !WatchPlayer.shared.isActive { WatchComplicationBridge.publish(snap) }
         }
         if let l = WatchCoding.decode(LyricsSnapshot.self, from: dict[WatchKeys.lyrics]) { lyrics = l; askedLyrics = nil }
         if let lists = WatchCoding.decode([LibrarySnapshot.PlaylistSummary].self, from: dict[WatchKeys.playlists]) {
-            phonePlaylists = lists
-            try? JSONEncoder().encode(lists).write(to: Self.playlistsURL)
+            if lists != phonePlaylists {
+                phonePlaylists = lists
+                try? JSONEncoder().encode(lists).write(to: Self.playlistsURL)
+            }
             loadCovers(lists.map(\.id))
         }
         if let manifest = WatchCoding.decode(WatchSyncManifest.self, from: dict[WatchKeys.manifest]) {
             requestedSyncs.remove(manifest.id)
             WatchStorage.shared.upsert(manifest)
         }
-        if let art = dict[WatchKeys.nowPlayingArt] as? Data { phoneArt = art }
+        if takeState, let art = dict[WatchKeys.nowPlayingArt] as? Data, art != phoneArt { phoneArt = art }
         if let v = dict[WatchKeys.volume] as? Double { phoneVolumeChanged = Date(); phoneVolume = v }
         if let p = dict[WatchKeys.prefs] as? Data, let decoded = try? JSONDecoder().decode(WatchPrefs.self, from: p), decoded != prefs {
             prefs = decoded
             UserDefaults.standard.set(p, forKey: "watch.prefs")
         }
-        if let sh = dict[WatchKeys.shuffle] as? Bool { phoneShuffle = sh }
-        if let r = (dict[WatchKeys.repeatMode] as? String).flatMap(RepeatMode.init(rawValue:)) { phoneRepeat = r }
+        if takeState, let sh = dict[WatchKeys.shuffle] as? Bool, sh != phoneShuffle { phoneShuffle = sh }
+        if takeState, let r = (dict[WatchKeys.repeatMode] as? String).flatMap(RepeatMode.init(rawValue:)), r != phoneRepeat { phoneRepeat = r }
         if var got = dict[WatchKeys.covers] as? [String: Data], !got.isEmpty {
             for (id, data) in got where songArtRequests.contains(id) {
                 got[id] = nil; songArtRequests.remove(id)
                 songArt[id] = data; songArtOrder.removeAll { $0 == id }; songArtOrder.append(id)
                 if songArtOrder.count > 12 { songArt[songArtOrder.removeFirst()] = nil }
             }
+            got = got.filter { covers[$0.key] != $0.value }   // unchanged covers: nothing to redraw
             if !got.isEmpty {
                 covers.merge(got) { _, new in new }
-                try? JSONEncoder().encode(covers).write(to: Self.coversURL)
+                let all = covers
+                Task.detached(priority: .utility) { try? JSONEncoder().encode(all).write(to: WatchSessionManager.coversURL) }
             }
         }
         if let kind = dict[WatchKeys.value] as? String, let rows = WatchCoding.decode([WatchBrowseRow].self, from: dict[WatchKeys.rows]) {
-            browseRows[kind] = rows
+            if browseRows[kind] != rows { browseRows[kind] = rows }
         }
         if let id = dict[WatchKeys.value] as? String, let items = WatchCoding.decode([WatchSyncManifest.Item].self, from: dict[WatchKeys.tracks]) {
-            tracks[id] = items
+            if tracks[id] != items { tracks[id] = items }
         }
         if let removed = dict[WatchKeys.removePlaylist] as? String {
             WatchStorage.shared.remove(playlistID: removed)
@@ -228,13 +302,17 @@ extension WatchSessionManager: WCSessionDelegate {
         Task { @MainActor in
             self.refreshReachability()
             self.apply(context.value)
+            if self.isReachable { self.syncState() }
         }
     }
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
         Task { @MainActor in
             self.refreshReachability()
-            if self.isReachable && self.phonePlaylists.isEmpty { self.refreshPlaylists() }
+            if self.isReachable {
+                self.syncState()
+                if self.phonePlaylists.isEmpty { self.refreshPlaylists(force: true) }
+            }
         }
     }
 

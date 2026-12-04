@@ -252,14 +252,22 @@ final class CarPlayCoordinator: NSObject {
         play.handler = { [weak self] _, done in self?.player.play(ids, startingAt: 0, from: source); self?.showNowPlaying(animated: true); done() }
         let shuffle = listItem(text: "Shuffle", detailText: nil, image: UIImage(systemName: "shuffle"))
         shuffle.handler = { [weak self] _, done in self?.player.play(ids, from: source, shuffle: true); self?.showNowPlaying(animated: true); done() }
-        return [play, shuffle]
+        // Mix: playlists and folders play as one continuous DJ-style set
+        guard ids.count > 1, [.playlist, .folder].contains(source.kind), let ref = source.reference else { return [play, shuffle] }
+        let mixRow = listItem(text: "Mix", detailText: "DJ transitions between songs", image: UIImage(systemName: "dial.medium.fill"))
+        mixRow.handler = { [weak self] _, done in
+            guard let self else { done(); return }
+            MixStore.shared.play(itemID: ref, library: self.library, player: self.player)
+            self.showNowPlaying(animated: true); done()
+        }
+        return [play, shuffle, mixRow]
     }
 
     // MARK: Track lists
 
     private func trackList(title: String, ids: [SongID], source: PlaybackSource) -> CPListTemplate {
         let top = ids.isEmpty ? [] : playShuffleRows(ids, source: source)
-        let rows = capped(ids, reserve: 2).enumerated().compactMap { i, id in
+        let rows = capped(ids, reserve: top.count).enumerated().compactMap { i, id in
             library.song(id).map { songRow($0, list: ids, index: i, source: source) }
         }
         let t = CPListTemplate(title: title, sections: [CPListSection(items: top + rows)])

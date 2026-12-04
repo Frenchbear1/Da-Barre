@@ -101,13 +101,18 @@ final class PhoneWatchSession: NSObject {
     }
 
     func sendPlaylistList() {
-        guard let s = session, s.isReachable, let services else { return }
-        let lib = services.library
-        let liked = LibrarySnapshot.PlaylistSummary(id: LibrarySnapshot.likedSongsID, name: "Liked Songs", folderPath: "",
-                                                    songCount: lib.likedSongIDs.count, accentHex: "#ff4f8b", artworkFile: nil, isFolder: false)
-        if let data = WatchCoding.encode([liked] + libraryTree()) {
+        guard let s = session, s.isReachable else { return }
+        if let data = WatchCoding.encode(playlistsForWatch()) {
             s.sendMessage([WatchKeys.playlists: data], replyHandler: nil, errorHandler: nil)
         }
+    }
+
+    /// Liked Songs, then the library tree: the one list the watch always gets.
+    private func playlistsForWatch() -> [LibrarySnapshot.PlaylistSummary] {
+        guard let lib = services?.library else { return [] }
+        let liked = LibrarySnapshot.PlaylistSummary(id: LibrarySnapshot.likedSongsID, name: "Liked Songs", folderPath: "",
+                                                    songCount: lib.likedSongIDs.count, accentHex: "#ff4f8b", artworkFile: nil, isFolder: false)
+        return [liked] + libraryTree()
     }
 
     /// Your library as the watch shows it: every folder and playlist in order, each knowing its folder.
@@ -212,8 +217,16 @@ final class PhoneWatchSession: NSObject {
 
     // MARK: Watch -> phone
 
+    /// The newest watch command handled (watch clock), echoed in every state we send.
+    @ObservationIgnored private var lastWatchSeq: Double = 0
+
     private func handle(_ message: [String: Any]) -> [String: Any] {
         guard let raw = message[WatchKeys.command] as? String, let cmd = WatchCommand(rawValue: raw), let services else { return [:] }
+        if let seq = message[WatchKeys.seq] as? Double {
+            // A command that arrives after a newer one (a queued userInfo, a retry) is stale: don't replay it.
+            if seq < lastWatchSeq, [.togglePlayPause, .play, .pause, .next, .previous].contains(cmd) { return nowPlayingPayload() }
+            lastWatchSeq = max(lastWatchSeq, seq)
+        }
         let player = services.player
         switch cmd {
         case .togglePlayPause: player.togglePlayPause()
@@ -225,7 +238,8 @@ final class PhoneWatchSession: NSObject {
         case .setVolume: break   // Da Barre's own volume only changes when you move it on the iPhone
         case .playPlaylist: if let id = message[WatchKeys.value] as? String { _ = player.playLibraryItem(id: id, shuffle: false) }
         case .listPlaylists:
-            return WatchCoding.encode(libraryTree()).map { [WatchKeys.playlists: $0] } ?? [:]
+            // Liked Songs always leads (the watch used to lose it, then get it back, on every refresh)
+            return WatchCoding.encode(playlistsForWatch()).map { [WatchKeys.playlists: $0] } ?? [:]
         case .requestSync: if let id = message[WatchKeys.value] as? String { syncPlaylist(id) }
         case .playItem:
             if let id = message[WatchKeys.value] as? String {
@@ -301,6 +315,8 @@ final class PhoneWatchSession: NSObject {
         case .toggleShuffle: player.toggleShuffle()
         case .cycleRepeat: player.cycleRepeat()
         case .hideSong: if let id = message[WatchKeys.value] as? String { services.hide(id) }
+        case .playMix: if let id = message[WatchKeys.value] as? String { MixStore.shared.play(itemID: id, library: services.library, player: player) }
+        case .state: break
         }
         return nowPlayingPayload()
     }
@@ -324,6 +340,8 @@ final class PhoneWatchSession: NSObject {
         if let p = try? JSONEncoder().encode(prefs) { d[WatchKeys.prefs] = p }
         d[WatchKeys.shuffle] = player.settings.shuffle
         d[WatchKeys.repeatMode] = player.settings.repeatMode.rawValue
+        d[WatchKeys.ack] = lastWatchSeq
+        d[WatchKeys.stamp] = Date().timeIntervalSince1970
         if let l = lastLyrics, l.songID == player.currentSongID, let data = WatchCoding.encode(Self.trim(l)) { d[WatchKeys.lyrics] = data }
         return d
     }

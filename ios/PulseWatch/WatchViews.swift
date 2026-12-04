@@ -53,7 +53,7 @@ struct NowState {
             s.hasSong = np.hasSong
             s.title = np.title; s.artist = np.artist; s.isPlaying = np.isPlaying; s.isLiked = np.isLiked
             s.elapsed = np.elapsed(at: date); s.duration = np.duration
-            s.art = session.phoneArt.flatMap(UIImage.init(data:))
+            s.art = session.phoneArtImage()
             s.accentHex = np.accentHex
             s.shuffle = session.phoneShuffle; s.repeatMode = session.phoneRepeat
             s.source = np.sourceLabel
@@ -190,7 +190,7 @@ struct NowPlayingPage: View {
         Backdrop(art: s.art, hex: s.accentHex, style: session.prefs.background)
     }
 
-    private func togglePlay() { player.isActive ? player.togglePlayPause() : session.send(.togglePlayPause) }
+    private func togglePlay() { player.isActive ? player.togglePlayPause() : session.setPhonePlaying(!session.phoneNowPlaying.isPlaying) }
     private func next() { player.isActive ? player.next() : session.send(.next) }
     private func previous() { player.isActive ? player.previous() : session.send(.previous) }
     private func toggleLike() {
@@ -635,7 +635,7 @@ struct LibraryList: View {
     @ViewBuilder private func art(_ i: WItem, size: CGFloat) -> some View {
         if i.id == LibrarySnapshot.likedSongsID {
             PlaylistCover(id: i.id, hex: i.hex, size: size)
-        } else if let a = i.art, let d = session.covers[a], let img = UIImage(data: d) {
+        } else if let a = i.art, let img = session.image(a) {
             Cover(image: img, hex: i.hex, size: size)
         } else {
             ZStack {
@@ -729,6 +729,20 @@ struct FolderPage: View {
         LibraryList(items: LibraryList.libraryItems(session: session, storage: storage, prefs: session.prefs, folder: folder.id),
                     emptyText: "This folder is empty.", onSong: { _, _ in })
             .navigationTitle(folder.name)
+            .toolbar {
+                // Every song in this folder (and the folders inside it), on the phone
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { session.playOnPhone(folder.id, shuffle: true); WatchRouter.shared.page = .nowPlaying } label: { Image(systemName: "shuffle") }
+                        .disabled(!session.isReachable)
+                        .accessibilityLabel("Shuffle everything in this folder")
+                }
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Spacer()
+                    Button { session.playMixOnPhone(folder.id); WatchRouter.shared.page = .nowPlaying } label: { Image(systemName: "dial.medium.fill") }
+                        .disabled(!session.isReachable)
+                        .accessibilityLabel("Play this folder as a mix")
+                }
+            }
     }
 }
 
@@ -939,7 +953,7 @@ struct PlaylistCover: View {
             }
             .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: size * 0.14, style: .continuous))
         } else {
-            Cover(image: session.covers[id].flatMap(UIImage.init(data:)), hex: hex, size: size)
+            Cover(image: session.image(id), hex: hex, size: size)
         }
     }
 }
@@ -997,6 +1011,9 @@ struct PlaylistPage: View {
 
             HStack(spacing: 6) {
                 Tile(symbol: "shuffle", label: "Shuffle", on: false) { play(shuffle: true) }
+                if session.isReachable && entry.id != LibrarySnapshot.likedSongsID && entry.count > 1 {
+                    Tile(symbol: "dial.medium.fill", label: "Mix", on: false) { session.playMixOnPhone(entry.id); WatchRouter.shared.page = .nowPlaying }
+                }
                 downloadTile
             }
             .listRowBackground(Color.clear)
@@ -1129,8 +1146,10 @@ struct CrownVolume: View {
                         .opacity(0.011)
                         .id(local)      // switch between watch and iPhone volume
                         .position(x: geo.size.width - 17, y: geo.size.height * 0.30)
-                    bar(height: geo.size.height * 0.42)
-                        .position(x: geo.size.width - 12, y: geo.size.height * 0.42)
+                    // A short-lived pill in the open space between the top buttons and the song title,
+                    // so it never covers a control.
+                    hud(width: geo.size.width * 0.72)
+                        .position(x: geo.size.width / 2, y: geo.size.height * 0.33)
                         .opacity(visible ? 1 : 0)
                         .animation(.easeOut(duration: visible ? 0.12 : 0.4), value: visible)
                         .allowsHitTesting(false)
@@ -1143,21 +1162,31 @@ struct CrownVolume: View {
         .onChange(of: session.phoneVolumeChanged) { _, d in if !local, d != nil { shownAt = Date() } }
     }
 
-    /// Slim accent-coloured bar beside the crown, speaker icon underneath; stays inside the screen.
-    private func bar(height: CGFloat) -> some View {
-        VStack(spacing: 5) {
-            ZStack(alignment: .bottom) {
-                Capsule().fill(.black.opacity(0.35))
-                Capsule().fill(.white.opacity(0.18))
-                Capsule().fill(tint)
-                    .frame(height: max(6, height * CGFloat(min(1, max(0, level)))))
-                    .animation(.easeOut(duration: 0.15), value: level)
+    /// Percentage on top, a horizontal bar under it with the speaker icons at the ends.
+    private func hud(width: CGFloat) -> some View {
+        let v = min(1, max(0, level))
+        return VStack(spacing: 4) {
+            Text("\(Int((v * 100).rounded()))%")
+                .font(.system(size: 15, weight: .bold).monospacedDigit())
+                .contentTransition(.numericText(value: v))
+                .animation(.easeOut(duration: 0.12), value: v)
+            HStack(spacing: 6) {
+                Image(systemName: v <= 0.01 ? "speaker.slash.fill" : "speaker.fill").font(.system(size: 10, weight: .semibold))
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.22))
+                    Capsule().fill(tint)
+                        .frame(width: max(6, (width - 44) * CGFloat(v)))
+                        .animation(.easeOut(duration: 0.15), value: v)
+                }
+                .frame(width: width - 44, height: 6)
+                Image(systemName: "speaker.wave.3.fill").font(.system(size: 10, weight: .semibold))
             }
-            .frame(width: 8, height: height)
-            Image(systemName: level <= 0.01 ? "speaker.slash.fill" : level < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.2.fill")
-                .font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
+            .foregroundStyle(.white.opacity(0.85))
         }
-        .shadow(color: .black.opacity(0.4), radius: 3)
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .frame(width: width)
+        .background(.ultraThinMaterial.opacity(0.95), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
     }
 }
 
@@ -1248,9 +1277,10 @@ struct WatchLyricsPage: View {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(Array(lyr.plain.enumerated()), id: \.offset) { _, line in Text(line).font(.system(size: 16, weight: .semibold)) }
                         }
-                        .padding(.vertical, 40).padding(.horizontal, 4)
+                        .padding(.vertical, 26).padding(.horizontal, 8)
                     }
-                    .mask(edgeFade)
+                    .ignoresSafeArea()
+                    .mask(edgeFade.ignoresSafeArea())
                 } else {
                     placeholder(lyr == nil ? "Looking for lyrics…" : "No lyrics for this song")
                 }
@@ -1265,8 +1295,8 @@ struct WatchLyricsPage: View {
         let active = lyr.activeIndex(at: time) ?? -1
         return ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Color.clear.frame(height: 70)
+                VStack(alignment: .leading, spacing: 9) {
+                    Color.clear.frame(height: 26)
                     ForEach(Array(lyr.lines.enumerated()), id: \.offset) { i, line in
                         Text(line.text.isEmpty ? "♪" : line.text)
                             .font(.system(size: i == active ? 19 : 16, weight: .bold))
@@ -1274,11 +1304,13 @@ struct WatchLyricsPage: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .id(i)
                     }
-                    Color.clear.frame(height: 90)
+                    Color.clear.frame(height: 40)
                 }
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 8)
             }
-            .mask(edgeFade)
+            // use the whole face, under the clock and the page dots too
+            .ignoresSafeArea()
+            .mask(edgeFade.ignoresSafeArea())
             .onChange(of: active) { _, i in withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(max(0, i), anchor: .center) } }
             .onAppear { proxy.scrollTo(max(0, active), anchor: .center) }
         }
@@ -1286,8 +1318,8 @@ struct WatchLyricsPage: View {
 
     /// Fully visible in the middle, fading to nothing at the top and bottom edges.
     private var edgeFade: some View {
-        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.22),
-                               .init(color: .black, location: 0.78), .init(color: .clear, location: 1)],
+        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.1),
+                               .init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
                        startPoint: .top, endPoint: .bottom)
     }
 

@@ -16,15 +16,10 @@ struct HomeView: View {
             } else {
                 VStack(alignment: .leading, spacing: 26) {
                     quickTiles
-                    if !jumpBackIn.isEmpty {
-                        Shelf(title: "Jump back in") {
-                            ForEach(jumpBackIn) { album in
-                                NavigationLink(value: Route.album(album.id)) {
-                                    Card(title: album.name, subtitle: album.artist) { ArtworkView(key: album.artworkKey, radius: 14) }
-                                }.buttonStyle(.plain)
-                            }
-                        }
+                    if player.currentSongID != nil, let src = player.queue.source, let route = Route.source(src) {
+                        PlayingFromCard(source: src, route: route).padding(.horizontal)
                     }
+                    if !pickBackUp.isEmpty { pickBackUpShelf }
                     if !library.db.rootItems.isEmpty {
                         Shelf(title: "Your library", seeAll: nil) {
                             ForEach(recentItems, id: \.self) { item in
@@ -99,16 +94,47 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
-    /// Albums of recently played songs, most recent first.
-    private var jumpBackIn: [LibraryIndex.Album] {
-        var seen = Set<String>(), out: [LibraryIndex.Album] = []
-        for id in library.recentlyPlayedIDs {
-            guard let s = library.song(id) else { continue }
-            let aid = library.index.albumID(for: s)
-            if seen.insert(aid).inserted, let a = library.index.album(aid) { out.append(a) }
-            if out.count == 14 { break }
+    /// Songs you played lately (not the one playing now), most recent first.
+    private var pickBackUp: [Song] {
+        Array(library.recentlyPlayedIDs.lazy.filter { $0 != player.currentSongID }.compactMap { library.song($0) }.prefix(12))
+    }
+
+    /// Songs, not collections: compact rows of art + title in a two-row strip, so they never look like playlists.
+    private var pickBackUpShelf: some View {
+        let songs = pickBackUp
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Pick back up").font(.title3.bold())
+                Spacer()
+                NavigationLink(value: Route.recent) { Text("History").font(.subheadline.weight(.semibold)) }
+            }
+            .padding(.horizontal)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHGrid(rows: [GridItem(.fixed(56), spacing: 8), GridItem(.fixed(56), spacing: 8)], spacing: 10) {
+                    ForEach(Array(songs.enumerated()), id: \.element.id) { i, song in
+                        Button { player.play(songs.map(\.id), startingAt: i, from: PlaybackSource(kind: .recent, label: "Recently played"), shuffle: false) } label: {
+                            HStack(spacing: 10) {
+                                ArtworkView(key: song.artworkKey, radius: 7).frame(width: 44, height: 44)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(song.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                    Text(song.displayArtist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                Spacer(minLength: 4)
+                                Image(systemName: "play.fill").font(.caption2).foregroundStyle(.tint)
+                                    .frame(width: 24, height: 24).background(Circle().fill(.tint.opacity(0.14)))
+                            }
+                            .padding(.leading, 6).padding(.trailing, 10)
+                            .frame(width: 250, height: 56)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.06)))
+                            .overlay(alignment: .leading) { Capsule().fill(.tint).frame(width: 3, height: 26).offset(x: -1.5) }
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu { TrackMenu(song: song) }
+                    }
+                }
+                .padding(.horizontal)
+            }
         }
-        return out
     }
 
     private var recentItems: [LibraryItemID] {
@@ -146,5 +172,54 @@ struct EmptyLibraryView: View {
                 .buttonStyle(PillButtonStyle(prominent: true))
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+
+/// What's playing now and where it's from, with a way back to that playlist / folder / album.
+private struct PlayingFromCard: View {
+    @Environment(LibraryStore.self) private var library
+    @Environment(PlayerEngine.self) private var player
+    @Environment(UIState.self) private var ui
+    let source: PlaybackSource
+    let route: Route
+
+    var body: some View {
+        Button { ui.push(route) } label: {
+            HStack(spacing: 14) {
+                art.frame(width: 64, height: 64)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        Image(systemName: source.kind == .mix ? "dial.medium.fill" : "waveform")
+                            .symbolEffect(.variableColor.iterative, isActive: player.isPlaying && source.kind != .mix)
+                        Text(source.kind == .mix ? "MIXING" : "PLAYING FROM").tracking(0.8)
+                    }
+                    .font(.caption2.weight(.bold)).foregroundStyle(.tint)
+                    Text(title).font(.headline).lineLimit(1)
+                    if let s = player.currentSongID.flatMap({ library.song($0) }) {
+                        Text("\(s.title) · \(s.displayArtist)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(10)
+            .glass(radius: 18)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var title: String {
+        source.kind == .mix && source.label.hasPrefix("Mix · ") ? String(source.label.dropFirst(6)) : source.label
+    }
+
+    @ViewBuilder private var art: some View {
+        switch route {
+        case .playlist(let id): LibraryItemArtwork(item: .playlist(id), radius: 12)
+        case .folder(let id): LibraryItemArtwork(item: .folder(id), radius: 12)
+        case .album(let id): ArtworkView(key: library.index.album(id)?.artworkKey, radius: 12)
+        case .artist(let id): ArtworkView(key: library.index.artist(id)?.artworkKey, radius: 32, placeholderSymbol: "music.mic")
+        default: ArtworkView(key: player.currentSongID.flatMap { library.song($0)?.artworkKey }, radius: 12)
+        }
     }
 }

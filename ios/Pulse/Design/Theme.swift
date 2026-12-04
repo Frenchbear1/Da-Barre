@@ -174,4 +174,26 @@ enum Route: Hashable {
     case songs, albums, artists, genres, diskFolders
     case liked, recent, mostPlayed, videos, stats
     case mix(String)
+
+    /// Where a queue came from, as a page you can open (nil for searches, sounds, the watch…).
+    static func source(_ src: PlaybackSource?) -> Route? {
+        guard let src else { return nil }
+        let ref = src.reference ?? ""
+        if ref.isEmpty, ![.liked, .recent, .mostPlayed].contains(src.kind) { return nil }
+        switch src.kind {
+        case .playlist: return .playlist(ref)
+        case .folder: return .folder(ref)
+        case .album: return .album(ref)
+        case .artist: return .artist(ref)
+        case .genre: return .genre(ref)
+        case .liked: return .liked
+        case .recent: return .recent
+        case .mostPlayed: return .mostPlayed
+        case .mix:
+            if ref.hasPrefix("f:") { return .folder(String(ref.dropFirst(2))) }
+            if ref.hasPrefix("p:") { return .playlist(String(ref.dropFirst(2))) }
+            return .playlist(ref)
+        default: return nil
+        }
+    }
 }
