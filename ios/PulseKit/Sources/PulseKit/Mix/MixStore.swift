@@ -9,11 +9,13 @@ public struct MixSettings: Codable, Hashable, Sendable {
     public var bpm: Double = 128
     /// Steady tempo: play every song at exactly `bpm`
     public var lock = true
+    /// You picked the tempo yourself (otherwise Steady tempo starts at the songs' usual tempo)
+    public var bpmSet = false
     /// "songA>songB" -> what you picked for that handoff
     public var trans: [String: MixSaved] = [:]
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case on, mode, bpm, lock, trans, reorder }
+    enum CodingKeys: String, CodingKey { case on, mode, bpm, lock, trans, reorder, bpmSet }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         on = try c.decodeIfPresent(Bool.self, forKey: .on) ?? false
@@ -22,11 +24,12 @@ public struct MixSettings: Codable, Hashable, Sendable {
         bpm = try c.decodeIfPresent(Double.self, forKey: .bpm) ?? 128
         lock = try c.decodeIfPresent(Bool.self, forKey: .lock) ?? true
         trans = try c.decodeIfPresent([String: MixSaved].self, forKey: .trans) ?? [:]
+        bpmSet = try c.decodeIfPresent(Bool.self, forKey: .bpmSet) ?? false
     }
     public func encode(to e: Encoder) throws {
         var c = e.container(keyedBy: CodingKeys.self)
         try c.encode(on, forKey: .on); try c.encode(mode, forKey: .mode); try c.encode(bpm, forKey: .bpm)
-        try c.encode(lock, forKey: .lock); try c.encode(trans, forKey: .trans)
+        try c.encode(lock, forKey: .lock); try c.encode(trans, forKey: .trans); try c.encode(bpmSet, forKey: .bpmSet)
     }
     /// BPM every song is locked to (0 = not locked)
     public var lockBPM: Double { mode == .tempo && lock ? bpm : 0 }
@@ -181,8 +184,16 @@ public final class MixStore {
         return s
     }
     public func setOn(_ on: Bool, _ scope: LibraryItemID) { update(scope) { $0.on = on } }
-    public func setMode(_ mode: MixMode, _ scope: LibraryItemID) { update(scope) { $0.mode = mode } }
-    public func setTempo(_ bpm: Double, lock: Bool, _ scope: LibraryItemID) { update(scope) { $0.bpm = bpm; $0.lock = lock } }
+    public func setMode(_ mode: MixMode, _ scope: LibraryItemID) {
+        // first time in Steady tempo: start at the tempo most of these songs share
+        var start: Double?
+        if mode == .tempo, !settings(scope).bpmSet, let lib = library {
+            let t = lib.db.songIDs(in: scope).compactMap { info($0) }.map { MixCore.feltBPM($0.bpm, near: 125) }.sorted()
+            if !t.isEmpty { start = t[t.count / 2].rounded() }
+        }
+        update(scope) { $0.mode = mode; if let start { $0.bpm = start } }
+    }
+    public func setTempo(_ bpm: Double, lock: Bool, _ scope: LibraryItemID) { update(scope) { $0.bpm = bpm; $0.lock = lock; $0.bpmSet = true } }
 
     public func saved(_ scope: LibraryItemID, _ a: SongID, _ b: SongID) -> MixSaved? { settings(scope).trans[Self.pairKey(a, b)] }
     public func setSaved(_ s: MixSaved?, _ scope: LibraryItemID, _ a: SongID, _ b: SongID) {

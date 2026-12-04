@@ -187,11 +187,16 @@ export function mixBody(id, hero, extraActions = '') {
   const play = acts.querySelector('.bigplay');
   play.onclick = () => { if (isHere() && player.current) player.toggle(); else playMix(id); };
   acts.querySelector('[data-djmix]').onclick = () => { setMixOn(id, false); refresh(); };
-  acts.querySelector('.mx-modes').onclick = (e) => { const b = e.target.closest('[data-mode]'); if (!b) return; m.mode = b.dataset.mode; player._mixPlanK = null; lib.save(); refresh(); };
+  acts.querySelector('.mx-modes').onclick = (e) => {
+    const b = e.target.closest('[data-mode]'); if (!b) return; m.mode = b.dataset.mode;
+    // first time in Steady tempo: start at the tempo most of these songs share
+    if (m.mode === 'tempo' && !m.bpmSet) { const t = all.map(info).filter(Boolean).map((A) => feltBpm(A.bpm, 125)).sort((x, y) => x - y); if (t.length) m.bpm = Math.round(t[Math.floor(t.length / 2)]); }
+    player._mixPlanK = null; lib.save(); refresh();
+  };
   const rng = acts.querySelector('.mx-tempo input[type=range]');
   if (rng) {
     rng.oninput = () => { acts.querySelector('.mx-tempo b').textContent = rng.value; };
-    rng.onchange = () => { m.bpm = +rng.value; player._mixPlanK = null; lib.save(); refresh(); };
+    rng.onchange = () => { m.bpm = +rng.value; m.bpmSet = true; player._mixPlanK = null; lib.save(); refresh(); };
     acts.querySelector('.mx-lock input').onchange = (e) => { m.lock = e.target.checked; player._mixPlanK = null; lib.save(); refresh(); };
   }
   note.querySelector('[data-allauto]').onclick = () => { m.trans = {}; player._mixPlanK = null; lib.save(); refresh(); toast('Every transition is back on Auto'); };
@@ -224,7 +229,10 @@ function editTransition(pid, a, b) {
   const m = mixOf(pid); const key = pairKey(a, b);
   const A = info(a), B = info(b), tA = T(a), tB = T(b);
   let saved = { ...(m.trans[key] || {}) };
-  const segs = (lane, opts) => `<div class="seg" data-lane="${lane}">${Object.entries(opts).map(([k, l]) => `<button data-v="${k}">${esc(l)}</button>`).join('')}</div>`;
+  // short chip labels so each lane fits on one line; the full name is the tooltip
+  const SHORT = { smooth: 'Smooth', overlap: 'Overlap', fadecut: 'Fade in · cut', center: 'Center cut', dip: 'Dip', 'eq:center': 'Swap mid', 'eq:end': 'Swap at end', bands: '3-band', 'eq:none': 'None',
+    hphalf: 'High-pass out', lplp: 'Low-pass in & out', hphp: 'High-pass in & out', lphp: 'Low in · high out', 'flt:none': 'None' };
+  const segs = (lane, opts) => `<div class="seg mx-seg" data-lane="${lane}">${Object.entries(opts).map(([k, l]) => `<button data-v="${k}" title="${esc(l)}">${esc(SHORT[lane + ':' + k] || SHORT[k] || l)}</button>`).join('')}</div>`;
   const side = (t, X) => `<div class="mx-side"><div class="th">${t.cover ? coverImg(t.cover, true) : ico('note')}</div><div class="tt"><b>${esc(t.title)}</b><small>${esc(t.artist || '')}</small><span>${X?.bpm ? `${Math.round(X.bpm)} BPM` : 'Not analyzed yet'} ${X?.key ? keyChip(X) : ''}</span></div></div>`;
   const md = modal(`<h2>Transition <button class="ib sm" data-close>${ico('x')}</button></h2>
     <div class="mx-pair">${side(tA, A)}<span class="mx-arrow">${ico('fwd')}</span>${side(tB, B)}</div>

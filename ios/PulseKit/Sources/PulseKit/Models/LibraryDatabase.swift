@@ -94,7 +94,10 @@ public struct LibraryDatabase: Codable, Sendable {
         if let v = liked.removeValue(forKey: old) { liked[new] = v }
         if let v = playCounts.removeValue(forKey: old) { playCounts[new, default: 0] += v }
         if let v = lastPlayed.removeValue(forKey: old) { lastPlayed[new] = v }
-        for key in playlists.keys { playlists[key]?.songIDs = playlists[key]!.songIDs.map { $0 == old ? new : $0 } }
+        for key in Array(playlists.keys) {
+            guard let ids = playlists[key]?.songIDs, ids.contains(old) else { continue }
+            playlists[key]?.songIDs = ids.map { $0 == old ? new : $0 }
+        }
         history = history.map { $0 == old ? new : $0 }
     }
 

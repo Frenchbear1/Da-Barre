@@ -1440,3 +1440,5 @@ body.light .mx-key { color: hsl(var(--h) 70% 34%); }
 .mx-row.off { opacity: .45; cursor: default; } .mx-row.off:hover { background: none; }
 .mx-bar { display: block; height: 4px; border-radius: 3px; background: rgba(127,127,127,.2); margin-top: 6px; max-width: 280px; overflow: hidden; }
 .mx-bar i { display: block; height: 100%; background: var(--grad); border-radius: 3px; transition: width .4s; }
+.mx-seg { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .mx-seg::-webkit-scrollbar { display: none; }
+.mx-seg button { white-space: nowrap; flex: 1 0 auto; }
