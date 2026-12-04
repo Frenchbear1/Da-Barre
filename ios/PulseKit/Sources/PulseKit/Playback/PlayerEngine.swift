@@ -98,6 +98,8 @@ public final class PlayerEngine {
         var generation = 0
         /// Next song already scheduled behind the current one for gapless playback.
         var gaplessNext: (songID: SongID, file: AVAudioFile)?
+        /// Playing just the start of a free song while the rest downloads (see playHeadThenRest).
+        var partial = false
         /// Position cached while paused/stopped (playerTime is unreliable then).
         var frozenTime: TimeInterval = 0
 
@@ -231,12 +233,79 @@ public final class PlayerEngine {
         return (try? FileManager.default.moveItem(at: tmp, to: dest)) != nil
     }
 
+    @ObservationIgnored private var remoteFetches: [SongID: Task<Bool, Never>] = [:]
+    /// One download per song, however many times it's asked for.
+    private func fetchRemote(_ id: SongID, _ remote: URL, to url: URL) -> Task<Bool, Never> {
+        if let t = remoteFetches[id] { return t }
+        let t = Task.detached(priority: .userInitiated) { await Self.download(remote, to: url) }
+        remoteFetches[id] = t
+        Task { _ = await t.value; self.remoteFetches[id] = nil }
+        return t
+    }
+
+    /// The first ~40 s of a file (HTTP range), enough to start playing right away.
+    nonisolated static func downloadHead(_ remote: URL, to dest: URL, bytes: Int = 640_000) async -> Bool {
+        var req = URLRequest(url: remote)
+        req.setValue("bytes=0-\(bytes - 1)", forHTTPHeaderField: "Range")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let code = (resp as? HTTPURLResponse)?.statusCode, (200..<300).contains(code), !data.isEmpty else { return false }
+        try? FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return (try? data.write(to: dest, options: .atomic)) != nil
+    }
+
+    private func startPartial(_ id: SongID, file: AVAudioFile, song: Song, autoplay: Bool) {
+        let d = deck
+        stop(d)
+        resetFX(d)
+        if !otherDeck.node.isPlaying { [timePitch, varispeed, eq, leveler, d.tempo, d.fx, d.adapter].forEach { $0.reset() } }
+        connect(d, for: file)
+        d.file = file; d.songID = id; d.partial = true
+        duration = song.duration > 0 ? song.duration : d.fileDuration
+        countedPlay = false
+        abLoop = nil
+        artworkImage = library?.artwork.image(for: song.artworkKey, size: .large)
+        schedule(d, from: 0)
+        currentTime = 0; d.frozenTime = 0
+        if autoplay { play() } else { publishNowPlaying() }
+        onStateChange?(.track)
+    }
+
+    /// The whole file arrived while its start is playing: queue the rest right behind it on the same
+    /// player (same format, so it continues sample for sample), or pick up where the start ran out.
+    private func finishPartial(_ id: SongID, url: URL) {
+        let d = deck
+        guard d.partial, d.songID == id, let head = d.file, let full = try? AVAudioFile(forReading: url),
+              full.processingFormat.sampleRate == head.processingFormat.sampleRate,
+              full.processingFormat.channelCount == head.processingFormat.channelCount else {
+            if deck.songID == id { let t = deck.position(isRunning: engine.isRunning); deck.partial = false; load(id, autoplay: isPlaying || isBuffering, startAt: t) }
+            return
+        }
+        d.partial = false
+        if isBuffering || !d.node.isPlaying && isPlaying {
+            // the start already ran out: carry on from there
+            isBuffering = false
+            load(id, autoplay: true, startAt: Double(head.length) / head.processingFormat.sampleRate)
+            return
+        }
+        d.generation += 1          // the start's "finished" callback no longer means the song ended
+        let gen = d.generation
+        let from = min(head.length, full.length)
+        let rest = AVAudioFrameCount(max(0, full.length - from))
+        let played = AVAudioFrameCount(max(0, full.length - d.segmentStart))
+        d.file = full
+        duration = d.fileDuration
+        guard rest > 0 else { return }
+        d.node.scheduleSegment(full, startingFrame: from, frameCount: rest, at: nil, completionCallbackType: .dataPlayedBack) { [weak self, weak d] _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { if let d { self?.segmentFinished(d, generation: gen, frames: played) } } }
+        }
+    }
+
     /// Fetch the next free song in the background so it starts without a wait.
     private func prefetchNextExtra(after id: SongID) {
         guard let library, let nextID = queue.peekNext(current: id), let next = library.song(nextID),
               let remote = next.remoteURL, let url = library.fileURL(for: next),
               !FileManager.default.fileExists(atPath: url.path) else { return }
-        Task.detached(priority: .utility) { _ = await Self.download(remote, to: url) }
+        _ = fetchRemote(nextID, remote, to: url)
     }
 
     // MARK: - App closing
@@ -342,20 +411,33 @@ public final class PlayerEngine {
             lastError = "That song's file isn't available."
             return
         }
-        // Free music: fetch the file the first time it plays, then carry on.
+        // Free music: start from the first few seconds (a small ranged download) while the whole file
+        // downloads behind it; the rest is stitched on seamlessly when it lands.
         if !FileManager.default.fileExists(atPath: url.path), let remote = song.remoteURL {
             currentSongID = id
             isBuffering = true
             onStateChange?(.track)
+            let full = fetchRemote(id, remote, to: url)
+            let head = url.deletingLastPathComponent().appendingPathComponent(".head-" + url.lastPathComponent)
             Task { [weak self] in
-                let ok = await Self.download(remote, to: url)
-                guard let self, self.currentSongID == id else { return }
-                self.isBuffering = false
-                if ok { self.load(id, autoplay: autoplay, startAt: startAt) }
-                else {
-                    self.lastError = "Couldn't download “\(song.title)”. Check your connection."
-                    if autoplay { self.next() }
+                let headOK = FileManager.default.fileExists(atPath: head.path) ? true : await Self.downloadHead(remote, to: head)
+                guard let self, self.currentSongID == id, self.isBuffering else { return }
+                if FileManager.default.fileExists(atPath: url.path) { self.isBuffering = false; self.load(id, autoplay: autoplay, startAt: startAt); return }
+                if headOK, startAt < 1, let file = try? AVAudioFile(forReading: head), file.length > 0 {
+                    self.isBuffering = false
+                    self.startPartial(id, file: file, song: song, autoplay: autoplay)
                 }
+                let ok = await full.value
+                guard self.currentSongID == id else { return }
+                if !ok {
+                    self.isBuffering = false
+                    self.lastError = "Couldn't download “\(song.title)”. Check your connection."
+                    if autoplay && !self.deck.partial { self.next() }
+                    return
+                }
+                try? FileManager.default.removeItem(at: head)
+                if self.deck.partial, self.deck.songID == id { self.finishPartial(id, url: url) }
+                else if self.isBuffering { self.isBuffering = false; self.load(id, autoplay: autoplay, startAt: startAt) }
             }
             return
         }
@@ -371,6 +453,7 @@ public final class PlayerEngine {
         let d = deck
         stop(d)
         resetFX(d)
+        d.partial = false
         // Flush what the effects still hold of the old song (time-pitch keeps a buffer), so a skip
         // never lets a scrap of the previous song slip in after the new one starts.
         if !otherDeck.node.isPlaying { [timePitch, varispeed, eq, leveler, d.tempo, d.fx, d.adapter].forEach { $0.reset() } }
@@ -645,6 +728,8 @@ public final class PlayerEngine {
 
     private func segmentFinished(_ d: Deck, generation: Int, frames: AVAudioFrameCount) {
         guard d === deck, generation == d.generation else { return }  // stale: seek/skip/crossfade
+        // Only the start of a free song was here and the rest hasn't arrived: wait for it.
+        if d.partial { isBuffering = true; onStateChange?(.playState); return }
         if let next = d.gaplessNext {
             // The gapless follower is already playing: just move the bookkeeping over.
             _ = queue.advance(manual: false, current: currentSongID)
