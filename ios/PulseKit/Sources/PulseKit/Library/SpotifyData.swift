@@ -1,3 +1,4 @@
+#if os(iOS)
 import Foundation
 import Compression
 
@@ -247,3 +248,4 @@ public enum SpotifyDataImporter {
         return (songs, plays)
     }
 }
+#endif

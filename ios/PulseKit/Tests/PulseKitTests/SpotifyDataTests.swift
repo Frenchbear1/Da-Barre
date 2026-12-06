@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 import Compression
 @testable import PulseKit
@@ -45,3 +46,4 @@ final class SpotifyDataTests: XCTestCase {
         XCTAssertEqual(files.first?.1, text)
     }
 }
+#endif
