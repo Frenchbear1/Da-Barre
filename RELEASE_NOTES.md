@@ -1,4 +1,2 @@
-## Da Barre 1.16.1
-
-- Switching a playing mix between Best flow, Your order, Steady tempo and Workout now updates the queue right away.
-- No more "Imported from Spotify" line under playlists.
+- Import your Spotify data: drop in the zip from Spotify's "Download your data" (or the unzipped folder) under Settings › Library. Your listening history becomes play counts, Recently played and Your stats; Liked Songs and playlists come in too. Files Da Barre doesn't use are skipped.
+- Made for you now leans on your Spotify listening, with a new "Your Spotify Top Songs" mix.

@@ -490,7 +490,7 @@ public final class LibraryStore {
             if !rescanQueue.isEmpty {
                 let nextID = rescanQueue.removeFirst()
                 Task { await self.rescan(rootID: nextID) }
-            } else { onScanFinished?() }
+            } else { SpotifyDataImporter.reapply(self); onScanFinished?() }
         }
 
         let (files, pending) = await Task.detached(priority: .userInitiated) { FolderScanner.list(base) }.value

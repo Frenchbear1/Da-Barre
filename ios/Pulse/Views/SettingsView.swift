@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var importer: Importer?
     @State private var lastImporter: Importer = .folder
     @State private var showSound = false
+    @AppStorage("spotify.streams") private var spotifyStreams = 0
     /// Car stereos play a little behind the phone; CarPlay lyrics are shown this much later.
     @AppStorage("carplay.lyricsDelay") private var carLyricsDelay: Double = 0
     /// Lyrics widget (Home Screen, StandBy, CarPlay Dashboard): its own timing, separate from the CarPlay Lyrics screen.
@@ -26,9 +27,10 @@ struct SettingsView: View {
     @AppStorage(CarPlayLyrics.styleKey) private var carLyricsStyle: String = CarPlayLyrics.Style.focused.rawValue
 
     enum Importer {
-        case folder, songs, backup
+        case folder, songs, backup, spotify
         var types: [UTType] {
             switch self {
+            case .spotify: [.zip, .folder, .json]
             case .folder: [.folder]
             case .songs: [.audio]
             case .backup: [.json]
@@ -100,13 +102,20 @@ struct SettingsView: View {
             form
                 .fileImporter(isPresented: Binding(get: { importer != nil }, set: { if !$0 { importer = nil } }),
                       allowedContentTypes: (importer ?? lastImporter).types,
-                      allowsMultipleSelection: (importer ?? lastImporter) != .backup) { r in
+                      allowsMultipleSelection: (importer ?? lastImporter) == .folder || (importer ?? lastImporter) == .songs) { r in
             guard case .success(let urls) = r else { return }
             switch lastImporter {
             case .folder:
                 Task { for u in urls { await library.addFolder(u) } }
             case .songs:
                 Task { let n = await library.importFiles(urls); ui.toast = "Imported \(n) song\(n == 1 ? "" : "s")" }
+            case .spotify:
+                guard let url = urls.first else { return }
+                ui.toast = "Reading your Spotify data…"
+                Task {
+                    do { let r = try await SpotifyDataImporter.importData(from: url, into: library); spotifyStreams = max(spotifyStreams, r.streams); ui.toast = "Spotify: " + r.summary }
+                    catch { ui.toast = error.localizedDescription }
+                }
             case .backup:
                 guard let url = urls.first else { return }
                 let scoped = url.startAccessingSecurityScopedResource()
@@ -143,6 +152,13 @@ struct SettingsView: View {
                 }
                 Button { present(.folder) } label: { Label("Add Music Folder…", systemImage: "folder.badge.plus") }
                 Button { present(.songs) } label: { Label("Import Songs…", systemImage: "square.and.arrow.down") }
+                Button { present(.spotify) } label: {
+                    Label { VStack(alignment: .leading) {
+                        Text("Import Spotify Data…")
+                        Text((spotifyStreams > 0 ? "\(spotifyStreams.formatted()) streams imported — they count toward play counts and Recently played" : nil) ?? "The zip from Spotify’s “Download your data” (or its folder): history, Liked Songs, playlists")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } } icon: { Image(systemName: "waveform.badge.plus") }
+                }
                 Button { Task { await library.rescanAll() } } label: { Label("Rescan All", systemImage: "arrow.clockwise") }
                     .disabled(library.scan != nil)
                 if let scan = library.scan {

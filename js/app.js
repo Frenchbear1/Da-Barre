@@ -277,7 +277,7 @@ function wireShell() {
   lib.on((e, d) => {
     if (e === 'liked') { const t = player.track; if (t && t.id === d) { setLikeBtn($('#barLike'), lib.isLiked(d)); setLikeBtn($('#mbLike'), lib.isLiked(d)); NP.updateNP(); NP.updateMini(); } rerenderTreesSoon(); }
     if (e === 'nodes') rerenderTreesSoon();
-    if (e === 'scan') { if (d) pill.progress(d.label, d.done, d.total); else { pill.finish(); setTimeout(checkLikedFolders, 1200); setTimeout(() => import('./mix.js').then((M) => M.analyzeLibrary()), 8000); } }
+    if (e === 'scan') { if (d) pill.progress(d.label, d.done, d.total); else { pill.finish(); setTimeout(checkLikedFolders, 1200); if (lib.db.spotifyData) import('./spotify.js').then((S) => S.applyAccountData()); setTimeout(() => import('./mix.js').then((M) => M.analyzeLibrary()), 8000); } }
     // Library changes land in the background: never re-render mid-scan, refresh once quietly at the end
     if (e === 'cover') { patchCover(d); return; }
     if (e === 'index' && d?.quiet) return;

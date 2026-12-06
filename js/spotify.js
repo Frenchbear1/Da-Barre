@@ -78,11 +78,15 @@ async function crateImage(root, rel, url) {
 // Turn picked/downloaded files into [{name, items}]
 export async function loadExports(files) {
   const lists = [];
+  const acct = newAccountData();
   const addCSV = (name, text, crate) => { const items = exportifyToItems(text); if (items && items.length) lists.push({ id: uid(), file: name.replace(/^.*[\\/]/, ''), name: nameFromFile(name), items, crate }); };
   for (const f of files) {
-    const bytes = f instanceof Blob ? new Uint8Array(await f.arrayBuffer()) : f.bytes; const nm = f.name;
+    const bytes = f instanceof Blob ? new Uint8Array(await f.arrayBuffer()) : f.bytes; const nm = f.webkitRelativePath || f.name;
+    if (/\.json$/i.test(nm)) { readAccountFile(acct, nm, new TextDecoder().decode(bytes)); continue; }
     if (/\.zip$/i.test(nm) || (bytes[0] === 0x50 && bytes[1] === 0x4b)) {
       const entries = await unzip(bytes);
+      // Spotify's "Download your data" zip: listening history, Liked Songs, playlists…
+      for (const e of entries) if (/\.json$/i.test(e.name) && !/crate-library\.json$/i.test(e.name)) readAccountFile(acct, e.name, new TextDecoder().decode(e.data));
       // Crate exports carry crate-library.json: Spotify folders, playlist covers, song covers, exact order
       let lib = null; const cj = entries.find((e) => /(^|\/)crate-library\.json$/i.test(e.name));
       if (cj) try { lib = JSON.parse(new TextDecoder().decode(cj.data)); } catch {}
@@ -92,10 +96,88 @@ export async function loadExports(files) {
         if (c && lists.length) { const l = lists[lists.length - 1]; if (c.name && c.type !== 'liked') l.name = c.name; }
       }
     }
-    else addCSV(nm, new TextDecoder().decode(bytes));
+    else if (/\.csv$/i.test(nm)) addCSV(nm, new TextDecoder().decode(bytes));
+    else acct.skipped.push(nm.replace(/^.*[\\/]/, ''));
   }
+  // account data: its playlists and Liked Songs go through the same review as Exportify playlists
+  for (const pl of acct.playlists) if (pl.items.length) lists.push({ id: uid(), file: 'Spotify account data', name: pl.name, items: pl.items });
+  if (acct.liked.length) lists.push({ id: uid(), file: 'Spotify account data', name: 'Liked Songs', items: acct.liked });
+  if (acct.used.length) lists.account = acct;
   return lists;
 }
+
+// =====================================================================
+// Spotify account data ("Download your data" from spotify.com/account/privacy)
+// =====================================================================
+function newAccountData() { return { plays: {}, liked: [], playlists: [], artists: {}, days: {}, streams: 0, ms: 0, used: [], skipped: [], profile: {} }; }
+const hkey = (t, a) => normTitle(t) + '|' + norm(String(a || '').split(/,|&| feat\.? | x /i)[0]).trim();
+/** Read one JSON file from the export; unknown files are just listed as skipped. */
+function readAccountFile(acct, path, text) {
+  const name = path.replace(/^.*[\\/]/, '');
+  let d; try { d = JSON.parse(text); } catch { acct.skipped.push(name); return; }
+  const addStream = (t, a, al, ms, when, uri) => {
+    if (!t || !a) return;
+    acct.streams++; acct.ms += ms || 0;
+    const k = hkey(t, a), x = (acct.plays[k] ||= { t, a, al: al || '', uri: uri || '', n: 0, ms: 0, last: 0 });
+    x.ms += ms || 0; if ((ms || 0) >= 30000) x.n++;
+    const ts = Date.parse(when) || 0; if (ts > x.last) x.last = ts;
+    if (ts && ms > 0) { const d = new Date(ts - ms); const dk = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); const day = (acct.days[dk] ||= { s: 0, h: new Array(24).fill(0) }); day.s += ms / 1000; day.h[d.getHours()] += ms / 1000; }
+    const ak = norm(a); (acct.artists[ak] ||= { name: a, ms: 0, n: 0 }); acct.artists[ak].ms += ms || 0; if ((ms || 0) >= 30000) acct.artists[ak].n++;
+  };
+  if (/^StreamingHistory_music_\d*\.json$/i.test(name) && Array.isArray(d)) {
+    for (const r of d) addStream(r.trackName, r.artistName, '', r.msPlayed, (r.endTime || '').replace(' ', 'T') + 'Z');
+  } else if (/^(Streaming_History_Audio|endsong).*\.json$/i.test(name) && Array.isArray(d)) {
+    // the "extended" lifetime history
+    for (const r of d) addStream(r.master_metadata_track_name, r.master_metadata_album_artist_name, r.master_metadata_album_album_name, r.ms_played, r.ts, r.spotify_track_uri);
+  } else if (/^YourLibrary\.json$/i.test(name) && d && Array.isArray(d.tracks)) {
+    acct.liked = d.tracks.map((x) => ({ t: x.track, a: x.artist, al: x.album, uri: x.uri }));
+    acct.profile.followedArtists = (d.artists || []).map((x) => x.name || x).filter(Boolean);
+  } else if (/^Playlist\d*\.json$/i.test(name) && d && Array.isArray(d.playlists)) {
+    for (const pl of d.playlists) acct.playlists.push({ name: pl.name, items: (pl.items || []).filter((i) => i.track).map((i) => ({ t: i.track.trackName, a: i.track.artistName, al: i.track.albumName, uri: i.track.trackUri, added: Date.parse(i.addedDate) || undefined })) });
+  } else if (/^Marquee\.json$/i.test(name) && Array.isArray(d)) {
+    acct.profile.segments = d.map((x) => ({ artist: x.artistName, segment: x.segment }));
+  } else if (/^TasteProfile\.json$/i.test(name) && d?.tasteProfile) {
+    acct.profile.taste = String(d.tasteProfile.musicalIdentity || '').replace(/\*\*/g, '');
+  } else if (/^YourSoundCapsule\.json$/i.test(name) && d?.highlights) {
+    acct.profile.recaps = d.highlights.filter((h) => h.monthlyRecapHighlight).map((h) => ({ month: h.date, artists: h.monthlyRecapHighlight.topArtists, tracks: h.monthlyRecapHighlight.topTracks }));
+  } else { acct.skipped.push(name); return; }
+  acct.used.push(name);
+}
+
+/** Keep the history (so songs added later get their plays too) and fold it into Da Barre's plays, last played and history. */
+export function saveAccountData(acct) {
+  const sd = (lib.db.spotifyData ||= { plays: {}, applied: {}, artists: {}, profile: {} });
+  for (const [k, x] of Object.entries(acct.plays)) {
+    const y = sd.plays[k];
+    if (!y) sd.plays[k] = { ...x };
+    else { y.n = Math.max(y.n, x.n); y.ms = Math.max(y.ms, x.ms); y.last = Math.max(y.last, x.last); }   // re-importing the same export doesn't double up
+  }
+  for (const [k, x] of Object.entries(acct.artists)) { const y = sd.artists[k]; if (!y || x.ms > y.ms) sd.artists[k] = x; }
+  sd.days ||= {}; for (const [k, x] of Object.entries(acct.days)) if (!sd.days[k] || x.s > sd.days[k].s) sd.days[k] = { s: Math.round(x.s), h: x.h.map(Math.round) };
+  Object.assign(sd.profile, acct.profile);
+  sd.importedAt = Date.now(); sd.streams = Math.max(sd.streams || 0, acct.streams); sd.ms = Math.max(sd.ms || 0, acct.ms);
+  return applyAccountData();
+}
+/** Give matched songs their Spotify plays (once), last-played dates and a place in Recently played. */
+export function applyAccountData() {
+  const sd = lib.db.spotifyData; if (!sd?.plays) return { songs: 0, plays: 0 };
+  const idx = new Map();
+  for (const [id, t] of Object.entries(lib.db.tracks)) { const k = hkey(t.title, t.artist); if (!idx.has(k)) idx.set(k, id); }
+  let songs = 0, plays = 0; const touched = [];
+  for (const [k, x] of Object.entries(sd.plays)) {
+    const id = idx.get(k); if (!id) continue;
+    const add = x.n - (sd.applied[k] || 0);
+    if (add > 0) { lib.db.plays[id] = (lib.db.plays[id] || 0) + add; plays += add; sd.applied[k] = x.n; songs++; }
+    if (x.last && x.last > (lib.db.last[id] || 0)) { lib.db.last[id] = x.last; touched.push(id); }
+  }
+  if (touched.length) {
+    const all = [...new Set([...lib.db.history, ...touched])].sort((a, b) => (lib.db.last[b] || 0) - (lib.db.last[a] || 0));
+    lib.db.history = all.slice(0, 300);
+  }
+  if (songs || touched.length) { lib.save(); lib.emit('plays'); }
+  return { songs, plays };
+}
+export const spotifyTopArtists = (n = 20) => Object.values(lib.db.spotifyData?.artists || {}).sort((a, b) => b.ms - a.ms).slice(0, n);
 
 // =====================================================================
 // Matching engine
@@ -388,9 +470,9 @@ function reviewEl(l, onChange, tabInit = null) {
 // =====================================================================
 // The wizard
 // =====================================================================
-export function openSpotifyImport() {
+export function openSpotifyImport(startStep = 1) {
   if (!Object.keys(lib.db.tracks).length) { toast(app.isDesktop ? 'Add your music folder first so Da Barre can match songs' : 'Import your songs first so Da Barre can match them'); }
-  const W = { step: 1, lists: [], sel: 0, poll: null, found: [], seen: new Set() };
+  const W = { step: startStep, lists: [], sel: 0, poll: null, found: [], seen: new Set() };
   if (app.isDesktop && app.P.crateLink) app.P.crateLink().then((c) => { if (c?.zip) { W.crate = c; if (W.step === 1) render(); } });
   const m = modal('<div class="sp-wiz"></div>');
   m.classList.add('wide');
@@ -417,7 +499,7 @@ export function openSpotifyImport() {
       </div>
       <div class="row"><button class="pill" data-skip>I already have the files</button><button class="pill solid" data-next>Next ${ico('fwd')}</button></div>`;
     if (W.step === 2) return `
-      <div class="sp-drop" data-drop>${ico('import')}<b>Drop your Exportify .zip or .csv files here</b><small>Multiple files are fine — each CSV becomes a playlist</small><button class="pill solid" data-pickfiles>Choose files…</button></div>
+      <div class="sp-drop" data-drop>${ico('import')}<b>Drop your Exportify files or your Spotify data .zip here</b><small>Exportify CSVs become playlists. Spotify's "Download your data" zip (or its unzipped folder) brings in your listening history, Liked Songs and playlists; files Da Barre doesn't use are skipped.</small><div class="row" style="justify-content:center"><button class="pill solid" data-pickfiles>Choose files…</button><button class="pill" data-pickdir>Choose folder…</button></div></div>
       ${app.isDesktop ? `<div class="sp-found"><div class="q-h">Found in Downloads <small class="sp-watch"><span class="spin"></span>watching for new exports</small></div><div class="sp-found-list">${W.found.length ? W.found.map((f, i) => `<div class="qrow" data-found="${i}"><div class="th">${ico(/\.zip$/i.test(f.name) ? 'layers' : 'list')}</div><div class="tt"><b>${esc(f.name)}</b><small>${agoShort(f.mtime)} • ${(f.size / 1024).toFixed(0)} KB</small></div><button class="pill solid">Use this</button></div>`).join('') : '<p style="opacity:.6;margin:6px">No recent CSV or ZIP files yet. Finish the export and it’ll pop up here.</p>'}</div></div>` : ''}
       <div class="row"><button class="pill" data-back>${ico('back')}Back</button></div>`;
     if (W.step === 3) {
@@ -456,7 +538,12 @@ export function openSpotifyImport() {
     root.querySelector('.sp-body').innerHTML = `<div class="sp-loading"><span class="spin"></span><b>Reading export…</b><div class="sp-prog"><i></i></div><small></small></div>`;
     let lists;
     try { lists = await loadExports(files); } catch (e) { toast('Could not read that file: ' + e.message); render(); return; }
-    if (!lists.length) { toast("That doesn't look like an Exportify export"); render(); return; }
+    if (lists.account) {
+      W.account = lists.account;
+      const r = saveAccountData(lists.account);
+      toast(`Spotify data: ${lists.account.streams.toLocaleString()} plays read • ${r.songs.toLocaleString()} of your songs got their play counts${lists.account.skipped.length ? ` • skipped ${lists.account.skipped.length} file${lists.account.skipped.length > 1 ? 's' : ''} Da Barre doesn't use` : ''}`, 6000);
+    }
+    if (!lists.length) { if (lists.account) { stop(); closeLayer(); return; } toast("That doesn't look like an Exportify export or Spotify data"); render(); return; }
     lists.forEach((x) => { x.include = true; x.isLiked = /^liked songs$/i.test(x.name); });
     const prog = root.querySelector('.sp-prog i'), lab = root.querySelector('.sp-loading small'), b = root.querySelector('.sp-loading b');
     b.textContent = `Matching ${lists.length} playlist${lists.length > 1 ? 's' : ''} against ${Object.keys(lib.db.tracks).length.toLocaleString()} songs…`;
@@ -482,7 +569,8 @@ export function openSpotifyImport() {
     q('[data-back]')?.addEventListener('click', () => { W.step = W.step === 3 ? 2 : W.step - 1; if (W.step === 2) startPoll(); render(); });
     if (W.step === 1) q('[data-next]').onclick = () => { W.step = 2; W.started ||= Date.now() - 5 * 60000; startPoll(); render(); };
     if (W.step === 2) {
-      q('[data-pickfiles]').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.accept = '.csv,.zip,text/csv,application/zip'; i.onchange = () => i.files.length && loadFiles([...i.files]); i.click(); };
+      q('[data-pickfiles]').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.accept = '.csv,.zip,.json,text/csv,application/zip,application/json'; i.onchange = () => i.files.length && loadFiles([...i.files]); i.click(); };
+      q('[data-pickdir]').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.webkitdirectory = true; i.onchange = () => i.files.length && loadFiles([...i.files].filter((f) => /\.(json|csv)$/i.test(f.name))); i.click(); };
       const dz = q('[data-drop]');
       dz.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); dz.classList.add('over'); });
       dz.addEventListener('dragleave', () => dz.classList.remove('over'));
@@ -517,6 +605,7 @@ export function openSpotifyImport() {
     }
   };
   const startPoll = () => { stop(); if (app.isDesktop) { poll(); W.poll = setInterval(poll, 2000); } };
+  if (W.step === 2) startPoll();
   render();
 }
 

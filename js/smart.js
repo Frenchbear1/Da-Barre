@@ -4,6 +4,7 @@ import { lib, primaryArtist } from './library.js';
 import { player } from './player.js';
 import { app, ico, coverImg, go, hydrate, refresh } from './core.js';
 import { h, esc, norm, fmtLong } from './util.js';
+import { normTitle as normT } from './spotify.js';
 
 const DAY = 86400000;
 const T = (id) => lib.db.tracks[id];
@@ -14,7 +15,7 @@ function shuffleWith(arr, rnd) { const a = arr.slice(); for (let i = a.length - 
 const artistOf = (t) => norm(primaryArtist(t.artist) || t.albumArtist || '');
 
 let cache = null;
-lib.on?.((e) => { if (e === 'index' || e === 'liked') cache = null; });
+lib.on?.((e) => { if (e === 'index' || e === 'liked' || e === 'plays') cache = null; });
 player.on?.((e) => { if (e === 'played') cache = null; });
 
 export function mixes() {
@@ -34,6 +35,9 @@ export function mixes() {
     artistPlays.set(a, (artistPlays.get(a) || 0) + (plays[t.id] || 0) + (liked[t.id] ? 3 : 0));
     const g = norm(t.genre); if (g) { if (!byGenre.has(g)) byGenre.set(g, []); byGenre.get(g).push(t.id); }
   }
+  // Spotify listening (from an imported "Download your data" export) counts toward the artists you play: an hour ≈ 6 plays
+  const sp = lib.db.spotifyData?.artists || {};
+  for (const [a, x] of Object.entries(sp)) if (byArtist.has(a)) artistPlays.set(a, (artistPlays.get(a) || 0) + Math.round(x.ms / 600000));
   const seeds = [...artistPlays.entries()].filter((e) => e[1] > 0).sort((a, b) => b[1] - a[1]).map((e) => e[0]);
   const used = new Set();
   for (let m = 0; m < 4 && seeds.length; m++) {
@@ -51,6 +55,16 @@ export function mixes() {
     const ids = shuffleWith(pool, rnd).slice(0, 50);
     const names = [lead, ...friends].map((a) => (byArtist.get(a)?.[0] && primaryArtist(T(byArtist.get(a)[0]).artist)) || a).slice(0, 3);
     out.push({ key: 'daily' + (m + 1), name: 'Daily Mix ' + (m + 1), desc: names.join(', ') + (friends.length > 2 ? ' and more' : ''), ids, hue: (m * 77 + 260) % 360 });
+  }
+
+  // Your Spotify top songs: the most-streamed songs in your Spotify history that you have here
+  const spPlays = lib.db.spotifyData?.plays;
+  if (spPlays) {
+    const k = (t) => normT(t.title) + '|' + norm(String(t.artist || '').split(/,|&| feat\.? | x /i)[0]).trim();
+    const idx = new Map(); for (const t of all) { const kk = k(t); if (!idx.has(kk)) idx.set(kk, t.id); }
+    const top = Object.entries(spPlays).filter(([, x]) => x.n >= 2).sort((a, b) => b[1].n - a[1].n).map(([kk]) => idx.get(kk)).filter(Boolean);
+    const ids = [...new Set(top)].slice(0, 60);
+    if (ids.length >= 8) out.push({ key: 'spotify-top', name: 'Your Spotify Top Songs', desc: 'What you streamed most on Spotify', ids, hue: 140 });
   }
 
   // Forgotten favorites: songs you loved that haven't come up in a while
@@ -110,7 +124,14 @@ export function mixesRow() {
 const dayKey = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const mins = (s) => Math.round((s || 0) / 60);
 export function renderStats() {
-  const st = lib.db.stats || { days: {}, artists: {}, tracks: {} };
+  const st0 = lib.db.stats || { days: {}, artists: {}, tracks: {} };
+  // listening from an imported Spotify export is added in (minutes, hours and artists)
+  const sp = lib.db.spotifyData;
+  const st = sp?.days ? { ...st0, days: { ...st0.days }, artists: { ...st0.artists } } : st0;
+  if (sp?.days) {
+    for (const [k, x] of Object.entries(sp.days)) { const a = st.days[k]; st.days[k] = a ? { s: a.s + x.s, h: (a.h || new Array(24).fill(0)).map((v, i) => v + (x.h[i] || 0)) } : x; }
+    for (const x of Object.values(sp.artists || {})) st.artists[x.name] = (st.artists[x.name] || 0) + x.ms / 1000;
+  }
   const el = h('<div class="page stats"></div>');
   const range = app.S.statsRange || 30;
   const days = []; const now = new Date();
@@ -149,7 +170,12 @@ export function renderStats() {
       <div class="st-n"><b>${Object.keys(lib.db.liked || {}).length.toLocaleString()}</b><span>liked</span></div>
       <div class="st-n"><b>${mins(allTime).toLocaleString()}</b><span>minutes all time</span></div>
     </div>
-    <p class="st-note">Counted on this device${since ? ` since ${since}` : ''}. Only time you actually hear counts, not skipped or seeked-past parts.</p>`;
+    ${sp ? `<div class="sec"><h2>From Spotify</h2></div><div class="st-big small">
+      <div class="st-n"><b>${(sp.streams || 0).toLocaleString()}</b><span>streams imported</span></div>
+      <div class="st-n"><b>${Math.round((sp.ms || 0) / 3.6e6).toLocaleString()}</b><span>hours on Spotify</span></div>
+      <div class="st-n"><b>${Object.keys(sp.plays || {}).length.toLocaleString()}</b><span>different songs</span></div>
+    </div>${sp.profile?.taste ? `<p class="st-note">${esc(sp.profile.taste)}</p>` : ''}` : ''}
+    <p class="st-note">Counted on this device${since ? ` since ${since}` : ''}${sp ? ', plus your imported Spotify history' : ''}. Only time you actually hear counts, not skipped or seeked-past parts.</p>`;
   el.addEventListener('click', (e) => {
     const r = e.target.closest('[data-r]'); if (r) { app.S.statsRange = +r.dataset.r; app.saveS(); refresh(); return; }
     const a = e.target.closest('[data-artist]'); if (a) { go('artist', { key: a.dataset.artist }); return; }
