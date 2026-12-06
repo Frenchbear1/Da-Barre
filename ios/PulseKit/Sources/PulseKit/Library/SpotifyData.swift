@@ -26,11 +26,14 @@ public struct SpotifyData: Codable, Sendable {
 public enum SpotifyDataImporter {
     public struct Result: Sendable {
         public var streams = 0, songsWithPlays = 0, plays = 0, liked = 0, playlists = 0, playlistSongs = 0, missing = 0
+        /// Totals, whether or not they changed anything this time (re-imports change nothing new).
+        public var historySongs = 0, historyFound = 0, likedTotal = 0, likedFound = 0, playlistTotal = 0
         public var used: [String] = [], skipped: [String] = []
+        public var notFoundLiked: [String] = []
         public var summary: String {
             var parts: [String] = []
-            if streams > 0 { parts.append("\(streams.formatted()) plays read · \(songsWithPlays.formatted()) of your songs updated") }
-            if liked > 0 { parts.append("\(liked.formatted()) liked") }
+            if streams > 0 { parts.append("\(historyFound.formatted()) of \(historySongs.formatted()) played songs found") }
+            if likedTotal > 0 { parts.append("\(likedFound.formatted()) of \(likedTotal.formatted()) liked songs found") }
             if playlists > 0 { parts.append("\(playlists) playlist\(playlists == 1 ? "" : "s")") }
             if !skipped.isEmpty { parts.append("skipped \(skipped.count) file\(skipped.count == 1 ? "" : "s") Da Barre doesn't use") }
             return parts.isEmpty ? "Nothing Da Barre uses was in there" : parts.joined(separator: " · ")
@@ -179,19 +182,25 @@ public enum SpotifyDataImporter {
         store.importedAt = Date()
 
         let idx = index(library)
-        let (songs, plays) = apply(&store, to: library, idx: idx)
+        let (songs, plays, found) = apply(&store, to: library, idx: idx)
         res.songsWithPlays = songs; res.plays = plays
+        res.historySongs = parsed.data.plays.count; res.historyFound = found
         store.save()
 
         library.mutate { db in
-            for t in parsed.liked {
-                guard let id = idx[key(t.title, t.artist)], db.liked[id] == nil else { continue }
-                db.liked[id] = Date(); res.liked += 1
+            res.likedTotal = parsed.liked.count
+            // Spotify lists Liked Songs newest first: keep that order in Da Barre's Liked Songs
+            let base = Date()
+            for (i, t) in parsed.liked.enumerated() {
+                guard let id = idx.find(t.title, t.artist) else { res.notFoundLiked.append("\(t.title) — \(t.artist)"); continue }
+                res.likedFound += 1
+                if db.liked[id] == nil { db.liked[id] = base.addingTimeInterval(-Double(i)); res.liked += 1 }
             }
             guard !parsed.playlists.isEmpty else { return }
             let folderID = db.folders.values.first { $0.name == "Spotify" && $0.parentID == nil }?.id ?? db.createFolder(named: "Spotify").id
             for (name, tracks) in parsed.playlists {
-                let ids = tracks.compactMap { idx[key($0.title, $0.artist)] }
+                let ids = tracks.compactMap { idx.find($0.title, $0.artist) }
+                res.playlistTotal += tracks.count
                 res.missing += tracks.count - ids.count
                 guard !ids.isEmpty else { continue }
                 if let existing = db.playlists.values.first(where: { $0.name == name && $0.parentID == folderID }) {
@@ -210,32 +219,71 @@ public enum SpotifyDataImporter {
     @MainActor
     public static func reapply(_ library: LibraryStore) {
         guard var store = SpotifyData.load() else { return }
-        let (songs, _) = apply(&store, to: library, idx: index(library))
+        let (songs, _, _) = apply(&store, to: library, idx: index(library))
         if songs > 0 { store.save() }
     }
 
+    /// Finds library songs for Spotify's title + artist: exact, then cleaned-up titles ("(Official Video)", "feat."…),
+    /// then any credited artist, then the title alone when only one song in the library has it.
+    struct Index {
+        var byKey: [String: SongID] = [:]
+        struct Hit { var id: SongID; var artist: String }
+        var byTitle: [String: Hit?] = [:]   // nil value = more than one song has this title
+        subscript(_ k: String) -> SongID? { byKey[k] }
+        static func titleKeys(_ t: String) -> [String] { Array(Set(OnlineLyrics.titleVariants(t).map { TextNormalizer.norm($0) }.filter { !$0.isEmpty })) }
+        static func artistKeys(_ a: String) -> [String] {
+            var out = [TextNormalizer.norm(TextNormalizer.primaryArtist(a))]
+            for v in OnlineLyrics.artistVariants(a) { let n = TextNormalizer.norm(v); if !n.isEmpty, !out.contains(n) { out.append(n) } }
+            return out
+        }
+        func find(_ title: String, _ artist: String) -> SongID? {
+            if let id = byKey[key(title, artist)] { return id }
+            let ts = Self.titleKeys(title)
+            for t in ts { for a in Self.artistKeys(artist) { if let id = byKey[t + "|" + a] { return id } } }
+            // title alone: only if it's unique here and the artists overlap (e.g. "Hillsong Young & Free - Topic"),
+            // or the file has no artist tag
+            let a = TextNormalizer.norm(TextNormalizer.primaryArtist(artist))
+            let first = a.split(separator: " ").first.map(String.init) ?? a
+            for t in ts {
+                guard let hit = byTitle[t], let h = hit else { continue }
+                let fa = h.artist.replacingOccurrences(of: " ", with: ""), sa = a.replacingOccurrences(of: " ", with: "")
+                if h.artist.isEmpty || h.artist == "unknown artist" || (first.count >= 3 && h.artist.contains(first)) || (!sa.isEmpty && (fa.contains(sa) || sa.contains(fa))) { return h.id }
+            }
+            return nil
+        }
+    }
+
     @MainActor
-    static func index(_ library: LibraryStore) -> [String: SongID] {
-        var idx: [String: SongID] = [:]
-        for s in library.db.songs.values { let k = key(s.title, s.displayArtist); if idx[k] == nil { idx[k] = s.id } }
+    static func index(_ library: LibraryStore) -> Index {
+        var idx = Index()
+        for s in library.db.songs.values {
+            let k = key(s.title, s.displayArtist); if idx.byKey[k] == nil { idx.byKey[k] = s.id }
+            let ts = Index.titleKeys(s.title)
+            for t in ts {
+                for a in Index.artistKeys(s.displayArtist) where idx.byKey[t + "|" + a] == nil { idx.byKey[t + "|" + a] = s.id }
+                if let have = idx.byTitle[t] { if have?.id != s.id { idx.byTitle[t] = .some(nil) } }
+                else { idx.byTitle[t] = Index.Hit(id: s.id, artist: TextNormalizer.norm(s.artist)) }
+            }
+        }
         return idx
     }
 
     @MainActor
-    static func apply(_ store: inout SpotifyData, to library: LibraryStore, idx: [String: SongID]) -> (songs: Int, plays: Int) {
-        var songs = 0, plays = 0
+    static func apply(_ store: inout SpotifyData, to library: LibraryStore, idx: Index) -> (songs: Int, plays: Int, found: Int) {
+        var songs = 0, plays = 0, found = 0
         var touched: [SongID] = []
         var counts: [(SongID, Int, String, Int)] = []
         var lasts: [(SongID, Date)] = []
         for (k, x) in store.plays {
-            guard let id = idx[k] else { continue }
+            guard let id = idx.find(x.title, x.artist) else { continue }
+            found += 1
             let add = x.count - (store.applied[k] ?? 0)
             if add > 0 { counts.append((id, add, k, x.count)); plays += add; songs += 1 }
             if let l = x.last { lasts.append((id, l)) }
         }
         let current = library.db.lastPlayed
         lasts = lasts.filter { $0.1 > (current[$0.0] ?? .distantPast) }
-        guard !counts.isEmpty || !lasts.isEmpty else { return (0, 0) }
+        guard !counts.isEmpty || !lasts.isEmpty else { return (0, 0, found) }
         for c in counts { store.applied[c.2] = c.3 }
         library.mutate { db in
             for (id, add, _, _) in counts { db.playCounts[id, default: 0] += add }
@@ -245,7 +293,7 @@ public enum SpotifyDataImporter {
                 db.history = Array(all.sorted { (db.lastPlayed[$0] ?? .distantPast) > (db.lastPlayed[$1] ?? .distantPast) }.prefix(300))
             }
         }
-        return (songs, plays)
+        return (songs, plays, found)
     }
 }
 #endif

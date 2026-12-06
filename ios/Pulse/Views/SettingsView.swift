@@ -13,6 +13,8 @@ struct SettingsView: View {
     @State private var lastImporter: Importer = .folder
     @State private var showSound = false
     @AppStorage("spotify.streams") private var spotifyStreams = 0
+    @State private var spotifyResult: SpotifyDataImporter.Result?
+    @State private var showSpotifyResult = false
     /// Car stereos play a little behind the phone; CarPlay lyrics are shown this much later.
     @AppStorage("carplay.lyricsDelay") private var carLyricsDelay: Double = 0
     /// Lyrics widget (Home Screen, StandBy, CarPlay Dashboard): its own timing, separate from the CarPlay Lyrics screen.
@@ -100,6 +102,7 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
         if importing {
             form
+                .sheet(isPresented: $showSpotifyResult) { if let r = spotifyResult { SpotifyImportResultView(result: r) } }
                 .fileImporter(isPresented: Binding(get: { importer != nil }, set: { if !$0 { importer = nil } }),
                       allowedContentTypes: (importer ?? lastImporter).types,
                       allowsMultipleSelection: (importer ?? lastImporter) == .folder || (importer ?? lastImporter) == .songs) { r in
@@ -113,7 +116,7 @@ struct SettingsView: View {
                 guard let url = urls.first else { return }
                 ui.toast = "Reading your Spotify data…"
                 Task {
-                    do { let r = try await SpotifyDataImporter.importData(from: url, into: library); spotifyStreams = max(spotifyStreams, r.streams); ui.toast = "Spotify: " + r.summary }
+                    do { let r = try await SpotifyDataImporter.importData(from: url, into: library); spotifyStreams = max(spotifyStreams, r.streams); ui.toast = nil; spotifyResult = r; showSpotifyResult = true }
                     catch { ui.toast = error.localizedDescription }
                 }
             case .backup:
@@ -508,5 +511,55 @@ struct LyricTimingControl: View {
     private func nudge(_ label: String, _ d: Double) -> some View {
         Button(label) { value = ((value + d) * 100).rounded() / 100 }
             .buttonStyle(.bordered).controlSize(.small).monospacedDigit()
+    }
+}
+
+
+/// What a Spotify data import found and changed.
+struct SpotifyImportResultView: View {
+    let result: SpotifyDataImporter.Result
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    row("Plays read", "\(result.streams.formatted())")
+                    row("Played songs found in your library", "\(result.historyFound.formatted()) of \(result.historySongs.formatted())")
+                    row("Play counts added", result.plays > 0 ? "\(result.plays.formatted()) to \(result.songsWithPlays.formatted()) songs" : "None new (already added)")
+                } header: { Text("Listening history") } footer: {
+                    Text("Only plays of 30 seconds or more count. Songs you add later get their plays on the next rescan.")
+                }
+                if result.likedTotal > 0 {
+                    Section {
+                        row("Liked songs found", "\(result.likedFound.formatted()) of \(result.likedTotal.formatted())")
+                        row("Newly liked", result.liked > 0 ? result.liked.formatted() : "None (already liked)")
+                    } header: { Text("Liked Songs") }
+                }
+                if result.playlistTotal > 0 {
+                    Section {
+                        row("Playlists", "\(result.playlists) in the Spotify folder")
+                        row("Songs found", "\((result.playlistTotal - result.missing).formatted()) of \(result.playlistTotal.formatted())")
+                    } header: { Text("Playlists") }
+                }
+                if !result.notFoundLiked.isEmpty {
+                    Section {
+                        ForEach(result.notFoundLiked.prefix(100), id: \.self) { Text($0).font(.callout) }
+                        if result.notFoundLiked.count > 100 { Text("and \(result.notFoundLiked.count - 100) more").foregroundStyle(.secondary) }
+                    } header: { Text("Liked songs not in your library") }
+                }
+                Section {
+                    ForEach(result.used, id: \.self) { Label($0, systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                    ForEach(result.skipped, id: \.self) { Label($0, systemImage: "minus.circle").foregroundStyle(.secondary) }
+                } header: { Text("Files") } footer: {
+                    Text("Skipped files hold ads info, chats, podcasts, search history and similar things that don't apply to your music.")
+                }
+            }
+            .navigationTitle("Spotify import")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+    private func row(_ l: String, _ v: String) -> some View {
+        HStack { Text(l); Spacer(); Text(v).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
     }
 }

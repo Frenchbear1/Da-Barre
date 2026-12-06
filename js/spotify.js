@@ -161,11 +161,21 @@ export function saveAccountData(acct) {
 /** Give matched songs their Spotify plays (once), last-played dates and a place in Recently played. */
 export function applyAccountData() {
   const sd = lib.db.spotifyData; if (!sd?.plays) return { songs: 0, plays: 0 };
-  const idx = new Map();
-  for (const [id, t] of Object.entries(lib.db.tracks)) { const k = hkey(t.title, t.artist); if (!idx.has(k)) idx.set(k, id); }
+  const idx = new Map(), byTitle = new Map();
+  for (const [id, t] of Object.entries(lib.db.tracks)) {
+    const k = hkey(t.title, t.artist); if (!idx.has(k)) idx.set(k, id);
+    const nt = normTitle(t.title); byTitle.set(nt, byTitle.has(nt) ? null : { id, a: norm(t.artist || '').replace(/\s/g, '') });
+  }
+  // exact title + artist, else a title only one song has, when the artists overlap (e.g. "Artist - Topic") or the file has none
+  const find = (k, x) => {
+    const id = idx.get(k); if (id) return id;
+    const h = byTitle.get(normTitle(x.t)); if (!h) return null;
+    const a = norm(x.a).replace(/\s/g, '');
+    return !h.a || h.a === 'unknownartist' || h.a.includes(a) || a.includes(h.a) ? h.id : null;
+  };
   let songs = 0, plays = 0; const touched = [];
   for (const [k, x] of Object.entries(sd.plays)) {
-    const id = idx.get(k); if (!id) continue;
+    const id = find(k, x); if (!id) continue;
     const add = x.n - (sd.applied[k] || 0);
     if (add > 0) { lib.db.plays[id] = (lib.db.plays[id] || 0) + add; plays += add; sd.applied[k] = x.n; songs++; }
     if (x.last && x.last > (lib.db.last[id] || 0)) { lib.db.last[id] = x.last; touched.push(id); }

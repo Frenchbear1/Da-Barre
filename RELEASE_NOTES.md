@@ -1,2 +1,2 @@
-- Import your Spotify data: drop in the zip from Spotify's "Download your data" (or the unzipped folder) under Settings › Library. Your listening history becomes play counts, Recently played and Your stats; Liked Songs and playlists come in too. Files Da Barre doesn't use are skipped.
-- Made for you now leans on your Spotify listening, with a new "Your Spotify Top Songs" mix.
+- Spotify data import matches more of your songs (cleans up titles like "(Official Video)", checks every credited artist).
+- After importing on iPhone/iPad you get a breakdown of what was found, what changed and which files were skipped.
