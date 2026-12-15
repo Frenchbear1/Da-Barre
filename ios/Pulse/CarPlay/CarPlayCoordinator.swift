@@ -25,6 +25,11 @@ final class CarPlayCoordinator: NSObject {
     private let lyricsScreen = CarPlayLyrics()
     /// Settings > CarPlay > Browse layout. "covers" shows playlists/albums as horizontal rows of cover art.
     private var coversLayout: Bool { UserDefaults.standard.string(forKey: "carplay.layout") == "covers" }
+    /// Covers layout, folders: "rows" = one row per folder you page through with ‹ ›; "levels" = just the
+    /// folder covers, tap one to see what's inside.
+    private var folderLevels: Bool { UserDefaults.standard.string(forKey: "carplay.folders") == "levels" }
+    /// Which page each folder row is on (rows mode).
+    private var rowPage: [String: Int] = [:]
     /// Compact: one line per row, no pictures (fits the most on the car's screen).
     private var compactLayout: Bool { UserDefaults.standard.string(forKey: "carplay.layout") == "compact" }
 
@@ -38,7 +43,7 @@ final class CarPlayCoordinator: NSObject {
     private var session: CPSessionConfiguration?
     /// Player for videos started from CarPlay (kept alive here; AirPlay carries it to the car screen).
     private var carVideo: AVPlayer?
-    private var lastLayout = UserDefaults.standard.string(forKey: "carplay.layout")
+    private var lastLayout: String? = (UserDefaults.standard.string(forKey: "carplay.layout") ?? "") + "|" + (UserDefaults.standard.string(forKey: "carplay.folders") ?? "")
 
     private var services: AppServices { .shared }
     private var library: LibraryStore { services.library }
@@ -68,7 +73,7 @@ final class CarPlayCoordinator: NSObject {
         defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let now = UserDefaults.standard.string(forKey: "carplay.layout")
+                let now = (UserDefaults.standard.string(forKey: "carplay.layout") ?? "") + "|" + (UserDefaults.standard.string(forKey: "carplay.folders") ?? "")
                 guard now != self.lastLayout else { return }   // ignore every other setting
                 self.lastLayout = now
                 self.scheduleRefresh()
@@ -195,7 +200,13 @@ final class CarPlayCoordinator: NSObject {
         let ids = library.db.songIDs(in: item)
         let source = PlaybackSource(kind: item.isFolder ? .folder : .playlist, label: name, reference: item.rawID)
         let t: CPListTemplate
-        if item.isFolder {
+        if item.isFolder && coversLayout {
+            // covers inside the folder too: Play / Shuffle / Mix, then its playlists (and subfolders) as cover rows
+            let kids = library.db.children(of: item.rawID).compactMap(cover(for:))
+            var sections = [CPListSection(items: ids.isEmpty ? [] : playShuffleRows(ids, source: source))]
+            if !kids.isEmpty { sections.append(CPListSection(items: coverRows("Inside \(name)", kids), header: nil, sectionIndexTitle: nil)) }
+            t = CPListTemplate(title: name, sections: sections)
+        } else if item.isFolder {
             t = CPListTemplate(title: name, sections: [CPListSection(items: (ids.isEmpty ? [] : playShuffleRows(ids, source: source)) + folderItems(in: item.rawID))])
         } else {
             t = trackList(title: name, ids: ids, source: source)
@@ -232,18 +243,75 @@ final class CarPlayCoordinator: NSObject {
         return Cover(name: name, image: img) { [weak self] in self?.openItem(item) }
     }
 
-    /// Playlists tab in cover mode: a row of top-level playlists, then one row per folder with what's inside it.
+    /// Playlists tab in cover mode.
+    ///  - rows (default): top-level playlists, then ONE row per folder; ‹ › tiles page through a long folder.
+    ///  - levels: top-level playlists, then the folders as covers; tap a folder to see inside (Back returns).
     private func playlistCoverSections() -> [CPListSection] {
         let top = library.db.children(of: nil)
         var sections: [CPListSection] = []
         let loose = top.filter { !$0.isFolder }.compactMap(cover(for:))
-        if !loose.isEmpty { sections.append(CPListSection(items: coverRows("Playlists", loose), header: nil, sectionIndexTitle: nil)) }
+        if folderLevels {
+            if !loose.isEmpty { sections.append(CPListSection(items: coverRows("Playlists", loose), header: nil, sectionIndexTitle: nil)) }
+            let folders = top.filter(\.isFolder).compactMap(cover(for:))
+            if !folders.isEmpty { sections.append(CPListSection(items: coverRows("Folders", folders), header: nil, sectionIndexTitle: nil)) }
+            return sections
+        }
+        if !loose.isEmpty { sections.append(CPListSection(items: [pagedRow("Playlists", loose, key: "")], header: nil, sectionIndexTitle: nil)) }
         for folder in top where folder.isFolder {
             let kids = library.db.children(of: folder.rawID).compactMap(cover(for:))
             guard !kids.isEmpty else { continue }
-            sections.append(CPListSection(items: coverRows(library.db.name(of: folder), kids), header: nil, sectionIndexTitle: nil))
+            sections.append(CPListSection(items: [pagedRow(library.db.name(of: folder), kids, key: folder.rawID)], header: nil, sectionIndexTitle: nil))
         }
         return sections
+    }
+
+    /// One row of covers. If they don't fit, the last tile is › (next set) and, after the first set, the
+    /// first tile is ‹ (previous set); the row's title shows which set you're on.
+    private func pagedRow(_ title: String, _ covers: [Cover], key: String) -> CPListImageRowItem {
+        let per = max(3, min(8, Int(CPMaximumNumberOfGridImages)))
+        // split into pages: first = per-1 covers + ›, middle = ‹ + per-2 + ›, last = ‹ + the rest
+        var pages: [Range<Int>] = []
+        if covers.count <= per { pages = [0..<covers.count] } else {
+            var i = 0
+            while i < covers.count {
+                let room = per - (pages.isEmpty ? 0 : 1)                       // minus ‹
+                let take = covers.count - i <= room ? covers.count - i : room - 1 // minus › if more follow
+                pages.append(i..<(i + take)); i += take
+            }
+        }
+        let p = min(rowPage[key] ?? 0, pages.count - 1)
+        let chunk = Array(covers[pages[p]])
+        var tiles: [Cover] = []
+        let go: (Int) -> Void = { [weak self] np in
+            guard let self else { return }
+            self.rowPage[key] = np
+            self.playlists.updateSections(self.playlistCoverSections())
+        }
+        if p > 0 { tiles.append(Cover(name: "Back", image: Self.arrowTile("chevron.left")) { go(p - 1) }) }
+        tiles += chunk
+        if p < pages.count - 1 { tiles.append(Cover(name: "More", image: Self.arrowTile("chevron.right")) { go(p + 1) }) }
+        let row = CPListImageRowItem(text: pages.count > 1 ? "\(title)  ·  \(p + 1)/\(pages.count)" : title, images: tiles.map(\.image), imageTitles: tiles.map(\.name))
+        row.listImageRowHandler = { _, index, done in
+            if tiles.indices.contains(index) { tiles[index].open() }
+            done()
+        }
+        return row
+    }
+
+    private static var arrowCache: [String: UIImage] = [:]
+    private static func arrowTile(_ symbol: String) -> UIImage {
+        if let i = arrowCache[symbol] { return i }
+        let size = CGSize(width: 180, height: 180)
+        let img = UIGraphicsImageRenderer(size: size).image { ctx in
+            UIColor(white: 0.22, alpha: 1).setFill()
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 28).fill()
+            let cfg = UIImage.SymbolConfiguration(pointSize: 64, weight: .bold)
+            if let s = UIImage(systemName: symbol, withConfiguration: cfg)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
+                s.draw(in: CGRect(x: (size.width - s.size.width) / 2, y: (size.height - s.size.height) / 2, width: s.size.width, height: s.size.height))
+            }
+        }
+        arrowCache[symbol] = img
+        return img
     }
 
     /// Slim "Play" and "Shuffle" rows at the top of a song list (the songs follow right under).
@@ -428,7 +496,8 @@ final class CarPlayCoordinator: NSObject {
     private func confirmHide() {
         guard let ic = interface, let song = player.currentSong else { return }
         let alert = CPAlertTemplate(titleVariants: ["Hide “\(song.title)”?", "Hide this song?"], actions: [
-            CPAlertAction(title: "Hide", style: .destructive) { [weak self] _ in
+            // .default, not .destructive: some cars drop destructive actions, leaving only Cancel
+            CPAlertAction(title: "Hide song", style: .default) { [weak self] _ in
                 ic.dismissTemplate(animated: true, completion: nil)
                 AppServices.shared.hide(song.id)
                 self?.updateNowPlayingButtons()
@@ -437,6 +506,10 @@ final class CarPlayCoordinator: NSObject {
         ])
         ic.presentTemplate(alert, animated: true, completion: nil)
     }
+
+    /// The car's full Now Playing screen is up. Changing the artist line there makes CarPlay redraw the
+    /// player buttons (the shuffle / repeat highlight flashes), so lyrics stay off the card while it shows.
+    var nowPlayingOnScreen: Bool { interface?.topTemplate === CPNowPlayingTemplate.shared }
 
     private func showLyrics() {
         guard let ic = interface, ic.topTemplate !== lyricsScreen.template else { return }

@@ -15,6 +15,8 @@ final class WatchPlayer {
     private(set) var isPlaying = false
     private(set) var playlistName: String?
     private(set) var accentHex = AccentPalette.defaultHex
+    /// Shown on the player when the watch couldn't get an audio route (no headphones connected to it).
+    private(set) var notice: String?
     private(set) var playlistID: String?
     var repeatMode: RepeatMode = .off
     func cycleRepeat() { repeatMode = repeatMode.next }
@@ -47,13 +49,28 @@ final class WatchPlayer {
         accentHex = manifest.accentHex
         WatchSessionManager.shared.device = .watch
         registerRemoteCommands()
-        // watchOS routes long-form audio to Bluetooth; activating may show the system route picker.
+        activate { [weak self] in self?.load(autoplay: true) }
+    }
+
+    /// watchOS routes long-form audio to Bluetooth; activating may show the system route picker. AirPods
+    /// that were just on the iPhone can take a moment to move over, so a failed activation is retried
+    /// once before telling you what's wrong (instead of silently not playing).
+    private func activate(retry: Bool = true, then: @escaping @MainActor () -> Void) {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, policy: .longFormAudio)
+        notice = nil
         session.activate(options: []) { [weak self] ok, _ in
             Task { @MainActor in
-                guard ok, let self else { return }
-                self.load(autoplay: true)
+                guard let self else { return }
+                if ok { self.notice = nil; then(); return }
+                if retry {
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    self.activate(retry: false, then: then)
+                } else {
+                    self.isPlaying = false
+                    self.notice = "Connect AirPods or headphones to this watch, then press play"
+                    self.publish()
+                }
             }
         }
     }
@@ -95,8 +112,11 @@ final class WatchPlayer {
 
     func resume() {
         guard current != nil else { return }
-        if player.currentItem == nil { load(autoplay: true); return }
-        player.play(); isPlaying = true; publish()
+        activate { [weak self] in
+            guard let self else { return }
+            if self.player.currentItem == nil { self.load(autoplay: true); return }
+            self.player.play(); self.isPlaying = true; self.publish()
+        }
     }
 
     func pause() { player.pause(); isPlaying = false; publish() }

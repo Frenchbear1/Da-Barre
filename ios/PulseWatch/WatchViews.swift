@@ -110,6 +110,12 @@ struct NowPlayingPage: View {
                 CrownVolume(local: player.isActive, tint: watchAccent)
             }
         }
+        .overlay(alignment: .top) {
+            if player.isActive, let n = player.notice {
+                Label(n, systemImage: "airpods").font(.system(size: 12, weight: .semibold)).multilineTextAlignment(.center)
+                    .padding(8).background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 10)).padding(.horizontal, 6)
+            }
+        }
         .onAppear { loadArt() }
         .onChange(of: player.current?.id) { _, _ in loadArt() }
     }
@@ -427,7 +433,7 @@ struct LibraryView: View {
     private var prefs: WatchPrefs { session.prefs }
     private var tab: WatchTab { WatchTab.from(tabRaw) }
     private var tabs: [WatchTab] { prefs.tabOrder.compactMap { WatchTab(rawValue: $0) } }
-    private var online: Bool { session.isReachable }
+    private var online: Bool { session.online }
 
     var body: some View {
         LibraryList(tabs: tabs, tab: tab, items: items, loading: loading, emptyText: emptyText, header: true,
@@ -442,13 +448,24 @@ struct LibraryView: View {
                     NavigationLink { WatchSettingsView() } label: { Image(systemName: "gearshape") }
                         .accessibilityLabel("Settings")
                 }
+                // Watch downloads only, even with the iPhone connected (plays here on the watch)
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Spacer()
+                    if session.isReachable || session.downloadsOnly {
+                        Button { session.downloadsOnly.toggle() } label: {
+                            Image(systemName: session.downloadsOnly ? "arrow.down.circle.fill" : "arrow.down.circle")
+                                .foregroundStyle(session.downloadsOnly ? watchAccent : .white)
+                        }
+                        .accessibilityLabel(session.downloadsOnly ? "Show iPhone library" : "Show watch downloads only")
+                    }
+                }
             }
             .navigationDestination(for: LibraryEntry.self) { PlaylistPage(entry: $0) }
             .navigationDestination(for: GroupRef.self) { GroupPage(ref: $0) }
             .navigationDestination(for: FolderRef.self) { FolderPage(folder: $0) }
             .onAppear { refresh() }
             .onChange(of: tabRaw) { _, _ in refresh() }
-            .onChange(of: session.isReachable) { _, _ in refresh() }
+            .onChange(of: session.online) { _, _ in refresh() }
     }
 
     private func refresh() {
@@ -555,13 +572,13 @@ struct LibraryList: View {
     private var list: some View {
         List {
             if header { tabsRow.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 2, trailing: 0)) }
-            if header && !session.isReachable { offlineNote.listRowBackground(Color.clear) }
+            if header && !session.online { offlineNote.listRowBackground(Color.clear) }
             if loading && items.isEmpty { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
             if !loading && items.isEmpty { empty }
             ForEach(items) { i in
                 link(i) { row(i) }
                     .swipeActions(edge: .trailing) {
-                        if i.kind == .song && session.isReachable {
+                        if i.kind == .song && session.online {
                             Button(role: .destructive) { session.send(.hideSong, value: i.id) } label: { Label("Hide", systemImage: "eye.slash") }
                         }
                     }
@@ -596,7 +613,7 @@ struct LibraryList: View {
         return ScrollView {
             VStack(spacing: 8) {
                 if header { tabsRow }
-                if header && !session.isReachable { offlineNote }
+                if header && !session.online { offlineNote }
                 if loading && items.isEmpty { ProgressView() }
                 if !loading && items.isEmpty { Text(emptyText).font(.footnote).foregroundStyle(.secondary) }
                 LazyVGrid(columns: cols, spacing: 8) {
@@ -666,7 +683,7 @@ struct LibraryList: View {
     }
 
     private var offlineNote: some View {
-        Label("iPhone not nearby: showing downloads", systemImage: "iphone.slash")
+        Label(session.downloadsOnly ? "Watch downloads only" : "iPhone not nearby: showing downloads", systemImage: session.downloadsOnly ? "applewatch" : "iphone.slash")
             .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
     }
 
@@ -693,7 +710,7 @@ struct LibraryList: View {
 
     /// Your library's top level (or one folder): Liked Songs first, then folders and playlists in your order.
     @MainActor static func libraryItems(session: WatchSessionManager, storage: WatchStorage, prefs: WatchPrefs, folder: String?) -> [WItem] {
-        let online = session.isReachable
+        let online = session.online
         var all = session.phonePlaylists
         // downloads the phone list doesn't show (away from the phone, or a playlist that's gone)
         for m in storage.manifests where !all.contains(where: { $0.id == m.id }) {
@@ -733,13 +750,13 @@ struct FolderPage: View {
                 // Every song in this folder (and the folders inside it), on the phone
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { session.playOnPhone(folder.id, shuffle: true); WatchRouter.shared.page = .nowPlaying } label: { Image(systemName: "shuffle") }
-                        .disabled(!session.isReachable)
+                        .disabled(!session.online)
                         .accessibilityLabel("Shuffle everything in this folder")
                 }
                 ToolbarItemGroup(placement: .bottomBar) {
                     Spacer()
                     Button { session.playMixOnPhone(folder.id); WatchRouter.shared.page = .nowPlaying } label: { Image(systemName: "dial.medium.fill") }
-                        .disabled(!session.isReachable)
+                        .disabled(!session.online)
                         .accessibilityLabel("Play this folder as a mix")
                 }
             }
@@ -768,7 +785,7 @@ struct GroupPage: View {
     @Environment(WatchPlayer.self) private var player
     let ref: GroupRef
 
-    private var online: Bool { session.isReachable }
+    private var online: Bool { session.online }
     private var downloaded: [WatchSyncManifest.Item] {
         var seen = Set<SongID>()
         return storage.manifests.flatMap { storage.availableItems(in: $0) }
@@ -865,7 +882,7 @@ struct SearchSheet: View {
 
     /// The iPhone's songs (needs the phone nearby).
     private var phoneSongs: [WatchBrowseRow] {
-        guard query.count > 1, session.isReachable else { return [] }
+        guard query.count > 1, session.online else { return [] }
         let local = Set(songs.map(\.id))
         return (session.browseRows["songs"] ?? [])
             .filter { !local.contains($0.id) && ($0.title + " " + $0.subtitle).localizedCaseInsensitiveContains(query) }
@@ -903,12 +920,12 @@ struct SearchSheet: View {
                 Text("No matches").font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
             }
             if query.isEmpty {
-                Text(session.isReachable ? "Find playlists and songs in your whole library." : "iPhone not nearby: searching downloads.")
+                Text(session.online ? "Find playlists and songs in your whole library." : "iPhone not nearby: searching downloads.")
                     .font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
             }
         }
         .navigationTitle("Search")
-        .onAppear { if session.isReachable && session.browseRows["songs"] == nil { session.browse("songs") } }
+        .onAppear { if session.online && session.browseRows["songs"] == nil { session.browse("songs") } }
     }
 }
 
@@ -988,7 +1005,7 @@ struct PlaylistPage: View {
     private var manifest: WatchSyncManifest? { storage.manifests.first { $0.id == entry.id } }
     private var items: [WatchSyncManifest.Item] { manifest?.items ?? session.tracks[entry.id] ?? [] }
     /// Play on the watch when music is already playing there or you're away from the phone.
-    private var playHere: Bool { manifest != nil && (player.isActive || !session.isReachable) }
+    private var playHere: Bool { manifest != nil && (player.isActive || !session.online) }
 
     var body: some View {
         let available = Set(manifest.map { storage.availableItems(in: $0).map(\.id) } ?? [])
@@ -1011,7 +1028,7 @@ struct PlaylistPage: View {
 
             HStack(spacing: 6) {
                 Tile(symbol: "shuffle", label: "Shuffle", on: false) { play(shuffle: true) }
-                if session.isReachable && entry.id != LibrarySnapshot.likedSongsID && entry.count > 1 {
+                if session.online && entry.id != LibrarySnapshot.likedSongsID && entry.count > 1 {
                     Tile(symbol: "dial.medium.fill", label: "Mix", on: false) { session.playMixOnPhone(entry.id); WatchRouter.shared.page = .nowPlaying }
                 }
                 downloadTile
@@ -1275,11 +1292,11 @@ struct WatchLyricsPage: View {
                 } else if let lyr, !lyr.plain.isEmpty {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 8) {
-                            ForEach(Array(lyr.plain.enumerated()), id: \.offset) { _, line in Text(line).font(.system(size: 16, weight: .semibold)) }
+                            ForEach(Array(lyr.plain.enumerated()), id: \.offset) { _, line in Text(line).font(.system(size: 16, weight: .semibold)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
                         }
-                        .padding(.vertical, 26).padding(.horizontal, 8)
+                        .padding(.vertical, 26).padding(.horizontal, 10)
                     }
-                    .ignoresSafeArea()
+                    .ignoresSafeArea(edges: .vertical)
                     .mask(edgeFade.ignoresSafeArea())
                 } else {
                     placeholder(lyr == nil ? "Looking for lyrics…" : "No lyrics for this song")
@@ -1301,15 +1318,18 @@ struct WatchLyricsPage: View {
                         Text(line.text.isEmpty ? "♪" : line.text)
                             .font(.system(size: i == active ? 19 : 16, weight: .bold))
                             .foregroundStyle(.white.opacity(i == active ? 1 : (i < active ? 0.35 : 0.5)))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)   // long lines wrap instead of running off
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .id(i)
                     }
                     Color.clear.frame(height: 40)
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 10)
             }
-            // use the whole face, under the clock and the page dots too
-            .ignoresSafeArea()
+            // use the whole height, under the clock and the page dots too; the sides stay inside the
+            // screen's rounded edges so the end of a long line is never cut off
+            .ignoresSafeArea(edges: .vertical)
             .mask(edgeFade.ignoresSafeArea())
             .onChange(of: active) { _, i in withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(max(0, i), anchor: .center) } }
             .onAppear { proxy.scrollTo(max(0, active), anchor: .center) }

@@ -23,6 +23,12 @@ final class WatchSessionManager: NSObject {
         (try? JSONDecoder().decode([LibrarySnapshot.PlaylistSummary].self, from: Data(contentsOf: WatchSessionManager.playlistsURL))) ?? []
     nonisolated static let playlistsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("playlists.json")
     private(set) var isReachable = false
+    /// Show and play only what's downloaded on the watch, even when the iPhone is connected.
+    var downloadsOnly = UserDefaults.standard.bool(forKey: "watch.downloadsOnly") {
+        didSet { UserDefaults.standard.set(downloadsOnly, forKey: "watch.downloadsOnly") }
+    }
+    /// Browse / play from the iPhone's library (connected, and not in downloads-only mode).
+    var online: Bool { isReachable && !downloadsOnly }
     private(set) var lastError: String?
     /// Playlist ids the user asked for that haven't produced a manifest yet.
     private(set) var requestedSyncs: Set<String> = []
@@ -164,7 +170,7 @@ final class WatchSessionManager: NSObject {
         let id = target.split(separator: ":", maxSplits: 1).last.map(String.init) ?? target
         let playlistID = target.hasPrefix("liked:") ? LibrarySnapshot.likedSongsID : id
         // Downloaded and away from the phone: play it right here on the watch
-        if !isReachable, let m = WatchStorage.shared.manifests.first(where: { $0.id == playlistID }) {
+        if !online, let m = WatchStorage.shared.manifests.first(where: { $0.id == playlistID }) {
             WatchPlayer.shared.play(m, startAt: nil, shuffle: style != "play")
         } else if style == "mix" && !target.hasPrefix("liked:") {
             playMixOnPhone(id)

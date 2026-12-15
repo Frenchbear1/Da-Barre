@@ -20,6 +20,7 @@ struct SettingsView: View {
     /// Lyrics widget (Home Screen, StandBy, CarPlay Dashboard): its own timing, separate from the CarPlay Lyrics screen.
     @AppStorage("lyrics.widgetDelay") private var widgetLyricsDelay: Double = 0
     @AppStorage("carplay.layout") private var carLayout: String = "list"
+    @AppStorage("carplay.folders") private var carFolders: String = "rows"
     @AppStorage("carplay.autoplay") private var carAutoplay = true
     @AppStorage(Freesound.keyDefaultsKey) private var freesoundKey = ""
     @AppStorage(Freesound.showDefaultsKey) private var showFreesound = true
@@ -322,6 +323,15 @@ struct SettingsView: View {
                     Text("Compact").tag("compact")
                     Text("List").tag("list")
                     Text("Covers").tag("covers")
+                }
+                if carLayout == "covers" {
+                    Picker(selection: $carFolders) {
+                        Text("One row per folder").tag("rows")
+                        Text("Folder covers").tag("levels")
+                    } label: {
+                        Text("Folders")
+                        Text(carFolders == "levels" ? "Only the folders show; tap one to see its playlists." : "Each folder is one row; tap › to see its next playlists.")
+                    }
                 }
                 Toggle(isOn: Binding(get: { services.cardShowsLyrics }, set: { services.cardShowsLyrics = $0 })) {
                     Text("Lyrics on the Dashboard")

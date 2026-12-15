@@ -520,11 +520,17 @@ public final class PlayerEngine {
             if let all = library?.db.songs.keys, !all.isEmpty { play(Array(all), from: .allSongs, shuffle: true) }
             return
         }
+        idleStop?.invalidate(); idleStop = nil
         let wasRunning = engine.isRunning
+        // Paused for more than a moment (AirPods, Lock Screen, after the app was put to sleep): iOS may
+        // have quietly stopped the engine's output while it still reports "running", so the old
+        // "resume the paused node" path played nothing. Re-activate the session and re-open the song
+        // where it was, which is what skipping did (and why skipping always worked).
+        let stale = pausedAt.map { Date().timeIntervalSince($0) > 1.5 } ?? false
+        pausedAt = nil
+        _ = session.activate()
         guard startEngineIfNeeded() else { return }
-        // The engine had stopped (the app sat idle, another app took the audio, a route change): its
-        // scheduled audio is gone, so re-open the song where it was instead of "playing" silence.
-        if !wasRunning, let id = currentSongID, !crossfading { load(id, autoplay: true, startAt: currentTime); return }
+        if (!wasRunning || stale), let id = currentSongID, !crossfading { load(id, autoplay: true, startAt: currentTime); return }
         rampTimer?.invalidate()
         userVolumeScale = settings.fadeOnPause ? 0.0001 : 1
         applyVolume()
@@ -548,6 +554,18 @@ public final class PlayerEngine {
             self.stopTicker()
         }
         if settings.fadeOnPause { ramp(to: 0.0001, over: 0.16, then: finish) } else { finish() }
+        pausedAt = Date()
+        // Paused a while: stop the engine so the phone isn't rendering silence (battery) and iOS can
+        // let the app sleep. Da Barre stays the Now Playing app; play() re-opens the song where it was.
+        idleStop?.invalidate()
+        idleStop = Timer.scheduledTimer(withTimeInterval: 45, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.isPlaying, !self.isBuffering else { return }
+                self.persistPosition()
+                self.decks.forEach { $0.node.stop() }
+                self.engine.stop()
+            }
+        }
         publishNowPlaying(positionOnly: true)
         onStateChange?(.playState)
     }
@@ -834,7 +852,14 @@ public final class PlayerEngine {
     public var isMixing: Bool { queue.source?.kind == .mix && queue.source?.reference == mixSourceID && mixPlanner != nil }
     private var mixActive: Bool { isMixing && settings.repeatMode != .one && abLoop == nil && sleepTimer != .endOfSong }
     /// Call after a transition was edited so the next handoff uses it.
-    public func invalidateMixPlan() { mixPlanKey = nil }
+    public func invalidateMixPlan() {
+        mixPlanKey = nil
+        // the current song's mix tempo (a restored session loads before the mix is hooked back up)
+        if isMixing, !isPlaying, !crossfading, let id = deck.songID, let r = mixRate?(id), abs(r - 1) > 0.001, deck.tempo.bypass {
+            deck.tempo.bypass = false; deck.tempo.rate = Float(r)
+        }
+        if !crossfading { invalidateGapless() }
+    }
 
     /// The mix's list changed (another mode, tempo, edits): keep playing the current song and continue
     /// from the new list, no need to tap a song again.
@@ -996,6 +1021,8 @@ public final class PlayerEngine {
     }
     @ObservationIgnored private var resumeAfterInterruption = false
     @ObservationIgnored private var playWhenReady = false
+    @ObservationIgnored private var pausedAt: Date?
+    @ObservationIgnored private var idleStop: Timer?
 
     // MARK: - Now Playing / persistence
 

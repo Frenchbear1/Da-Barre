@@ -12,7 +12,7 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             if library.isLoaded && library.db.songs.isEmpty {
-                EmptyLibraryView(showImporter: $showImporter).padding(.top, 60)
+                EmptyLibraryView(showImporter: $showImporter).padding(.vertical, 30)
             } else {
                 VStack(alignment: .leading, spacing: 26) {
                     quickTiles
@@ -64,7 +64,10 @@ struct HomeView: View {
             }
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { Task { for u in urls { await library.addFolder(u) } } }
+            if case .success(let urls) = result {
+                ui.toast = "Adding your music… this can take a minute for a big folder"
+                Task { for u in urls { await library.addFolder(u) } }
+            }
         }
     }
 
@@ -158,20 +161,69 @@ struct HomeView: View {
     }
 }
 
-/// First-run state: explain the two ways music gets into Pulse.
+/// First run: every way to get music into Da Barre, one tap each.
 struct EmptyLibraryView: View {
     @Binding var showImporter: Bool
+    @Environment(LibraryStore.self) private var library
+    @Environment(UIState.self) private var ui
+    @State private var importSongs = false
+    @State private var working: String?
+
     var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "waveform").font(.system(size: 52, weight: .semibold)).foregroundStyle(.tint)
-                .symbolEffect(.variableColor.iterative.reversing)
-            Text("Your music, your files").font(.title2.bold())
-            Text("Add a folder from the Files app (iCloud Drive, On My iPhone, a USB drive…), or drop songs into **On My iPhone › Pulse** in Files.")
-                .multilineTextAlignment(.center).foregroundStyle(.secondary).padding(.horizontal, 30)
-            Button { showImporter = true } label: { Label("Add a music folder", systemImage: "folder.badge.plus") }
-                .buttonStyle(PillButtonStyle(prominent: true))
+        VStack(spacing: 22) {
+            VStack(spacing: 10) {
+                Image(systemName: "waveform").font(.system(size: 48, weight: .semibold)).foregroundStyle(.tint)
+                    .symbolEffect(.variableColor.iterative.reversing)
+                Text("Welcome to Da Barre").font(.title2.bold())
+                Text("It plays the music files you own. Pick how you'd like to bring them in. You can add more ways later in Settings › Library.")
+                    .multilineTextAlignment(.center).foregroundStyle(.secondary).font(.subheadline)
+            }
+            .padding(.horizontal, 24)
+
+            VStack(spacing: 10) {
+                option("Import songs", "Pick song files (MP3, M4A, FLAC, WAV…) from Files. They're copied into Da Barre.", "square.and.arrow.down.on.square") { importSongs = true }
+                option("Add a music folder", "Use a folder in iCloud Drive, On My iPhone or a USB drive. Da Barre keeps it up to date as you add songs.", "folder.badge.plus") { showImporter = true }
+                option("From Da Barre on your PC", "On the PC: Settings › Share playlists › Send to phone, then scan the code here. Songs, playlists, covers and likes come over Wi-Fi.", "laptopcomputer.and.arrow.down") { ui.receive = ReceiveRequest() }
+                option("Try free music", "Royalty-free songs and ambient sounds to stream or download right away.", "waveform.badge.plus") { ui.selectedTab = .free }
+            }
+            .padding(.horizontal)
+
+            if let working {
+                HStack(spacing: 8) { ProgressView(); Text(working).font(.footnote).foregroundStyle(.secondary) }
+            } else {
+                Text("Tip: you can also drop songs into **On My iPhone › Da Barre** in the Files app, or drag them in from a Mac or PC with a cable.")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 30)
+            }
         }
+        .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
+        .fileImporter(isPresented: $importSongs, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result, !urls.isEmpty else { return }
+            working = "Importing \(urls.count) song\(urls.count == 1 ? "" : "s")…"
+            Task {
+                let n = await library.importFiles(urls)
+                working = nil
+                ui.toast = n > 0 ? "Imported \(n) song\(n == 1 ? "" : "s")" : "Those files couldn't be imported"
+            }
+        }
+    }
+
+    private func option(_ title: String, _ detail: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(.tint).frame(width: 40, height: 40)
+                    .background(.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).padding(.top, 12)
+            }
+            .padding(12).glass(radius: 16).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

@@ -281,6 +281,19 @@ public final class MixStore {
         if offset > 0 { player.seek(to: offset) }
         player.invalidateMixPlan()
     }
+    /// After a relaunch (the app was closed or iOS let it go while asleep): if the restored queue was a
+    /// mix, hook the mix back up so the next transition mixes instead of hard-cutting.
+    public func resume(player: PlayerEngine) {
+        guard let src = player.queue.source, src.kind == .mix, let ref = src.reference, ref.count > 2 else { return }
+        let raw = String(ref.dropFirst(2))
+        let scope: LibraryItemID = ref.hasPrefix("f:") ? .folder(raw) : .playlist(raw)
+        guard let library, !library.db.songIDs(in: scope).isEmpty else { return }
+        player.mixPlanner = { [weak self] a, b, dur in self?.plan(scope, a, b, durationA: dur) }
+        player.mixRate = { [weak self] id in self?.rate(scope, id) ?? 1 }
+        player.mixSourceID = ref
+        player.invalidateMixPlan()
+    }
+
     /// For the watch / CarPlay / shortcuts: play a playlist or folder as a mix by id.
     @discardableResult
     public func play(itemID: String, library: LibraryStore, player: PlayerEngine) -> Bool {
