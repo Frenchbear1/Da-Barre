@@ -24,11 +24,16 @@ final class WelcomeScreens: XCTestCase {
 
     func tapFirst(_ labels: [String], timeout: Double = 6) -> Bool {
         let end = Date().addingTimeInterval(timeout)
+        var scrolled = false
         while Date() < end {
             for l in labels {
                 for q in [app.buttons[l], app.staticTexts[l], app.cells[l], app.otherElements[l]] where q.exists && q.isHittable { q.tap(); return true }
                 let m = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", l)).firstMatch
                 if m.exists && m.isHittable { m.tap(); return true }
+                if m.exists && !m.frame.isEmpty && app.frame.contains(CGPoint(x: m.frame.midX, y: m.frame.midY)) {
+                    m.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); return true
+                }
+                if m.exists && !scrolled { scrolled = true; app.swipeUp() }
             }
             Thread.sleep(forTimeInterval: 0.4)
         }
@@ -36,6 +41,12 @@ final class WelcomeScreens: XCTestCase {
     }
 
     func welcome(_ title: String) -> XCUIElement { app.descendants(matching: .any)["welcome." + title] }
+    /// Taps a welcome option even if XCTest thinks something sits on top of it (a fading toast).
+    func tapWelcome(_ title: String) {
+        let e = welcome(title)
+        guard e.waitForExistence(timeout: 8) else { return }
+        if e.isHittable { e.tap() } else { e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+    }
 
     func backToHome() {
         _ = tapFirst(["Cancel", "Close", "Done"], timeout: 2)
@@ -58,8 +69,14 @@ final class WelcomeScreens: XCTestCase {
         shot("welcome", wait: 2)
         app.swipeUp(); shot("welcome-scrolled"); app.swipeDown()
 
+        // Settings › Library on a fresh install
+        if app.tabBars.buttons["Settings"].exists { app.tabBars.buttons["Settings"].tap() } else { _ = tapFirst(["Settings"]) }
+        shot("settings", wait: 1.5)
+        if tapFirst(["Library & folders", "Library"], timeout: 4) { shot("settings-library") }
+        backToHome(); backToHome()
+
         // From your PC
-        if welcome("From Da Barre on your PC").waitForExistence(timeout: 5) { welcome("From Da Barre on your PC").tap() }
+        tapWelcome("From Da Barre on your PC")
         shot("from-pc-sheet", wait: 2)
         app.swipeUp(); shot("from-pc-sheet-scrolled")
         if tapFirst(["Scan the code", "Scan code", "Scan"], timeout: 3) { shot("from-pc-scan", wait: 2); _ = tapFirst(["Cancel", "Close", "Done"], timeout: 3) }
@@ -67,26 +84,22 @@ final class WelcomeScreens: XCTestCase {
         backToHome()
 
         // Free music
-        if welcome("Try free music").waitForExistence(timeout: 5) { welcome("Try free music").tap() }
+        tapWelcome("Try free music")
         shot("free-music", wait: 2)
         app.swipeUp(); shot("free-music-scrolled")
         backToHome()
 
         // Add a music folder: just the picker here (test B finishes it)
-        if welcome("Add a music folder").waitForExistence(timeout: 5) { welcome("Add a music folder").tap() }
+        tapWelcome("Add a music folder")
         shot("add-folder-picker", wait: 2.5)
         openMusicInPicker(); shot("add-folder-picker-music")
         _ = tapFirst(["Cancel"], timeout: 3)
-        Thread.sleep(forTimeInterval: 1)
-
-        // Settings › Library on a fresh install
-        if app.tabBars.buttons["Settings"].exists { app.tabBars.buttons["Settings"].tap() } else { _ = tapFirst(["Settings"]) }
-        shot("settings", wait: 1.5)
-        if tapFirst(["Library & folders", "Library"], timeout: 4) { shot("settings-library") }
+        Thread.sleep(forTimeInterval: 1.5)
         backToHome()
 
+
         // Import songs, all the way
-        if welcome("Import songs").waitForExistence(timeout: 5) { welcome("Import songs").tap() }
+        tapWelcome("Import songs")
         shot("import-picker", wait: 2.5)
         openMusicInPicker(); shot("import-picker-music")
         for name in ["Morning Drive", "Golden Hour", "Night Swim"] { _ = tapFirst([name], timeout: 3) }
@@ -103,7 +116,7 @@ final class WelcomeScreens: XCTestCase {
         prefix = "B"
         app.launch()
         _ = welcome("Add a music folder").waitForExistence(timeout: 20)
-        welcome("Add a music folder").tap()
+        tapWelcome("Add a music folder")
         shot("folder-picker", wait: 2.5)
         _ = tapFirst(["Browse"], timeout: 4)
         _ = tapFirst(["On My iPhone"], timeout: 4)
