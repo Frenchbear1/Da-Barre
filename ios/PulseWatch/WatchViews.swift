@@ -505,8 +505,11 @@ struct LibraryView: View {
             if online {
                 return (session.browseRows[tab.rawValue] ?? []).map { WItem(id: $0.id, kind: .song, title: $0.title, subtitle: $0.subtitle, art: "t:" + $0.id) }
             }
+            // Liked, offline: the downloaded Liked Songs playlist, plus liked songs downloaded in any other playlist
+            let likedManifest = storage.manifests.first { $0.id == LibrarySnapshot.likedSongsID }.map { storage.availableItems(in: $0) } ?? []
+            let inManifest = Set(likedManifest.map(\.id))
             let list = tab == .liked
-                ? (storage.manifests.first { $0.id == LibrarySnapshot.likedSongsID }.map { storage.availableItems(in: $0) } ?? [])
+                ? likedManifest + downloadedItems.filter { session.likedIDs.contains($0.id) && !inManifest.contains($0.id) }
                 : downloadedItems.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
             return list.map { WItem(id: $0.id, kind: .song, title: $0.title, subtitle: $0.artist, art: "t:" + $0.id) }
         case .albums, .artists, .genres:
@@ -716,7 +719,17 @@ struct LibraryList: View {
         for m in storage.manifests where !all.contains(where: { $0.id == m.id }) {
             all.append(.init(id: m.id, name: m.name, folderPath: "", songCount: m.items.count, accentHex: m.accentHex, artworkFile: nil, isFolder: false, parentID: nil))
         }
-        if !online { all = all.filter { s in storage.manifests.contains { $0.id == s.id } } }
+        if !online {
+            // keep downloaded playlists AND the folders that lead to them (a playlist inside a folder used to vanish,
+            // because its folder has no download of its own)
+            let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            var keep = Set(storage.manifests.map(\.id))
+            for id in Array(keep) {
+                var parent = byID[id]?.parentID
+                while let p = parent, keep.insert(p).inserted { parent = byID[p]?.parentID }
+            }
+            all = all.filter { keep.contains($0.id) }
+        }
         let downloaded = Set(storage.manifests.map(\.id))
         var level = all.filter { $0.parentID == folder && (folder != nil || $0.id != LibrarySnapshot.likedSongsID) }
         if folder == nil, let liked = all.first(where: { $0.id == LibrarySnapshot.likedSongsID }) { level.insert(liked, at: 0) }

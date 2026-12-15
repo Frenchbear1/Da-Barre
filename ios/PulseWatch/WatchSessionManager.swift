@@ -27,6 +27,10 @@ final class WatchSessionManager: NSObject {
     var downloadsOnly = UserDefaults.standard.bool(forKey: "watch.downloadsOnly") {
         didSet { UserDefaults.standard.set(downloadsOnly, forKey: "watch.downloadsOnly") }
     }
+    /// Your liked songs, remembered from the phone, so the Liked tab can show downloaded ones offline.
+    var likedIDs: Set<SongID> = Set(UserDefaults.standard.stringArray(forKey: "watch.likedIDs") ?? []) {
+        didSet { if likedIDs != oldValue { UserDefaults.standard.set(Array(likedIDs), forKey: "watch.likedIDs") } }
+    }
     /// Browse / play from the iPhone's library (connected, and not in downloads-only mode).
     var online: Bool { isReachable && !downloadsOnly }
     private(set) var lastError: String?
@@ -249,6 +253,7 @@ final class WatchSessionManager: NSObject {
         guard force || phonePlaylists.isEmpty || Date().timeIntervalSince(lastPlaylistRefresh) > 30 else { return }
         lastPlaylistRefresh = Date()
         send(.listPlaylists)
+        if isReachable && browseRows["liked"] == nil { browse("liked") }   // keeps the offline Liked tab current
     }
     /// Ask for the phone's current state (the watch app just opened / came back).
     func syncState() { send(.state) }
@@ -316,6 +321,7 @@ final class WatchSessionManager: NSObject {
         }
         if let kind = dict[WatchKeys.value] as? String, let rows = WatchCoding.decode([WatchBrowseRow].self, from: dict[WatchKeys.rows]) {
             if browseRows[kind] != rows { browseRows[kind] = rows }
+            if kind == "liked" { likedIDs = Set(rows.map(\.id)) }
         }
         if let id = dict[WatchKeys.value] as? String, let items = WatchCoding.decode([WatchSyncManifest.Item].self, from: dict[WatchKeys.tracks]) {
             if tracks[id] != items { tracks[id] = items }

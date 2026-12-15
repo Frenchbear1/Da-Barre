@@ -224,6 +224,7 @@ struct EmptyLibraryView: View {
             .padding(12).glass(radius: 16).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("welcome." + title)
     }
 }
 

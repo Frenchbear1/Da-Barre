@@ -1,0 +1,23 @@
+# XcodeGen spec used only by .github/workflows/screenshots.yml: the app plus a UI test that walks
+# the first-run setup and saves screenshots. Not part of release builds.
+include: [project.yml]
+targets:
+  PulseScreens:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [PulseScreens]
+    dependencies:
+      - target: Pulse
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Pulse
+        PRODUCT_BUNDLE_IDENTIFIER: app.pulse.player.screens
+schemes:
+  PulseScreens:
+    build:
+      targets:
+        Pulse: all
+        PulseScreens: [test]
+    test:
+      targets: [PulseScreens]

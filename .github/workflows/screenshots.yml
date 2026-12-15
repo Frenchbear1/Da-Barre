@@ -1,0 +1,54 @@
+name: Screenshots
+on: workflow_dispatch
+jobs:
+  shots:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: X=$(ls -d /Applications/Xcode_26*.app | grep -vi beta | sort -V | grep -v "26.6" | tail -1); echo "Using $X"; sudo xcode-select -s "$X"
+      - name: Project (app + screenshot UI test, no watch app)
+        run: |
+          brew install xcodegen
+          cd ios
+          sed -i '' '/- target: PulseWatch      #/d' project.yml
+          xcodegen generate --spec screenshots.yml
+      - name: Simulator with sample songs in Files
+        run: |
+          SIM=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys; d=json.load(sys.stdin)['devices']
+          rt=[k for k in sorted(d,reverse=True) if 'iOS' in k]
+          for want in ['iPhone 17 Pro','iPhone 16 Pro','iPhone 17','iPhone 16']:
+              for k in rt:
+                  for x in d[k]:
+                      if x['name']==want: print(x['udid']); sys.exit()
+          print(next(x['udid'] for k in rt for x in d[k] if 'iPhone' in x['name']))")
+          echo "SIM=$SIM" >> $GITHUB_ENV
+          xcrun simctl boot $SIM || true; xcrun simctl bootstatus $SIM -b
+          xcrun simctl status_bar $SIM override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+          mkdir -p /tmp/songs && cd /tmp/songs
+          for t in "Morning Drive" "Golden Hour" "Night Swim"; do say -o "$t.aiff" "$t. la la la la la la"; afconvert -f m4af -d aac "$t.aiff" "$t.m4a"; rm "$t.aiff"; done
+          xcrun simctl launch $SIM com.apple.DocumentsApp || true; sleep 12; xcrun simctl terminate $SIM com.apple.DocumentsApp || true
+          FPS=$(find ~/Library/Developer/CoreSimulator/Devices/$SIM/data/Containers/Shared/AppGroup -type d -name "File Provider Storage" 2>/dev/null | head -1)
+          echo "Files storage: $FPS"
+          mkdir -p "$FPS/Music" && cp /tmp/songs/*.m4a "$FPS/Music/" && ls -la "$FPS/Music"
+      - name: Build
+        run: |
+          cd ios
+          xcodebuild build-for-testing -project Pulse.xcodeproj -scheme PulseScreens -destination "id=$SIM" -derivedDataPath /tmp/dd \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGN_ENTITLEMENTS= 2>&1 | grep -E "error:|BUILD" ; exit ${PIPESTATUS[0]}
+      - name: Run (A import songs, then fresh install, B add folder)
+        run: |
+          cd ios
+          mkdir -p $GITHUB_WORKSPACE/screens
+          export TEST_RUNNER_SCREENS_DIR=$GITHUB_WORKSPACE/screens
+          for t in testA_ImportSongs testB_AddFolder; do
+            xcrun simctl uninstall $SIM app.pulse.player || true
+            xcodebuild test-without-building -project Pulse.xcodeproj -scheme PulseScreens -destination "id=$SIM" -derivedDataPath /tmp/dd \
+              -only-testing:PulseScreens/WelcomeScreens/$t 2>&1 | grep -E "error|Test Case|passed|failed" || true
+          done
+          ls $GITHUB_WORKSPACE/screens
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screens, path: screens }
