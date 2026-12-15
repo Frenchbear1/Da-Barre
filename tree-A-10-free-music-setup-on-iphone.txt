@@ -1,0 +1,193 @@
+Optional(Attributes: Application, 0x10169abb0, pid: 32432, label: 'Da Barre'
+Element subtree:
+ →Application, 0x10169abb0, pid: 32432, label: 'Da Barre'
+    Window (Main), 0x1030c34b0, {{0.0, 0.0}, {402.0, 874.0}}
+      Other, 0x103197d70, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x103178530, {{0.0, 0.0}, {402.0, 874.0}}
+          Other, 0x1016e0da0, {{-402.0, -874.0}, {1206.0, 2622.0}}
+          Other, 0x10169af50, {{0.0, 0.0}, {402.0, 874.0}}
+            Other, 0x101696f00, {{0.0, 0.0}, {402.0, 874.0}}
+              Other, 0x101699ab0, {{0.0, 0.0}, {402.0, 874.0}}
+                Other, 0x101682550, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x101672a40, {{0.0, 0.0}, {402.0, 874.0}}
+                    Other, 0x10168b3e0, {{0.0, 0.0}, {402.0, 874.0}}
+                      Other, 0x10166afd0, {{0.0, 0.0}, {402.0, 874.0}}
+                        Other, 0x1016cd580, {{0.0, 0.0}, {402.0, 874.0}}
+                          Other, 0x101696090, {{0.0, 0.0}, {402.0, 874.0}}
+                            NavigationBar, 0x101695870, {{0.0, 62.0}, {402.0, 114.0}}, identifier: 'Sounds'
+                              Other, 0x101695030, {{20.0, 68.3}, {92.3, 31.3}}, label: 'Sounds'
+                                Other, 0x101697430, {{20.0, 68.3}, {92.3, 31.3}}
+                                  StaticText, 0x101699ed0, {{20.0, 68.3}, {92.3, 31.3}}, label: 'Sounds'
+                              StaticText, 0x106a4d120, {{200.3, 83.3}, {1.0, 1.3}}, label: 'Sounds'
+                                Other, 0x106a49140, {{200.3, 83.3}, {1.0, 1.3}}
+                                  Other, 0x1016e86d0, {{0.0, 0.0}, {0.0, 0.0}}
+                              SearchField, 0x10169c250, {{16.0, 117.0}, {370.0, 44.0}}, label: 'Search all of Freesound', placeholderValue: 'Search all of Freesound'
+                                Image, 0x10169c370, {{28.0, 129.3}, {20.3, 18.7}}, identifier: 'magnifyingglass', label: 'Search'
+                            Other, 0x10169c490, {{0.0, 0.0}, {402.0, 874.0}}
+                              Other, 0x10169c5b0, {{0.0, 0.0}, {402.0, 874.0}}
+                                Other, 0x10169c6d0, {{0.0, 0.0}, {402.0, 874.0}}
+                                  Other, 0x10169c7f0, {{0.0, 0.0}, {402.0, 874.0}}
+                                    ScrollView, 0x10169c910, {{0.0, 0.0}, {402.0, 874.0}}
+                                      Other, 0x10169ca30, {{0.0, 0.0}, {402.0, 874.0}}
+                                        Other, 0x10169cb50, {{0.0, 0.0}, {402.0, 170.8}}
+                                        Other, 0x10169cc70, {{0.0, 726.2}, {402.0, 147.8}}
+                                      Other, 0x10169cd90, {{0.0, 0.0}, {402.0, 874.0}}
+                                      Other, 0x10169ceb0, {{0.0, 220.0}, {402.0, 378.7}}
+                                        StaticText, 0x10169cfd0, {{34.0, 244.0}, {141.7, 20.3}}, label: 'Set up Sounds'
+                                        StaticText, 0x10169d0f0, {{32.0, 277.7}, {331.0, 78.0}}, label: 'Rain, ocean, campfire and hundreds more free sounds come from Freesound.org. Each listener gets their own free key (about 5 minutes). It's easiest on your computer.'
+                                        Button, 0x10169d210, {{32.0, 367.7}, {338.0, 50.3}}, label: 'Open the setup page'
+                                          Image, 0x10169d330, {{107.0, 384.7}, {20.0, 17.0}}, identifier: 'desktopcomputer', label: 'Computer'
+                                          StaticText, 0x10169d450, {{32.0, 367.7}, {338.0, 50.3}}, label: 'Open the setup page'
+                                        Button, 0x10169d570, {{32.0, 430.0}, {338.0, 50.3}}, label: 'Set it up on this iPhone instead'
+                                          Image, 0x10169d690, {{74.3, 446.3}, {10.7, 17.7}}, identifier: 'iphone', label: 'iphone'
+                                          StaticText, 0x10169d7b0, {{32.0, 430.0}, {338.0, 50.3}}, label: 'Set it up on this iPhone instead'
+                                        StaticText, 0x10169d8d0, {{16.0, 522.3}, {370.0, 46.3}}, label: 'From Freesound.org: only sounds and music released as Creative Commons 0 (public domain). Noise is made live on your iPhone and needs no internet.'
+                                      Other, 0x1030c0570, {{369.0, 116.0}, {30.0, 675.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                        Other, 0x103064990, {{396.0, 311.3}, {3.0, 476.7}}
+                                      Other, 0x1030c5b00, {{369.0, 116.0}, {30.0, 675.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                        Other, 0x103076a20, {{396.0, 311.3}, {3.0, 476.7}}
+                                    ScrollView, 0x1030be3f0, {{0.0, 0.0}, {402.0, 220.0}}
+                                      Other, 0x10169d9f0, {{0.0, 0.0}, {402.0, 220.0}}
+                                        Other, 0x10169db10, {{0.0, 0.0}, {402.0, 170.8}}
+                                      Other, 0x10169dc30, {{0.0, 0.0}, {395.0, 220.0}}
+                                        Button, 0x10169dd50, {{16.0, 182.0}, {82.0, 32.0}}, label: 'Sounds'
+                                        Button, 0x10169de70, {{106.0, 182.0}, {70.7, 32.0}}, label: 'Music'
+                                        Button, 0x1030c1150, {{184.7, 182.0}, {79.0, 32.0}}, label: 'Effects'
+                                        Button, 0x1030f24e0, {{271.7, 182.0}, {107.3, 32.0}}, label: 'Downloads'
+                                      Other, 0x1030c3800, {{0.0, 0.0}, {402.0, 220.0}}
+                                        Other, 0x10307fff0, {{0.0, 0.0}, {402.0, 170.8}}
+                                          Other, 0x1030f5fe0, {{0.0, 0.0}, {402.0, 99.7}}
+                                          Other, 0x1030bd790, {{0.0, 0.0}, {402.0, 170.8}}
+                                            Other, 0x103075780, {{0.0, 0.0}, {402.0, 170.8}}
+                                          Other, 0x1030c2c50, {{0.0, 0.0}, {402.0, 170.8}}
+                                            Other, 0x1030f5bc0, {{0.0, 0.0}, {402.0, 170.8}}
+                                          Other, 0x1030fa380, {{0.0, 0.0}, {402.0, 170.8}}
+                                            Other, 0x10169df90, {{0.0, 0.0}, {402.0, 170.8}}
+                                            Other, 0x10169e0b0, {{0.0, 0.0}, {402.0, 170.8}}
+                            Other, 0x10169e1d0, {{0.0, 0.0}, {402.0, 874.0}}
+                              Other, 0x10169e2f0, {{0.0, 0.0}, {402.0, 874.0}}
+                Other, 0x1030bfd50, {{0.0, 791.0}, {402.0, 83.0}}
+                  Other, 0x1030bfe70, {{0.0, 0.0}, {402.0, 874.0}}
+                    TabBar, 0x1030bff90, {{0.0, 791.0}, {402.0, 83.0}}, label: 'Tab Bar'
+                      Other, 0x1030c00b0, {{21.0, 791.0}, {360.0, 62.0}}
+                        Other, 0x1030c01d0, {{21.0, 791.0}, {77.0, 54.0}}
+                        Other, 0x1030c02f0, {{21.0, 791.0}, {360.0, 62.0}}
+                          Button, 0x1030c0410, {{25.0, 795.0}, {77.0, 54.0}}, identifier: 'house.fill', label: 'Home'
+                            Image, 0x1030984a0, {{47.0, 801.0}, {33.3, 28.0}}, identifier: 'house.fill', label: 'home'
+                          Button, 0x10169e410, {{93.8, 795.0}, {77.0, 54.0}}, identifier: 'square.stack.fill', label: 'Library'
+                            Image, 0x10169e530, {{119.8, 799.7}, {26.0, 32.3}}, identifier: 'square.stack.fill', label: 'square.stack.fill'
+                          Button, 0x10169e650, {{162.5, 795.0}, {77.0, 54.0}}, identifier: 'waveform', label: 'Sounds', Selected
+                            Image, 0x10169e770, {{187.5, 801.0}, {27.0, 28.0}}, identifier: 'waveform', label: 'waveform'
+                          Button, 0x10169e890, {{231.2, 795.0}, {77.0, 54.0}}, identifier: 'magnifyingglass', label: 'Search'
+                            Image, 0x1031950d0, {{256.2, 801.7}, {27.7, 26.7}}, identifier: 'magnifyingglass', label: 'Search'
+                          Button, 0x10317a7a0, {{300.0, 795.0}, {77.0, 54.0}}, identifier: 'gearshape.fill', label: 'Settings'
+                            Image, 0x10317ab20, {{325.0, 801.0}, {28.0, 28.0}}, identifier: 'gearshape.fill', label: 'gearshape.fill'
+                        Other, 0x10315f570, {{162.5, 795.0}, {77.0, 54.0}}
+                          Other, 0x103171b10, {{162.5, 795.0}, {77.0, 54.0}}
+                            Other, 0x10317d7d0, {{162.5, 795.0}, {77.0, 54.0}}
+                            Other, 0x10317f780, {{162.5, 795.0}, {77.0, 54.0}}
+                              Other, 0x10318dc20, {{162.5, 795.0}, {77.0, 54.0}}
+                                Other, 0x103181a00, {{162.5, 795.0}, {77.0, 54.0}}
+                                  Other, 0x103195410, {{162.5, 795.0}, {77.0, 54.0}}
+                                Other, 0x10317e970, {{162.5, 795.0}, {77.0, 54.0}}
+                              Other, 0x103197670, {{162.5, 795.0}, {77.0, 54.0}}
+                  Other, 0x1030985c0, {{0.0, 791.0}, {402.0, 83.0}}
+                    Other, 0x1030986e0, {{0.0, 791.0}, {402.0, 83.0}}
+                      Other, 0x103098800, {{0.0, 791.0}, {402.0, 83.0}}
+                        Other, 0x103098920, {{0.0, 791.0}, {402.0, 83.0}}
+                          Other, 0x103098a40, {{0.0, 791.0}, {402.0, 83.0}}
+                            Other, 0x10169e9b0, {{0.0, 791.0}, {402.0, 83.0}}
+      Other, 0x103182e40, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x10317e5f0, {{-402.0, -874.0}, {1206.0, 2622.0}}
+        Other, 0x10317f400, {{0.0, 62.0}, {402.0, 812.0}}
+          Other, 0x103181690, {{0.0, 62.0}, {402.0, 812.0}}
+            Other, 0x10318e340, {{0.0, 62.0}, {402.0, 812.0}}
+              Other, 0x10318ea00, {{0.0, 62.0}, {402.0, 812.0}}
+                Other, 0x10318dfc0, {{0.0, 62.0}, {402.0, 812.0}}
+                  Other, 0x103192e60, {{0.0, 62.0}, {402.0, 812.0}}
+                    NavigationBar, 0x103098b60, {{0.0, 78.0}, {402.0, 54.0}}, identifier: 'Set up Sounds'
+                      Other, 0x103098c80, {{20.0, 82.0}, {67.0, 36.0}}, label: 'Close'
+                        Other, 0x103098da0, {{20.0, 82.0}, {67.0, 36.0}}
+                          Button, 0x103098ec0, {{20.0, 82.0}, {67.0, 36.0}}, label: 'Close'
+                      StaticText, 0x103098fe0, {{143.3, 89.7}, {115.3, 20.7}}, label: 'Set up Sounds'
+                    Other, 0x103099100, {{0.0, 62.0}, {402.0, 812.0}}
+                      Other, 0x103099220, {{0.0, 62.0}, {402.0, 812.0}}
+                        Other, 0x1031961d0, {{0.0, 62.0}, {402.0, 812.0}}
+                          Other, 0x10318d500, {{0.0, 62.0}, {402.0, 812.0}}
+                            CollectionView, 0x103099340, {{0.0, 62.0}, {402.0, 812.0}}
+                              Other, 0x103099460, {{-16.0, -1492.0}, {434.0, 1777.7}}
+                              Other, 0x103099580, {{0.0, 62.0}, {402.0, 812.0}}
+                              Other, 0x1030996a0, {{0.0, 62.0}, {402.0, 812.0}}
+                              Cell, 0x1030997c0, {{16.0, 132.0}, {370.0, 42.0}}
+                                Other, 0x1030998e0, {{16.0, 132.0}, {370.0, 42.0}}
+                                Other, 0x103099a00, {{16.0, 132.0}, {370.0, 42.0}}
+                                  Other, 0x103099b20, {{16.0, 132.0}, {370.0, 42.0}}
+                                    Other, 0x103099c40, {{16.0, 132.0}, {370.0, 42.0}}
+                                      StaticText, 0x103099d60, {{40.0, 145.8}, {6.0, 14.3}}, label: '1'
+                                      StaticText, 0x103099e80, {{62.0, 142.8}, {249.0, 20.3}}, label: 'Make a free Freesound account'
+                              Cell, 0x103099fa0, {{16.0, 174.0}, {370.0, 94.0}}
+                                Other, 0x10309a0c0, {{16.0, 174.0}, {370.0, 94.0}}
+                                  Other, 0x10309a1e0, {{16.0, 174.0}, {370.0, 94.0}}
+                                Other, 0x10309a300, {{16.0, 174.0}, {370.0, 94.0}}
+                                  Other, 0x10309a420, {{16.0, 174.0}, {370.0, 94.0}}
+                                    Other, 0x10309a540, {{16.0, 174.0}, {370.0, 94.0}}
+                                      StaticText, 0x10309a660, {{32.0, 189.0}, {333.0, 38.0}}, label: 'Sign up, then tap the link in the email Freesound sends you.'
+                                      Button, 0x10309a780, {{32.0, 235.0}, {54.0, 18.0}}, label: 'Sign up'
+                                      StaticText, 0x10309a8a0, {{94.0, 235.0}, {5.0, 18.0}}, label: '·'
+                                      Button, 0x10309a9c0, {{107.0, 235.0}, {48.3, 18.0}}, label: 'Sign in'
+                              Other, 0x10169ead0, {{-16.0, 285.7}, {434.0, 133.7}}
+                              Cell, 0x10309aae0, {{16.0, 285.7}, {370.0, 42.0}}
+                                Other, 0x10309ac00, {{16.0, 285.7}, {370.0, 42.0}}
+                                Other, 0x10309ad20, {{16.0, 285.7}, {370.0, 42.0}}
+                                  Other, 0x10309ae40, {{16.0, 285.7}, {370.0, 42.0}}
+                                    Other, 0x10309af60, {{16.0, 285.7}, {370.0, 42.0}}
+                                      StaticText, 0x10309b080, {{39.2, 299.5}, {7.7, 14.3}}, label: '2'
+                                      StaticText, 0x10309b1a0, {{62.0, 296.5}, {177.7, 20.3}}, label: 'Open the API key form'
+                              Cell, 0x10169ebf0, {{16.0, 327.7}, {370.0, 74.0}}
+                                Other, 0x10309b2c0, {{16.0, 327.7}, {370.0, 74.0}}
+                                  Other, 0x10309b3e0, {{16.0, 327.7}, {370.0, 74.0}}
+                                Other, 0x10309b500, {{16.0, 327.7}, {370.0, 74.0}}
+                                  Other, 0x10309b620, {{16.0, 327.7}, {370.0, 74.0}}
+                                    Other, 0x10309b740, {{16.0, 327.7}, {370.0, 74.0}}
+                                      Button, 0x10309b860, {{32.0, 342.7}, {189.0, 18.0}}, label: 'freesound.org/apiv2/apply'
+                                      StaticText, 0x10309b980, {{32.0, 368.7}, {257.0, 18.0}}, label: 'Scroll to Create new API credentials.'
+                              Other, 0x10309baa0, {{-16.0, 419.0}, {434.0, 557.7}}
+                              Cell, 0x10309bbc0, {{16.0, 419.0}, {370.0, 42.0}}
+                                Other, 0x10309bce0, {{16.0, 419.0}, {370.0, 42.0}}
+                                Other, 0x10309be00, {{16.0, 419.0}, {370.0, 42.0}}
+                                  Other, 0x10309bf20, {{16.0, 419.0}, {370.0, 42.0}}
+                                    Other, 0x10309c040, {{16.0, 419.0}, {370.0, 42.0}}
+                                      StaticText, 0x10309c160, {{39.0, 432.8}, {8.0, 14.3}}, label: '3'
+                                      StaticText, 0x10309c280, {{62.0, 429.8}, {112.7, 20.3}}, label: 'Fill in the form'
+                              Cell, 0x10309c3a0, {{16.0, 461.0}, {370.0, 498.3}}
+                                Other, 0x10309c4c0, {{16.0, 461.0}, {370.0, 498.3}}
+                                  Other, 0x10309c5e0, {{16.0, 461.0}, {370.0, 498.3}}
+                                Other, 0x10309c700, {{16.0, 461.0}, {370.0, 498.3}}
+                                  Other, 0x10309c820, {{16.0, 461.0}, {370.0, 498.3}}
+                                    Other, 0x10309c940, {{16.0, 461.0}, {370.0, 498.3}}
+                                      StaticText, 0x10309ca60, {{32.0, 478.0}, {33.7, 13.3}}, label: 'NAME'
+                                      StaticText, 0x10309cb80, {{32.0, 495.3}, {79.3, 19.3}}, label: 'Da Barre'
+                                      Button, 0x10169ed10, {{314.0, 495.3}, {56.0, 28.0}}, label: 'Copy'
+                                      StaticText, 0x10318f450, {{32.0, 535.3}, {23.0, 13.3}}, label: 'URL'
+                                      StaticText, 0x10318d880, {{32.0, 552.7}, {247.3, 61.3}}, label: 'https://frenchbear1.github.io/Da-Barre/get/'
+                                      Button, 0x10317cd60, {{314.0, 552.7}, {56.0, 28.0}}, label: 'Copy'
+                                      StaticText, 0x103187770, {{32.0, 626.0}, {86.7, 13.3}}, label: 'CALLBACK URL'
+                                      StaticText, 0x10317fe30, {{32.0, 643.3}, {267.3, 61.3}}, label: 'https://freesound.org/home/app_permissions/permission_granted/'
+                                      Button, 0x10317b560, {{314.0, 643.3}, {56.0, 28.0}}, label: 'Copy'
+                                      StaticText, 0x10317bc30, {{32.0, 716.7}, {78.0, 13.3}}, label: 'DESCRIPTION'
+                                      StaticText, 0x103186990, {{32.0, 734.0}, {276.0, 208.3}}, label: 'Personal use in the Da Barre music player: I search Freesound for Creative Commons 0 (public domain) sleep and focus sounds like rain, ocean waves and campfires, and stream or save them for my own listening. Search only, no uploads.'
+                                      Button, 0x103187e50, {{314.0, 734.0}, {56.0, 28.0}}, label: 'Copy'
+                              Other, 0x10317c650, {{369.0, 132.0}, {30.0, 680.0}}, label: 'Vertical scroll bar, 2 pages', value: 0%
+                                Other, 0x10317c9c0, {{396.0, 816.0}, {3.0, 7.0}}
+                              Other, 0x10317b8d0, {{369.0, 132.0}, {30.0, 680.0}}, label: 'Vertical scroll bar, 2 pages', value: 0%
+                                Other, 0x1031743d0, {{396.0, 816.0}, {3.0, 7.0}}
+                    Other, 0x10316f210, {{0.0, 62.0}, {402.0, 812.0}}
+                      Other, 0x10309cca0, {{0.0, 62.0}, {402.0, 812.0}}
+Path to element:
+ →Application, 0x10169abb0, pid: 32432, label: 'Da Barre'
+Query chain:
+ →Find: Target Application 'app.pulse.player'
+  Output: {
+    Application, 0x103067d20, pid: 32432, label: 'Da Barre'
+  }
+)

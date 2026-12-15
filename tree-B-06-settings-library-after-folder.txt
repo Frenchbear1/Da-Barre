@@ -1,0 +1,153 @@
+Optional(Attributes: Application, 0x103574870, pid: 41689, label: 'Da Barre'
+Element subtree:
+ →Application, 0x103574870, pid: 41689, label: 'Da Barre'
+    Window (Main), 0x103aad850, {{0.0, 0.0}, {402.0, 874.0}}
+      Other, 0x103acf440, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x103ab6c60, {{0.0, 0.0}, {402.0, 874.0}}
+          Other, 0x103aa3da0, {{0.0, 0.0}, {402.0, 874.0}}
+            Other, 0x103a8b170, {{0.0, 0.0}, {402.0, 874.0}}
+              Other, 0x103ac4560, {{0.0, 0.0}, {402.0, 874.0}}
+                Other, 0x103aa1630, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x103ac5700, {{0.0, 0.0}, {402.0, 874.0}}
+                    Other, 0x103aadc70, {{0.0, 0.0}, {402.0, 874.0}}
+                      Other, 0x103a8a4d0, {{0.0, 0.0}, {402.0, 874.0}}
+                        Other, 0x103aaf950, {{0.0, 0.0}, {402.0, 874.0}}
+                          Other, 0x103a842b0, {{0.0, 0.0}, {402.0, 874.0}}
+                            NavigationBar, 0x103ab05b0, {{0.0, 62.0}, {402.0, 54.0}}, identifier: 'Library & folders'
+                              Button, 0x103ad8080, {{16.0, 62.0}, {44.0, 44.0}}, identifier: 'BackButton', label: 'Settings'
+                              StaticText, 0x103a83e90, {{135.0, 73.7}, {132.0, 20.7}}, label: 'Library & folders'
+                            Other, 0x103ac4980, {{0.0, 0.0}, {402.0, 874.0}}
+                              Other, 0x103ab1b30, {{0.0, 0.0}, {402.0, 874.0}}
+                                Other, 0x103a89030, {{0.0, 0.0}, {402.0, 874.0}}
+                                  Other, 0x103a8a0b0, {{0.0, 0.0}, {402.0, 874.0}}
+                                    CollectionView, 0x103a85750, {{0.0, 0.0}, {402.0, 874.0}}
+                                      Other, 0x108ab1060, {{-16.0, -1632.0}, {434.0, 3970.0}}
+                                      Other, 0x108a43d70, {{0.0, 0.0}, {402.0, 874.0}}
+                                        Other, 0x108a447b0, {{0.0, 0.0}, {402.0, 170.8}}
+                                        Other, 0x108af0c00, {{0.0, 726.2}, {402.0, 147.8}}
+                                      Other, 0x108ab0c40, {{0.0, 0.0}, {402.0, 874.0}}
+                                      Cell, 0x103ab15b0, {{16.0, 116.0}, {370.0, 40.3}}
+                                        Other, 0x103aa4150, {{16.0, 116.0}, {370.0, 40.3}}
+                                        Other, 0x103aa3920, {{16.0, 116.0}, {370.0, 40.3}}
+                                          Other, 0x103aa3a40, {{16.0, 116.0}, {370.0, 40.3}}
+                                            Other, 0x103aa3b60, {{16.0, 116.0}, {370.0, 40.3}}
+                                              StaticText, 0x103aa3c80, {{16.0, 116.0}, {370.0, 40.3}}, label: 'Library'
+                                      Cell, 0x103ac5e20, {{16.0, 156.3}, {370.0, 66.7}}
+                                        Other, 0x103ac5f40, {{16.0, 156.3}, {370.0, 66.7}}
+                                          Other, 0x103ac6060, {{16.0, 156.3}, {370.0, 66.7}}
+                                            Other, 0x103ac6180, {{16.0, 156.3}, {370.0, 66.7}}
+                                        Other, 0x103ac62a0, {{16.0, 156.3}, {370.0, 66.7}}
+                                          Other, 0x103aca930, {{16.0, 156.3}, {370.0, 66.7}}
+                                            Other, 0x103acaa50, {{16.0, 156.3}, {370.0, 66.7}}
+                                              Image, 0x103acab70, {{35.3, 181.0}, {10.7, 17.7}}, identifier: 'iphone', label: 'iphone'
+                                              StaticText, 0x103acac90, {{57.3, 171.3}, {115.3, 20.3}}, label: 'On This iPhone'
+                                              StaticText, 0x103acadb0, {{57.3, 193.7}, {178.3, 14.3}}, label: '0 songs · scanned 1 minute ago'
+                                      Cell, 0x103acaed0, {{16.0, 223.0}, {370.0, 66.7}}
+                                        Other, 0x103acaff0, {{16.0, 223.0}, {370.0, 66.7}}
+                                          Other, 0x103acb110, {{16.0, 223.0}, {370.0, 66.7}}
+                                            Other, 0x103acb230, {{16.0, 223.0}, {370.0, 66.7}}
+                                        Other, 0x103acb350, {{16.0, 223.0}, {370.0, 66.7}}
+                                          Other, 0x103acb470, {{16.0, 223.0}, {370.0, 66.7}}
+                                            Other, 0x103acb590, {{16.0, 223.0}, {370.0, 66.7}}
+                                              Image, 0x103acb6b0, {{34.0, 248.7}, {19.0, 15.3}}, identifier: 'folder.fill', label: 'Move'
+                                              StaticText, 0x103acb7d0, {{63.0, 238.0}, {158.3, 20.3}}, label: 'File Provider Storage'
+                                              StaticText, 0x103acb8f0, {{63.0, 260.3}, {195.3, 14.3}}, label: '0 songs · scanned 14 seconds ago'
+                                      Other, 0x103acba10, {{57.3, 222.0}, {312.7, 1.0}}
+                                      Cell, 0x103acbb30, {{16.0, 289.7}, {370.0, 52.0}}
+                                        Other, 0x103578650, {{16.0, 289.7}, {370.0, 52.0}}
+                                          Other, 0x103560980, {{16.0, 289.7}, {370.0, 52.0}}
+                                            Other, 0x10355e6c0, {{16.0, 289.7}, {370.0, 52.0}}
+                                        Other, 0x10355c030, {{16.0, 289.7}, {370.0, 52.0}}
+                                          Other, 0x103574f40, {{16.0, 289.7}, {370.0, 52.0}}
+                                            Other, 0x10355c3a0, {{16.0, 289.7}, {370.0, 52.0}}
+                                              Button, 0x103565820, {{16.0, 289.7}, {370.0, 52.0}}, label: 'Add Music Folder…'
+                                                Image, 0x1035790e0, {{32.0, 305.0}, {30.0, 21.3}}, identifier: 'folder.badge.plus', label: 'New Folder'
+                                                StaticText, 0x103561700, {{32.0, 305.0}, {185.0, 21.3}}, label: 'Add Music Folder…'
+                                      Other, 0x10355dc60, {{63.0, 288.7}, {307.0, 1.0}}
+                                      Cell, 0x103561050, {{16.0, 341.7}, {370.0, 52.0}}
+                                        Other, 0x103560cf0, {{16.0, 341.7}, {370.0, 52.0}}
+                                          Other, 0x10355bcd0, {{16.0, 341.7}, {370.0, 52.0}}
+                                            Other, 0x10356ddb0, {{16.0, 341.7}, {370.0, 52.0}}
+                                        Other, 0x1035676d0, {{16.0, 341.7}, {370.0, 52.0}}
+                                          Other, 0x10355a450, {{16.0, 341.7}, {370.0, 52.0}}
+                                            Other, 0x103556650, {{16.0, 341.7}, {370.0, 52.0}}
+                                              Button, 0x1035665d0, {{16.0, 341.7}, {370.0, 52.0}}, label: 'Import Songs…'
+                                                Image, 0x1035620f0, {{34.7, 355.3}, {19.0, 24.7}}, identifier: 'square.and.arrow.down', label: 'Download'
+                                                StaticText, 0x103574520, {{34.7, 355.3}, {153.0, 24.7}}, label: 'Import Songs…'
+                                      Other, 0x103588cb0, {{72.0, 340.7}, {298.0, 1.0}}
+                                      Cell, 0x103552bb0, {{16.0, 393.7}, {370.0, 82.7}}
+                                        Other, 0x103592eb0, {{16.0, 393.7}, {370.0, 82.7}}
+                                          Other, 0x103558910, {{16.0, 393.7}, {370.0, 82.7}}
+                                            Other, 0x1039a8870, {{16.0, 393.7}, {370.0, 82.7}}
+                                        Other, 0x103998770, {{16.0, 393.7}, {370.0, 82.7}}
+                                          Other, 0x10399a380, {{16.0, 393.7}, {370.0, 82.7}}
+                                            Other, 0x1039cae40, {{16.0, 393.7}, {370.0, 82.7}}
+                                              Button, 0x1039cc550, {{16.0, 393.7}, {370.0, 82.7}}, label: 'Import Spotify Data…, The zip from Spotify’s “Download your data” (or its folder): history, Liked Songs, playlists'
+                                                Image, 0x10398ee70, {{34.3, 423.3}, {26.0, 23.3}}, identifier: 'waveform.badge.plus', label: 'waveform.badge.plus'
+                                                StaticText, 0x103acbc50, {{72.0, 408.7}, {161.7, 20.3}}, label: 'Import Spotify Data…'
+                                                StaticText, 0x1035585b0, {{72.0, 431.0}, {291.0, 30.3}}, label: 'The zip from Spotify’s “Download your data” (or its folder): history, Liked Songs, playlists'
+                                      Other, 0x103acbd70, {{72.0, 392.7}, {298.0, 1.0}}
+                                      Cell, 0x103acbe90, {{16.0, 476.3}, {370.0, 52.0}}
+                                        Other, 0x103acbfb0, {{16.0, 476.3}, {370.0, 52.0}}
+                                          Other, 0x103acc0d0, {{16.0, 476.3}, {370.0, 52.0}}
+                                            Other, 0x103acc1f0, {{16.0, 476.3}, {370.0, 52.0}}
+                                        Other, 0x103acc310, {{16.0, 476.3}, {370.0, 52.0}}
+                                          Other, 0x103acc430, {{16.0, 476.3}, {370.0, 52.0}}
+                                            Other, 0x103acc550, {{16.0, 476.3}, {370.0, 52.0}}
+                                              Button, 0x103acc670, {{16.0, 476.3}, {370.0, 52.0}}, label: 'Rescan All'
+                                                Image, 0x103acc790, {{34.7, 491.0}, {19.0, 23.0}}, identifier: 'arrow.clockwise', label: 'Refresh'
+                                                StaticText, 0x103acc8b0, {{34.7, 491.0}, {116.3, 23.0}}, label: 'Rescan All'
+                                      Other, 0x103acc9d0, {{72.0, 475.3}, {298.0, 1.0}}
+                                      Cell, 0x103accaf0, {{16.0, 528.3}, {370.0, 61.7}}
+                                        Other, 0x103accc10, {{16.0, 528.3}, {370.0, 61.7}}
+                                        Other, 0x103accd30, {{16.0, 528.3}, {370.0, 61.7}}
+                                          Other, 0x103a8e7f0, {{16.0, 528.3}, {370.0, 61.7}}
+                                            Other, 0x103a8e910, {{16.0, 528.3}, {370.0, 61.7}}
+                                              StaticText, 0x103a8ea30, {{16.0, 528.3}, {370.0, 61.7}}, label: 'Da Barre reads your own files. Removing a folder only removes it from Da Barre - your files stay where they are.'
+                                      Other, 0x103add780, {{369.0, 116.0}, {30.0, 675.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                        Other, 0x103add8a0, {{396.0, 320.0}, {3.0, 468.0}}
+                                      Other, 0x103add9c0, {{369.0, 116.0}, {30.0, 675.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                        Other, 0x103addae0, {{396.0, 320.0}, {3.0, 468.0}}
+                            Other, 0x103addc00, {{0.0, 0.0}, {402.0, 874.0}}
+                              Other, 0x103addd20, {{0.0, 0.0}, {402.0, 874.0}}
+                Other, 0x103adde40, {{0.0, 791.0}, {402.0, 83.0}}
+                  Other, 0x103addf60, {{0.0, 0.0}, {402.0, 874.0}}
+                    TabBar, 0x103ade080, {{0.0, 791.0}, {402.0, 83.0}}, label: 'Tab Bar'
+                      Other, 0x103ade1a0, {{21.0, 791.0}, {360.0, 62.0}}
+                        Other, 0x103ade2c0, {{21.0, 791.0}, {77.0, 54.0}}
+                        Other, 0x103ade3e0, {{21.0, 791.0}, {360.0, 62.0}}
+                          Button, 0x103ade500, {{25.0, 795.0}, {77.0, 54.0}}, identifier: 'house.fill', label: 'Home'
+                            Image, 0x103ade620, {{47.0, 801.0}, {33.3, 28.0}}, identifier: 'house.fill', label: 'home'
+                          Button, 0x103ade740, {{93.8, 795.0}, {77.0, 54.0}}, identifier: 'square.stack.fill', label: 'Library'
+                            Image, 0x103ade860, {{119.8, 799.7}, {26.0, 32.3}}, identifier: 'square.stack.fill', label: 'square.stack.fill'
+                          Button, 0x103ade980, {{162.5, 795.0}, {77.0, 54.0}}, identifier: 'waveform', label: 'Sounds'
+                            Image, 0x103adeaa0, {{187.5, 801.0}, {27.0, 28.0}}, identifier: 'waveform', label: 'waveform'
+                          Button, 0x103adebc0, {{231.2, 795.0}, {77.0, 54.0}}, identifier: 'magnifyingglass', label: 'Search'
+                            Image, 0x103adece0, {{256.2, 801.7}, {27.7, 26.7}}, identifier: 'magnifyingglass', label: 'Search'
+                          Button, 0x103adee00, {{300.0, 795.0}, {77.0, 54.0}}, identifier: 'gearshape.fill', label: 'Settings', Selected
+                            Image, 0x103adef20, {{325.0, 801.0}, {28.0, 28.0}}, identifier: 'gearshape.fill', label: 'gearshape.fill'
+                        Other, 0x103adf040, {{300.0, 795.0}, {77.0, 54.0}}
+                          Other, 0x103adf160, {{300.0, 795.0}, {77.0, 54.0}}
+                            Other, 0x103adf280, {{300.0, 795.0}, {77.0, 54.0}}
+                            Other, 0x103adf3a0, {{300.0, 795.0}, {77.0, 54.0}}
+                              Other, 0x103adf4c0, {{300.0, 795.0}, {77.0, 54.0}}
+                                Other, 0x103adf5e0, {{300.0, 795.0}, {77.0, 54.0}}
+                                  Other, 0x103adf700, {{300.0, 795.0}, {77.0, 54.0}}
+                                Other, 0x103adf820, {{300.0, 795.0}, {77.0, 54.0}}
+                              Other, 0x103adf940, {{300.0, 795.0}, {77.0, 54.0}}
+                  Other, 0x103adfa60, {{0.0, 791.0}, {402.0, 83.0}}
+                    Other, 0x103adfb80, {{0.0, 791.0}, {402.0, 83.0}}
+                      Other, 0x103adfca0, {{0.0, 791.0}, {402.0, 83.0}}
+                        Other, 0x103adfdc0, {{0.0, 791.0}, {402.0, 83.0}}
+                          Other, 0x103adfee0, {{0.0, 791.0}, {402.0, 83.0}}
+                            Other, 0x103ae0300, {{0.0, 791.0}, {402.0, 83.0}}
+                        Other, 0x103ae0420, {{0.0, 791.0}, {402.0, 83.0}}
+                          Other, 0x103ae0540, {{0.0, 791.0}, {402.0, 83.0}}
+Path to element:
+ →Application, 0x103574870, pid: 41689, label: 'Da Barre'
+Query chain:
+ →Find: Target Application 'app.pulse.player'
+  Output: {
+    Application, 0x10399dbd0, pid: 41689, label: 'Da Barre'
+  }
+)

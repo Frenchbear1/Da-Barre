@@ -1,0 +1,113 @@
+Optional(Attributes: Application, 0x10316b520, pid: 32432, label: 'Da Barre'
+Element subtree:
+ →Application, 0x10316b520, pid: 32432, label: 'Da Barre'
+    Window (Main), 0x1016698a0, {{0.0, 0.0}, {402.0, 874.0}}
+      Other, 0x101668c40, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x101668200, {{0.0, 0.0}, {402.0, 874.0}}
+          Other, 0x101668860, {{0.0, 0.0}, {402.0, 874.0}}
+            Other, 0x101669060, {{0.0, 0.0}, {402.0, 874.0}}
+              Other, 0x10315f570, {{0.0, 0.0}, {402.0, 874.0}}
+                Other, 0x103167490, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x10316f210, {{0.0, 0.0}, {402.0, 874.0}}
+                    Other, 0x10316f580, {{0.0, 0.0}, {402.0, 874.0}}
+                      Other, 0x10316f8f0, {{0.0, 0.0}, {402.0, 874.0}}
+                        Other, 0x103165180, {{0.0, 0.0}, {402.0, 874.0}}
+                          Other, 0x10316eea0, {{0.0, 0.0}, {402.0, 874.0}}
+                            NavigationBar, 0x10316fc70, {{0.0, 62.0}, {402.0, 54.0}}, identifier: 'Good morning'
+                              Other, 0x10316ffc0, {{20.0, 68.3}, {172.0, 31.3}}, label: 'Good morning'
+                                Other, 0x103170330, {{20.0, 68.3}, {172.0, 31.3}}
+                                  StaticText, 0x1031706b0, {{20.0, 68.3}, {172.0, 31.3}}, label: 'Good morning'
+                              StaticText, 0x103170a00, {{208.0, 83.3}, {1.0, 1.3}}, label: 'Good morning'
+                                Other, 0x101669480, {{208.0, 83.3}, {1.0, 1.3}}
+                                  Other, 0x101667de0, {{0.0, 0.0}, {0.0, 0.0}}
+                              Other, 0x1016679c0, {{346.0, 66.0}, {36.0, 36.0}}, identifier: 'shuffle', label: 'Shuffle all songs'
+                                Other, 0x101668620, {{346.0, 66.0}, {36.0, 36.0}}
+                                  Button, 0x101668740, {{346.7, 66.0}, {34.7, 36.0}}, identifier: 'shuffle', label: 'Shuffle all songs', Disabled
+                            Other, 0x103170d80, {{0.0, 0.0}, {402.0, 874.0}}
+                              Other, 0x1031710d0, {{0.0, 0.0}, {402.0, 874.0}}
+                                Other, 0x103171430, {{0.0, 0.0}, {402.0, 874.0}}
+                                  Other, 0x1031717b0, {{0.0, 0.0}, {402.0, 874.0}}
+                                    ScrollView, 0x103171b10, {{0.0, 0.0}, {402.3, 874.0}}
+                                      Other, 0x103171e70, {{0.0, 0.0}, {402.3, 874.0}}
+                                        Other, 0x10300bbb0, {{0.0, 0.0}, {402.3, 170.8}}
+                                        Other, 0x103052800, {{0.0, 726.2}, {402.3, 147.8}}
+                                      Other, 0x103049060, {{0.0, 0.0}, {402.3, 874.0}}
+                                        Other, 0x10300c710, {{0.0, 726.2}, {402.3, 147.8}}
+                                          Image, 0x10304f690, {{-120.0, 731.0}, {642.3, 286.0}}, identifier: 'AdditionalDimmingOverlay'
+                                          Other, 0x1030501b0, {{0.0, 726.2}, {402.3, 147.8}}
+                                            Other, 0x1030502d0, {{0.0, 726.2}, {402.3, 147.8}}
+                                          Other, 0x1030503f0, {{0.0, 726.2}, {402.3, 147.8}}
+                                            Other, 0x103049c20, {{0.0, 726.2}, {402.3, 147.8}}
+                                            Other, 0x103049d40, {{0.0, 726.2}, {402.3, 147.8}}
+                                      Other, 0x103049e60, {{0.0, 116.0}, {402.2, 763.7}}
+                                        Image, 0x10304ce00, {{178.5, 150.3}, {45.7, 51.0}}, identifier: 'waveform', label: 'waveform'
+                                        StaticText, 0x10304cf20, {{94.3, 215.7}, {213.7, 26.3}}, label: 'Welcome to Da Barre'
+                                        StaticText, 0x10304d040, {{24.0, 252.0}, {354.3, 58.0}}, label: 'It plays the music files you own. Pick how you'd like to bring them in. You can add more ways later in Settings › Library.'
+                                        Button, 0x103172520, {{16.2, 332.0}, {370.3, 81.0}}, identifier: 'welcome.Import songs', label: 'Import songs, Pick song files (MP3, M4A, FLAC, WAV…) from Files. They're copied into Da Barre.'
+                                          Image, 0x10304d160, {{36.8, 350.3}, {22.7, 27.7}}, identifier: 'square.and.arrow.down.on.square', label: 'Download Multiple'
+                                          StaticText, 0x103050ac0, {{82.0, 344.0}, {105.3, 20.3}}, label: 'Import songs'
+                                          StaticText, 0x103050be0, {{82.0, 367.3}, {251.7, 33.7}}, label: 'Pick song files (MP3, M4A, FLAC, WAV…) from Files. They're copied into Da Barre.'
+                                          Image, 0x1031728b0, {{367.2, 357.0}, {6.7, 11.7}}, identifier: 'chevron.right', label: 'Forward'
+                                        Button, 0x103172c20, {{16.2, 423.0}, {370.3, 99.0}}, identifier: 'welcome.Add a music folder', label: 'Add a music folder, Use a folder in iCloud Drive, On My iPhone or a USB drive. Da Barre keeps it up to date as you add songs.'
+                                          Image, 0x103050d00, {{36.8, 445.0}, {28.0, 20.3}}, identifier: 'folder.badge.plus', label: 'New Folder'
+                                          StaticText, 0x103050e20, {{82.0, 435.0}, {148.0, 20.3}}, label: 'Add a music folder'
+                                          StaticText, 0x103050f40, {{82.0, 458.3}, {246.0, 51.7}}, label: 'Use a folder in iCloud Drive, On My iPhone or a USB drive. Da Barre keeps it up to date as you add songs.'
+                                          Image, 0x103051b80, {{367.2, 448.0}, {6.7, 11.7}}, identifier: 'chevron.right', label: 'Forward'
+                                        Button, 0x103051ca0, {{16.2, 532.0}, {370.3, 117.0}}, identifier: 'welcome.From Da Barre on your PC', label: 'From Da Barre on your PC, On the PC: Settings › Share playlists › Send to phone, then scan the code here. Songs, playlists, covers and likes come over Wi-Fi.'
+                                          Image, 0x103051f20, {{33.5, 553.7}, {29.3, 20.7}}, identifier: 'laptopcomputer.and.arrow.down', label: 'laptopcomputer.and.arrow.down'
+                                          StaticText, 0x103055310, {{82.0, 544.0}, {204.3, 20.3}}, label: 'From Da Barre on your PC'
+                                          StaticText, 0x103055430, {{82.0, 567.3}, {249.7, 69.7}}, label: 'On the PC: Settings › Share playlists › Send to phone, then scan the code here. Songs, playlists, covers and likes come over Wi-Fi.'
+                                          Image, 0x103055670, {{367.2, 557.0}, {6.7, 11.7}}, identifier: 'chevron.right', label: 'Forward'
+                                        Button, 0x1030598f0, {{16.2, 659.0}, {370.3, 117.0}}, identifier: 'welcome.Try free music', label: 'Try free music, White, pink and brown noise play right away. Free songs and sounds like rain and ocean need a free Freesound key (about 5 minutes).'
+                                          Image, 0x10166a630, {{38.5, 679.7}, {25.7, 22.3}}, identifier: 'waveform.badge.plus', label: 'waveform.badge.plus'
+                                          StaticText, 0x10166a750, {{82.0, 671.0}, {113.3, 20.3}}, label: 'Try free music'
+                                          StaticText, 0x10166a870, {{82.0, 694.3}, {254.7, 69.7}}, label: 'White, pink and brown noise play right away. Free songs and sounds like rain and ocean need a free Freesound key (about 5 minutes).'
+                                          Image, 0x10166a990, {{367.2, 684.0}, {6.7, 11.7}}, identifier: 'chevron.right', label: 'Forward'
+                                        StaticText, 0x10166aab0, {{30.5, 798.0}, {341.3, 51.7}}, label: 'Tip: you can also drop songs into On My iPhone › Da Barre in the Files app, or drag them in from a Mac or PC with a cable.'
+                                      Other, 0x10166ace0, {{369.3, 116.0}, {30.0, 675.0}}, label: 'Vertical scroll bar, 2 pages', value: 0%
+                                        Other, 0x10166ae00, {{396.3, 588.0}, {3.0, 200.0}}
+                                      Other, 0x10166af20, {{369.3, 116.0}, {30.0, 675.0}}, label: 'Vertical scroll bar, 2 pages', value: 0%
+                                        Other, 0x10166b040, {{396.3, 588.0}, {3.0, 200.0}}
+                            Other, 0x10166b160, {{0.0, 0.0}, {402.0, 874.0}}
+                              Other, 0x10166b280, {{0.0, 0.0}, {402.0, 874.0}}
+                Other, 0x10166b3a0, {{0.0, 791.0}, {402.0, 83.0}}
+                  Other, 0x10166b4c0, {{0.0, 0.0}, {402.0, 874.0}}
+                    TabBar, 0x10166b5e0, {{0.0, 791.0}, {402.0, 83.0}}, label: 'Tab Bar'
+                      Other, 0x10166b700, {{21.0, 791.0}, {360.0, 62.0}}
+                        Other, 0x10166b820, {{21.0, 791.0}, {77.0, 54.0}}
+                        Other, 0x10166b940, {{21.0, 791.0}, {360.0, 62.0}}
+                          Button, 0x10166ba60, {{25.0, 795.0}, {77.0, 54.0}}, identifier: 'house.fill', label: 'Home', Selected
+                            Image, 0x10166bb80, {{47.0, 801.0}, {33.3, 28.0}}, identifier: 'house.fill', label: 'home'
+                          Button, 0x103059a10, {{93.8, 795.0}, {77.0, 54.0}}, identifier: 'square.stack.fill', label: 'Library'
+                            Image, 0x103059b30, {{119.8, 799.7}, {26.0, 32.3}}, identifier: 'square.stack.fill', label: 'square.stack.fill'
+                          Button, 0x103059c50, {{162.5, 795.0}, {77.0, 54.0}}, identifier: 'waveform', label: 'Sounds'
+                            Image, 0x103059d70, {{187.5, 801.0}, {27.0, 28.0}}, identifier: 'waveform', label: 'waveform'
+                          Button, 0x103059e90, {{231.2, 795.0}, {77.0, 54.0}}, identifier: 'magnifyingglass', label: 'Search'
+                            Image, 0x10305ecc0, {{256.2, 801.7}, {27.7, 26.7}}, identifier: 'magnifyingglass', label: 'Search'
+                          Button, 0x10305ede0, {{300.0, 795.0}, {77.0, 54.0}}, identifier: 'gearshape.fill', label: 'Settings'
+                            Image, 0x10305ef00, {{325.0, 801.0}, {28.0, 28.0}}, identifier: 'gearshape.fill', label: 'gearshape.fill'
+                        Other, 0x10305f020, {{25.0, 795.0}, {77.0, 54.0}}
+                          Other, 0x10305f390, {{25.0, 795.0}, {77.0, 54.0}}
+                            Other, 0x10305f4b0, {{25.0, 795.0}, {77.0, 54.0}}
+                            Other, 0x10305f5d0, {{25.0, 795.0}, {77.0, 54.0}}
+                              Other, 0x10166bca0, {{25.0, 795.0}, {77.0, 54.0}}
+                                Other, 0x10305f9d0, {{25.0, 795.0}, {77.0, 54.0}}
+                                  Other, 0x10305faf0, {{25.0, 795.0}, {77.0, 54.0}}
+                                Other, 0x10305fc10, {{25.0, 795.0}, {77.0, 54.0}}
+                              Other, 0x10305fd30, {{25.0, 795.0}, {77.0, 54.0}}
+                  Other, 0x10305fe50, {{0.0, 791.0}, {402.0, 83.0}}
+                    Other, 0x10305ff70, {{0.0, 791.0}, {402.0, 83.0}}
+                      Other, 0x103060090, {{0.0, 791.0}, {402.0, 83.0}}
+                        Other, 0x1030601b0, {{0.0, 791.0}, {402.0, 83.0}}
+                          Other, 0x1030602d0, {{0.0, 791.0}, {402.0, 83.0}}
+                            Other, 0x1030603f0, {{0.0, 791.0}, {402.0, 83.0}}
+                        Other, 0x103060510, {{0.0, 791.0}, {402.0, 83.0}}
+                          Other, 0x103060630, {{0.0, 791.0}, {402.0, 83.0}}
+Path to element:
+ →Application, 0x10316b520, pid: 32432, label: 'Da Barre'
+Query chain:
+ →Find: Target Application 'app.pulse.player'
+  Output: {
+    Application, 0x1030cd700, pid: 32432, label: 'Da Barre'
+  }
+)

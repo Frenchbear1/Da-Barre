@@ -1,0 +1,223 @@
+Optional(Attributes: Application, 0x10168a360, pid: 32432, label: 'Da Barre'
+Element subtree:
+ →Application, 0x10168a360, pid: 32432, label: 'Da Barre'
+    Window (Main), 0x103050b90, {{0.0, 0.0}, {402.0, 874.0}}
+      Other, 0x1030e3c60, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x10308e4f0, {{0.0, 0.0}, {402.0, 874.0}}
+          Other, 0x1030a1400, {{-402.0, -874.0}, {1206.0, 2622.0}}
+          Other, 0x1030be3f0, {{0.0, 0.0}, {402.0, 874.0}}
+            Other, 0x1030f5fe0, {{0.0, 0.0}, {402.0, 874.0}}
+              Other, 0x1030b6730, {{0.0, 0.0}, {402.0, 874.0}}
+                Other, 0x103094860, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x1030f9c10, {{0.0, 0.0}, {402.0, 874.0}}
+                    Other, 0x1030aba40, {{0.0, 0.0}, {402.0, 874.0}}
+                      Other, 0x106928220, {{0.0, 0.0}, {402.0, 874.0}}
+                        Other, 0x1069275c0, {{0.0, 0.0}, {402.0, 874.0}}
+                          Other, 0x106928e80, {{0.0, 0.0}, {402.0, 874.0}}
+                            NavigationBar, 0x106928640, {{0.0, 62.0}, {402.0, 54.0}}, identifier: 'Good morning'
+                              Other, 0x106936100, {{20.0, 68.3}, {172.0, 31.3}}, label: 'Good morning'
+                                Other, 0x106928a60, {{20.0, 68.3}, {172.0, 31.3}}
+                                  StaticText, 0x103174730, {{20.0, 68.3}, {172.0, 31.3}}, label: 'Good morning'
+                              StaticText, 0x10319dd10, {{208.0, 83.3}, {1.0, 1.3}}, label: 'Good morning'
+                                Other, 0x10319eb10, {{208.0, 83.3}, {1.0, 1.3}}
+                                  Other, 0x1031ac990, {{0.0, 0.0}, {0.0, 0.0}}
+                              Other, 0x1069293c0, {{346.0, 66.0}, {36.0, 36.0}}, identifier: 'shuffle', label: 'Shuffle all songs'
+                                Other, 0x1069271a0, {{346.0, 66.0}, {36.0, 36.0}}
+                                  Button, 0x1030cf3f0, {{346.7, 66.0}, {34.7, 36.0}}, identifier: 'shuffle', label: 'Shuffle all songs', Disabled
+                            Other, 0x1030cf510, {{0.0, 0.0}, {402.0, 874.0}}
+                              Other, 0x1030cf630, {{0.0, 0.0}, {402.0, 874.0}}
+                                Other, 0x1030cf750, {{0.0, 0.0}, {402.0, 874.0}}
+                                  Other, 0x1030a9100, {{0.0, 0.0}, {402.0, 874.0}}
+                                    ScrollView, 0x1030a9220, {{0.0, 0.0}, {402.3, 874.0}}
+                                      Other, 0x1030a9340, {{0.0, 0.0}, {402.3, 874.0}}
+                                        Other, 0x1030a9460, {{0.0, 0.0}, {402.3, 170.8}}
+                                        Other, 0x1030a9580, {{0.0, 726.2}, {402.3, 147.8}}
+                                      Other, 0x10308a5d0, {{0.0, 0.0}, {402.3, 874.0}}
+                                        Other, 0x10308a6f0, {{0.0, 726.2}, {402.3, 147.8}}
+                                          Image, 0x10308a810, {{-120.0, 731.0}, {642.3, 286.0}}, identifier: 'AdditionalDimmingOverlay'
+                                          Other, 0x10308a930, {{0.0, 726.2}, {402.3, 147.8}}
+                                            Other, 0x10308aa50, {{0.0, 726.2}, {402.3, 147.8}}
+                                          Other, 0x10308ab70, {{0.0, 726.2}, {402.3, 147.8}}
+                                            Other, 0x10308ac90, {{0.0, 726.2}, {402.3, 147.8}}
+                                            Other, 0x1030729c0, {{0.0, 726.2}, {402.3, 147.8}}
+                                      Other, 0x103072ae0, {{0.0, 116.0}, {402.2, 763.7}}
+                                        Image, 0x103072c00, {{178.5, 150.3}, {45.7, 51.0}}, identifier: 'waveform', label: 'waveform'
+                                        StaticText, 0x103072d20, {{94.3, 215.7}, {213.7, 26.3}}, label: 'Welcome to Da Barre'
+                                        StaticText, 0x103072e40, {{24.0, 252.0}, {354.3, 58.0}}, label: 'It plays the music files you own. Pick how you'd like to bring them in. You can add more ways later in Settings › Library.'
+                                        Button, 0x103073070, {{16.2, 332.0}, {370.3, 81.0}}, identifier: 'welcome.Import songs', label: 'Import songs, Pick song files (MP3, M4A, FLAC, WAV…) from Files. They're copied into Da Barre.'
+                                          Image, 0x103073190, {{36.8, 350.3}, {22.7, 27.7}}, identifier: 'square.and.arrow.down.on.square', label: 'Download Multiple'
+                                          StaticText, 0x1030732b0, {{82.0, 344.0}, {105.3, 20.3}}, label: 'Import songs'
+                                          StaticText, 0x1030733d0, {{82.0, 367.3}, {251.7, 33.7}}, label: 'Pick song files (MP3, M4A, FLAC, WAV…) from Files. They're copied into Da Barre.'
+                                          Image, 0x1030734f0, {{367.2, 357.0}, {6.7, 11.7}}, identifier: 'chevron.right', label: 'Forward'
+                                        Button, 0x10306a690, {{16.2, 423.0}, {370.3, 99.0}}, identifier: 'welcome.Add a music folder', label: 'Add a music folder, Use a folder in iCloud Drive, On My iPhone or a USB drive. Da Barre keeps it up to date as you add songs.'
+                                          Image, 0x10306a7b0, {{36.8, 445.0}, {28.0, 20.3}}, identifier: 'folder.badge.plus', label: 'New Folder'
+                                          StaticText, 0x10306a8d0, {{82.0, 435.0}, {148.0, 20.3}}, label: 'Add a music folder'
+                                          StaticText, 0x10306a9f0, {{82.0, 458.3}, {246.0, 51.7}}, label: 'Use a folder in iCloud Drive, On My iPhone or a USB drive. Da Barre keeps it up to date as you add songs.'
+                                          Image, 0x10306ab10, {{367.2, 448.0}, {6.7, 11.7}}, identifier: 'chevron.right', label: 'Forward'
+                                        Button, 0x1030a9960, {{16.2, 532.0}, {370.3, 117.0}}, identifier: 'welcome.From Da Barre on your PC', label: 'From Da Barre on your PC, On the PC: Settings › Share playlists › Send to phone, then scan the code here. Songs, playlists, covers and likes come over Wi-Fi.'
+                                          Image, 0x1030a9be0, {{33.5, 553.7}, {29.3, 20.7}}, identifier: 'laptopcomputer.and.arrow.down', label: 'laptopcomputer.and.arrow.down'
+                                          StaticText, 0x1030a9d00, {{82.0, 544.0}, {204.3, 20.3}}, label: 'From Da Barre on your PC'
+                                          StaticText, 0x1030e7da0, {{82.0, 567.3}, {249.7, 69.7}}, label: 'On the PC: Settings › Share playlists › Send to phone, then scan the code here. Songs, playlists, covers and likes come over Wi-Fi.'
+                                          Image, 0x1030e7fe0, {{367.2, 557.0}, {6.7, 11.7}}, identifier: 'chevron.right', label: 'Forward'
+                                        Button, 0x10306c590, {{16.2, 659.0}, {370.3, 117.0}}, identifier: 'welcome.Try free music', label: 'Try free music, White, pink and brown noise play right away. Free songs and sounds like rain and ocean need a free Freesound key (about 5 minutes).'
+                                          Image, 0x10306c6b0, {{38.5, 679.7}, {25.7, 22.3}}, identifier: 'waveform.badge.plus', label: 'waveform.badge.plus'
+                                          StaticText, 0x10306c7d0, {{82.0, 671.0}, {113.3, 20.3}}, label: 'Try free music'
+                                          StaticText, 0x10306c8f0, {{82.0, 694.3}, {254.7, 69.7}}, label: 'White, pink and brown noise play right away. Free songs and sounds like rain and ocean need a free Freesound key (about 5 minutes).'
+                                          Image, 0x10306ca10, {{367.2, 684.0}, {6.7, 11.7}}, identifier: 'chevron.right', label: 'Forward'
+                                        StaticText, 0x10306cb30, {{30.5, 798.0}, {341.3, 51.7}}, label: 'Tip: you can also drop songs into On My iPhone › Da Barre in the Files app, or drag them in from a Mac or PC with a cable.'
+                                      Other, 0x10306cd60, {{369.0, 116.0}, {30.0, 675.0}}, label: 'Vertical scroll bar, 2 pages', value: 0%
+                                        Other, 0x10306ce80, {{396.0, 119.0}, {3.0, 607.3}}
+                                      Other, 0x10306cfa0, {{369.0, 116.0}, {30.0, 675.0}}, label: 'Vertical scroll bar, 2 pages', value: 0%
+                                        Other, 0x10306d0c0, {{396.0, 119.0}, {3.0, 607.3}}
+                            Other, 0x10306d1e0, {{0.0, 0.0}, {402.0, 874.0}}
+                              Other, 0x1030fc3a0, {{0.0, 0.0}, {402.0, 874.0}}
+                Other, 0x1030fc4c0, {{0.0, 791.0}, {402.0, 83.0}}
+                  Other, 0x1030fc5e0, {{0.0, 0.0}, {402.0, 874.0}}
+                    TabBar, 0x1030fc700, {{0.0, 791.0}, {402.0, 83.0}}, label: 'Tab Bar'
+                      Other, 0x1030fc820, {{21.0, 791.0}, {360.0, 62.0}}
+                        Other, 0x1030fc940, {{21.0, 791.0}, {77.0, 54.0}}
+                        Other, 0x1030fca60, {{21.0, 791.0}, {360.0, 62.0}}
+                          Button, 0x1030fcb80, {{25.0, 795.0}, {77.0, 54.0}}, identifier: 'house.fill', label: 'Home', Selected
+                            Image, 0x1030fcca0, {{47.0, 801.0}, {33.3, 28.0}}, identifier: 'house.fill', label: 'home'
+                          Button, 0x1030fcdc0, {{93.8, 795.0}, {77.0, 54.0}}, identifier: 'square.stack.fill', label: 'Library'
+                            Image, 0x1030fcee0, {{119.8, 799.7}, {26.0, 32.3}}, identifier: 'square.stack.fill', label: 'square.stack.fill'
+                          Button, 0x1030cc830, {{162.5, 795.0}, {77.0, 54.0}}, identifier: 'waveform', label: 'Sounds'
+                            Image, 0x1030cc950, {{187.5, 801.0}, {27.0, 28.0}}, identifier: 'waveform', label: 'waveform'
+                          Button, 0x1030cca70, {{231.2, 795.0}, {77.0, 54.0}}, identifier: 'magnifyingglass', label: 'Search'
+                            Image, 0x103060b70, {{256.2, 801.7}, {27.7, 26.7}}, identifier: 'magnifyingglass', label: 'Search'
+                          Button, 0x103060c90, {{300.0, 795.0}, {77.0, 54.0}}, identifier: 'gearshape.fill', label: 'Settings'
+                            Image, 0x103060db0, {{325.0, 801.0}, {28.0, 28.0}}, identifier: 'gearshape.fill', label: 'gearshape.fill'
+                        Other, 0x103060ed0, {{25.0, 795.0}, {77.0, 54.0}}
+                          Other, 0x103060ff0, {{25.0, 795.0}, {77.0, 54.0}}
+                            Other, 0x1030b98c0, {{25.0, 795.0}, {77.0, 54.0}}
+                            Other, 0x1030b99e0, {{25.0, 795.0}, {77.0, 54.0}}
+                              Other, 0x1030b9b00, {{25.0, 795.0}, {77.0, 54.0}}
+                                Other, 0x1030b9c20, {{25.0, 795.0}, {77.0, 54.0}}
+                                  Other, 0x1030b9d40, {{25.0, 795.0}, {77.0, 54.0}}
+                                Other, 0x1030b9e60, {{25.0, 795.0}, {77.0, 54.0}}
+                              Other, 0x10309da60, {{25.0, 795.0}, {77.0, 54.0}}
+                  Other, 0x101676aa0, {{0.0, 791.0}, {402.0, 83.0}}
+                    Other, 0x10309db80, {{0.0, 791.0}, {402.0, 83.0}}
+                      Other, 0x10309dca0, {{0.0, 791.0}, {402.0, 83.0}}
+                        Other, 0x10309ddc0, {{0.0, 791.0}, {402.0, 83.0}}
+                          Other, 0x10309dee0, {{0.0, 791.0}, {402.0, 83.0}}
+                            Other, 0x10309e000, {{0.0, 791.0}, {402.0, 83.0}}
+      Other, 0x10309e120, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x10309e240, {{-402.0, -874.0}, {1206.0, 2622.0}}
+        Other, 0x10309e360, {{0.0, 0.0}, {402.0, 874.0}}
+          Other, 0x103095ec0, {{0.0, 0.0}, {402.0, 874.0}}
+            Other, 0x103095fe0, {{0.0, 0.0}, {402.0, 874.0}}
+              Other, 0x103096100, {{0.0, 0.0}, {402.0, 874.0}}
+                Other, 0x103096220, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x103096340, {{0.0, 0.0}, {402.0, 874.0}}
+                    Other, 0x103096460, {{346.0, 92.0}, {36.0, 36.0}}, label: 'Cancel'
+                  Other, 0x103096580, {{0.0, 0.0}, {402.0, 874.0}}
+                    Other, 0x1030966a0, {{0.0, 0.0}, {402.0, 874.0}}
+                      Other, 0x1030967c0, {{0.0, 0.0}, {402.0, 874.0}}
+                        Other, 0x1030968e0, {{0.0, 0.0}, {402.0, 874.0}}
+                          Other, 0x103096a00, {{0.0, 0.0}, {402.0, 874.0}}
+                            Other, 0x103096b20, {{0.0, 0.0}, {402.0, 874.0}}
+                              Other, 0x103096c40, {{0.0, 72.0}, {402.0, 802.0}}
+                                Image, 0x103096d60, {{-150.0, -78.0}, {702.0, 1102.0}}
+                                Other, 0x103096e80, {{0.0, 72.0}, {402.0, 802.0}}
+                                  Other, 0x103096fa0, {{0.0, 72.0}, {402.0, 802.0}}
+                                    Other, 0x1030970c0, {{0.0, 72.0}, {402.0, 802.0}}
+                                      Other, 0x1030971e0, {{0.0, 72.0}, {402.0, 802.0}}
+                                        Other, 0x103097300, {{0.0, 72.0}, {402.0, 802.0}}
+                                          Other, 0x103097420, {{0.0, 72.0}, {402.0, 802.0}}
+                                          Other, 0x103097540, {{0.0, 72.0}, {402.0, 802.0}}
+                                            Other, 0x103097660, {{0.0, 72.0}, {402.0, 802.0}}
+                                              Other, 0x103097780, {{0.0, 72.0}, {402.0, 802.0}}
+                                                Other, 0x1030978a0, {{0.0, 72.0}, {402.0, 802.0}}
+                                                  Other, 0x1030979c0, {{0.0, 72.0}, {402.0, 802.0}}
+                                                  Other, 0x103097ae0, {{0.0, 72.0}, {402.0, 802.0}}, identifier: 'DOC.browsingRoot Source: com.apple.DocumentManager.RecentDocuments, Title: Recents'
+                                                    NavigationBar, 0x103097c00, {{0.0, 88.0}, {402.0, 114.0}}, identifier: 'FullDocumentManagerViewControllerNavigationBar'
+                                                      StaticText, 0x103097d20, {{168.7, 99.7}, {64.7, 20.7}}, label: 'Recents'
+                                                      Button, 0x103097e40, {{290.0, 92.0}, {36.0, 36.0}}, identifier: 'DOC.itemCollectionMenuButton.Icons', label: 'Icons'
+                                                      Button, 0x103097f60, {{346.0, 92.0}, {36.0, 36.0}}, label: 'Cancel'
+                                                      SearchField, 0x103098080, {{16.0, 143.0}, {370.0, 44.0}}, label: 'Search', placeholderValue: 'Search'
+                                                        Image, 0x1030981a0, {{28.0, 155.0}, {20.7, 19.3}}, identifier: 'magnifyingglass', label: 'Search'
+                                                    Other, 0x1030982c0, {{0.0, 72.0}, {402.0, 802.0}}
+                                                      Other, 0x1030983e0, {{0.0, 72.0}, {402.0, 802.0}}
+                                                        Other, 0x103098500, {{0.0, 72.0}, {402.0, 802.0}}
+                                                          Other, 0x103098620, {{0.0, 72.0}, {402.0, 802.0}}
+                                                            ScrollView, 0x103098740, {{0.0, 72.0}, {402.0, 802.0}}
+                                                              Other, 0x103098860, {{0.0, 72.0}, {402.0, 802.0}}
+                                                                Other, 0x103098980, {{0.0, 72.0}, {402.0, 179.8}}
+                                                                Other, 0x103098aa0, {{0.0, 726.2}, {402.0, 147.8}}
+                                                              Other, 0x103098bc0, {{0.0, 72.0}, {402.0, 802.0}}
+                                                                Other, 0x103098ce0, {{0.0, 72.0}, {402.0, 179.8}}
+                                                                  Image, 0x103098e00, {{-120.0, -103.0}, {642.0, 350.0}}, identifier: 'AdditionalDimmingOverlay'
+                                                                  Other, 0x103098f20, {{0.0, 72.0}, {402.0, 115.0}}
+                                                                  Other, 0x103099040, {{0.0, 72.0}, {402.0, 179.8}}
+                                                                    Other, 0x103099160, {{0.0, 72.0}, {402.0, 179.8}}
+                                                                  Other, 0x103099280, {{0.0, 72.0}, {402.0, 179.8}}
+                                                                    Other, 0x1030993a0, {{0.0, 72.0}, {402.0, 179.8}}
+                                                                  Other, 0x1030994c0, {{0.0, 72.0}, {402.0, 179.8}}
+                                                                    Other, 0x1030995e0, {{0.0, 72.0}, {402.0, 179.8}}
+                                                                    Other, 0x103099700, {{0.0, 72.0}, {402.0, 179.8}}
+                                                                Other, 0x1031b2d40, {{0.0, 726.2}, {402.0, 147.8}}
+                                                                  Image, 0x103099820, {{-120.0, 731.0}, {642.0, 286.0}}, identifier: 'AdditionalDimmingOverlay'
+                                                                  Other, 0x103099940, {{0.0, 726.2}, {402.0, 147.8}}
+                                                                    Other, 0x103099a60, {{0.0, 726.2}, {402.0, 147.8}}
+                                                                  Other, 0x103099b80, {{0.0, 726.2}, {402.0, 147.8}}
+                                                                    Other, 0x103099ca0, {{0.0, 726.2}, {402.0, 147.8}}
+                                                                    Other, 0x103099dc0, {{0.0, 726.2}, {402.0, 147.8}}
+                                                              CollectionView, 0x103099ee0, {{0.0, 72.0}, {402.0, 802.0}}, identifier: 'File View', value: Icon Mode
+                                                                Other, 0x101676680, {{0.0, 747.0}, {402.0, 44.0}}
+                                                                Other, 0x10167f2e0, {{369.0, 202.0}, {30.0, 589.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                                                  Other, 0x10167c4f0, {{396.0, 750.0}, {3.0, 38.0}}
+                                                                Other, 0x10167c610, {{369.0, 202.0}, {30.0, 589.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                                                  Other, 0x10167c730, {{396.0, 750.0}, {3.0, 38.0}}
+                                                              Other, 0x1016fc220, {{369.0, 202.0}, {30.0, 589.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                                                Other, 0x1016fc340, {{396.0, 781.0}, {3.0, 7.0}}
+                                                              Other, 0x1016fc460, {{56.0, 758.0}, {290.0, 30.0}}, label: 'Horizontal scroll bar, 1 page', value: 0%
+                                                                Other, 0x1016fc580, {{392.0, 785.0}, {7.0, 3.0}}
+                                                              Other, 0x1016fc6a0, {{369.0, 202.0}, {30.0, 589.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                                                Other, 0x1016fc7c0, {{396.0, 781.0}, {3.0, 7.0}}
+                                                              Other, 0x1016fc8e0, {{56.0, 758.0}, {290.0, 30.0}}, label: 'Horizontal scroll bar, 1 page', value: 0%
+                                                                Other, 0x1016fca00, {{392.0, 785.0}, {7.0, 3.0}}
+                                                            Other, 0x1031b1860, {{0.0, 72.0}, {402.0, 802.0}}
+                                                              Other, 0x1031b3770, {{0.0, 72.0}, {402.0, 802.0}}
+                                                                Image, 0x1031b1500, {{172.7, 438.0}, {56.7, 54.7}}, identifier: 'clock.fill', label: 'clock'
+                                                                StaticText, 0x10318b8d0, {{142.0, 507.7}, {118.0, 26.3}}, label: 'No Recents'
+                                                                StaticText, 0x103196530, {{44.7, 537.0}, {312.7, 18.0}}, label: 'Recently opened documents will appear here.'
+                                                    Other, 0x10319d2c0, {{0.0, 72.0}, {402.0, 802.0}}
+                                                      Other, 0x1031ab8c0, {{0.0, 72.0}, {402.0, 802.0}}
+                                            Other, 0x1031ab550, {{0.0, 791.0}, {402.0, 83.0}}
+                                              Other, 0x1016fcb20, {{0.0, 72.0}, {402.0, 802.0}}
+                                                TabBar, 0x1016fcc40, {{0.0, 791.0}, {402.0, 83.0}}, identifier: 'DOC.browsingModeTabBar', label: 'Tab Bar'
+                                                  Other, 0x1016fcd60, {{64.0, 791.0}, {274.0, 62.0}}
+                                                    Other, 0x1016fce80, {{64.0, 791.0}, {94.0, 54.0}}
+                                                    Other, 0x1016f7400, {{64.0, 791.0}, {274.0, 62.0}}
+                                                      Button, 0x1016f7520, {{68.0, 795.0}, {94.0, 54.0}}, label: 'Recents', Selected
+                                                        Image, 0x1016f7640, {{101.0, 801.3}, {27.3, 27.3}}, identifier: 'clock.fill', label: 'clock'
+                                                      Button, 0x1016f7760, {{154.0, 795.0}, {94.0, 54.0}}, label: 'Shared'
+                                                        Image, 0x1016f7880, {{185.0, 800.3}, {35.0, 27.0}}, identifier: 'folder.fill.badge.person.crop', label: 'Shared Folder'
+                                                      Button, 0x1016f79a0, {{240.0, 795.0}, {94.0, 54.0}}, label: 'Browse'
+                                                        Image, 0x1016f7ac0, {{271.0, 802.3}, {32.0, 25.0}}, identifier: 'folder.fill', label: 'move'
+                                                    Other, 0x1016f7be0, {{68.0, 795.0}, {94.0, 54.0}}
+                                                      Other, 0x1016f7d00, {{68.0, 795.0}, {94.0, 54.0}}
+                                                        Other, 0x1016f7e20, {{68.0, 795.0}, {94.0, 54.0}}
+                                                        Other, 0x1016f7f40, {{68.0, 795.0}, {94.0, 54.0}}
+                                                          Other, 0x1016f8060, {{68.0, 795.0}, {94.0, 54.0}}
+                                                            Other, 0x1016f8180, {{68.0, 795.0}, {94.0, 54.0}}
+                                                              Other, 0x1016f82a0, {{68.0, 795.0}, {94.0, 54.0}}
+                                                            Other, 0x1016f83c0, {{68.0, 795.0}, {94.0, 54.0}}
+                                                          Other, 0x1016f84e0, {{68.0, 795.0}, {94.0, 54.0}}
+                                              Other, 0x10309a000, {{0.0, 791.0}, {402.0, 83.0}}
+                                                Other, 0x10309a120, {{0.0, 791.0}, {402.0, 83.0}}
+                                                  Other, 0x10309a240, {{0.0, 791.0}, {402.0, 83.0}}
+                                                    Other, 0x10309a360, {{0.0, 791.0}, {402.0, 83.0}}
+                                                      Other, 0x10309a480, {{0.0, 791.0}, {402.0, 83.0}}
+                                                        Other, 0x10309a5a0, {{0.0, 791.0}, {402.0, 83.0}}
+                                                    Other, 0x10309a6c0, {{0.0, 791.0}, {402.0, 83.0}}
+                                                      Other, 0x10309a7e0, {{0.0, 791.0}, {402.0, 83.0}}
+Path to element:
+ →Application, 0x10168a360, pid: 32432, label: 'Da Barre'
+Query chain:
+ →Find: Target Application 'app.pulse.player'
+  Output: {
+    Application, 0x1069292a0, pid: 32432, label: 'Da Barre'
+  }
+)
