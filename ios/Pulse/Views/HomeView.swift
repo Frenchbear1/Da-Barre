@@ -8,11 +8,15 @@ struct HomeView: View {
     @Environment(PlayerEngine.self) private var player
     @Environment(UIState.self) private var ui
     @State private var showImporter = false
+    /// One picker for both welcome options: SwiftUI only honours one .fileImporter per view chain, so a
+    /// second one (for songs) nested inside silently did nothing.
+    @State private var importSongs = false
+    @State private var working: String?
 
     var body: some View {
         ScrollView {
             if library.isLoaded && library.db.songs.isEmpty {
-                EmptyLibraryView(showImporter: $showImporter).padding(.vertical, 30)
+                EmptyLibraryView(showImporter: $showImporter, importSongs: $importSongs, working: working).padding(.vertical, 30)
             } else {
                 VStack(alignment: .leading, spacing: 26) {
                     quickTiles
@@ -63,8 +67,18 @@ struct HomeView: View {
                 .disabled(library.db.songs.isEmpty)
             }
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result {
+        .fileImporter(isPresented: Binding(get: { showImporter || importSongs }, set: { if !$0 { showImporter = false; importSongs = false } }),
+                      allowedContentTypes: importSongs ? [.audio] : [.folder], allowsMultipleSelection: true) { result in
+            let songs = importSongs
+            guard case .success(let urls) = result, !urls.isEmpty else { return }
+            if songs {
+                working = "Importing \(urls.count) song\(urls.count == 1 ? "" : "s")…"
+                Task {
+                    let n = await library.importFiles(urls)
+                    working = nil
+                    ui.toast = n > 0 ? "Imported \(n) song\(n == 1 ? "" : "s")" : "Those files couldn't be imported"
+                }
+            } else {
                 ui.toast = "Adding your music… this can take a minute for a big folder"
                 Task { for u in urls { await library.addFolder(u) } }
             }
@@ -164,10 +178,9 @@ struct HomeView: View {
 /// First run: every way to get music into Da Barre, one tap each.
 struct EmptyLibraryView: View {
     @Binding var showImporter: Bool
-    @Environment(LibraryStore.self) private var library
+    @Binding var importSongs: Bool
+    var working: String?
     @Environment(UIState.self) private var ui
-    @State private var importSongs = false
-    @State private var working: String?
 
     var body: some View {
         VStack(spacing: 22) {
@@ -197,15 +210,6 @@ struct EmptyLibraryView: View {
         }
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
-        .fileImporter(isPresented: $importSongs, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
-            guard case .success(let urls) = result, !urls.isEmpty else { return }
-            working = "Importing \(urls.count) song\(urls.count == 1 ? "" : "s")…"
-            Task {
-                let n = await library.importFiles(urls)
-                working = nil
-                ui.toast = n > 0 ? "Imported \(n) song\(n == 1 ? "" : "s")" : "Those files couldn't be imported"
-            }
-        }
     }
 
     private func option(_ title: String, _ detail: String, _ symbol: String, action: @escaping () -> Void) -> some View {
