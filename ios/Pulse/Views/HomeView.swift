@@ -184,7 +184,7 @@ struct EmptyLibraryView: View {
                 option("Import songs", "Pick song files (MP3, M4A, FLAC, WAV…) from Files. They're copied into Da Barre.", "square.and.arrow.down.on.square") { importSongs = true }
                 option("Add a music folder", "Use a folder in iCloud Drive, On My iPhone or a USB drive. Da Barre keeps it up to date as you add songs.", "folder.badge.plus") { showImporter = true }
                 option("From Da Barre on your PC", "On the PC: Settings › Share playlists › Send to phone, then scan the code here. Songs, playlists, covers and likes come over Wi-Fi.", "laptopcomputer.and.arrow.down") { ui.receive = ReceiveRequest() }
-                option("Try free music", "Royalty-free songs and ambient sounds to stream or download right away.", "waveform.badge.plus") { ui.selectedTab = .free }
+                option("Try free music", "White, pink and brown noise play right away. Free songs and sounds like rain and ocean need a free Freesound key (about 5 minutes).", "waveform.badge.plus") { ui.selectedTab = .free }
             }
             .padding(.horizontal)
 

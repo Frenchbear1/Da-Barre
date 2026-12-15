@@ -86,22 +86,15 @@ final class WelcomeScreens: XCTestCase {
         // Free music
         tapWelcome("Try free music")
         shot("free-music", wait: 2)
-        app.swipeUp(); shot("free-music-scrolled")
+        if tapFirst(["Music"], timeout: 3) { shot("free-music-music-tab") }
+        if tapFirst(["Set it up on this iPhone instead"], timeout: 3) { shot("free-music-setup-on-iphone", wait: 2); app.swipeUp(); shot("free-music-setup-scrolled"); _ = tapFirst(["Cancel", "Close", "Done"], timeout: 3) }
         backToHome()
-
-        // Add a music folder: just the picker here (test B finishes it)
-        tapWelcome("Add a music folder")
-        shot("add-folder-picker", wait: 2.5)
-        openMusicInPicker(); shot("add-folder-picker-music")
-        _ = tapFirst(["Cancel"], timeout: 3)
-        Thread.sleep(forTimeInterval: 1.5)
-        backToHome()
-
 
         // Import songs, all the way
         tapWelcome("Import songs")
         shot("import-picker", wait: 2.5)
-        openMusicInPicker(); shot("import-picker-music")
+        if !app.staticTexts["Morning Drive"].exists { openMusicInPicker() }
+        shot("import-picker-music")
         for name in ["Morning Drive", "Golden Hour", "Night Swim"] { _ = tapFirst([name], timeout: 3) }
         shot("import-picker-selected")
         _ = tapFirst(["Open", "Done"], timeout: 4)
