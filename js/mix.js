@@ -32,21 +32,29 @@ function getWorker() {
   return worker;
 }
 const decoded = new Map();   // id -> mono Float32 at SR (last few, for waveforms)
-async function decode(id) {
+async function decode(id, keep = true) {
   if (decoded.has(id)) return decoded.get(id);
-  const t = T(id); const url = await app.P.audioURL(t); if (!url) return null;
-  const buf = await (await fetch(url)).arrayBuffer();
-  const ab = await new OfflineAudioContext(1, 1, SR).decodeAudioData(buf);
-  const n = ab.length, pcm = new Float32Array(n);
-  for (let c = 0; c < ab.numberOfChannels; c++) { const d = ab.getChannelData(c); for (let i = 0; i < n; i++) pcm[i] += d[i] / ab.numberOfChannels; }
-  decoded.set(id, pcm); if (decoded.size > 4) decoded.delete(decoded.keys().next().value);
+  const t = T(id);
+  let pcm = null;
+  // Windows app: decoded natively, only the small mono result comes into the page
+  if (app.P.mixPCM) { try { pcm = await app.P.mixPCM(t, SR); } catch (e) { console.warn('native decode failed, decoding here', e); } }
+  if (!pcm) {
+    const url = await app.P.audioURL(t); if (!url) return null;
+    let buf = await (await fetch(url)).arrayBuffer();
+    let ab = await new OfflineAudioContext(1, 1, SR).decodeAudioData(buf); buf = null;
+    const n = ab.length; pcm = new Float32Array(n);
+    for (let c = 0; c < ab.numberOfChannels; c++) { const d = ab.getChannelData(c); for (let i = 0; i < n; i++) pcm[i] += d[i] / ab.numberOfChannels; }
+    ab = null;
+  }
+  // only songs you're looking at stay around (for their waveforms); the background pass keeps nothing
+  if (keep) { decoded.set(id, pcm); if (decoded.size > 3) decoded.delete(decoded.keys().next().value); }
   return pcm;
 }
-async function analyzeOne(id) {
+async function analyzeOne(id, fg) {
   const t = T(id); if (!t || t.live || t.ext) return null;
   if (t.duration && t.duration > 1500) return { v: 1, bpm: 0, skip: 'long' };   // DJ sets, podcasts: not worth it
-  const pcm0 = await decode(id); if (!pcm0) return null;
-  const pcm = pcm0.slice();
+  const pcm0 = await decode(id, fg); if (!pcm0) return null;
+  const pcm = fg ? pcm0.slice() : pcm0;   // background: hand the only copy to the worker
   return new Promise((resolve, reject) => { const k = ++wid; waiting.set(k, { resolve, reject }); getWorker().postMessage({ id: k, pcm, sr: SR }, [pcm.buffer]); });
 }
 let saveT = 0, bgTotal = 0;
@@ -56,14 +64,18 @@ function pump() {
   const limit = fg ? 2 : 1;
   while (running < limit && queue.length) {
     if (!fg && player.loading) break;
-    const { id } = queue.shift(); running++;
-    analyzeOne(id).then((r) => { (lib.db.analysis ||= {})[id] = r || { v: 1, bpm: 0, fail: 1 }; })
+    const { id, fg: isFg } = queue.shift(); running++;
+    analyzeOne(id, isFg).then((r) => { (lib.db.analysis ||= {})[id] = r || { v: 1, bpm: 0, fail: 1 }; })
       .catch((e) => { console.warn('mix analysis failed', T(id)?.title, e); (lib.db.analysis ||= {})[id] = { v: 1, bpm: 0, fail: 1 }; })
       .finally(() => {
         running--; queued.delete(id);
-        clearTimeout(saveT); saveT = setTimeout(() => lib.save(), 4000);
+        // results are small; saving the whole library every few seconds was a lot of churn, so the
+        // background pass saves once a minute (and when it finishes)
+        if (isFg) { clearTimeout(saveT); saveT = setTimeout(() => { saveT = 0; lib.save(); }, 4000); }
+        else if (!saveT) saveT = setTimeout(() => { saveT = 0; lib.save(); }, 60000);
+        if (!isFg && !queue.length) { clearTimeout(saveT); saveT = 0; lib.save(); }
         progressFns.forEach((f) => f(id));
-        if (queue.some((q) => q.fg)) pump(); else setTimeout(pump, 250);
+        if (queue.some((q) => q.fg)) pump(); else setTimeout(pump, 900);   // background: gentle pace
       });
   }
 }

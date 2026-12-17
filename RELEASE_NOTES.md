@@ -1,2 +1,2 @@
-- Spotify data import matches more of your songs (cleans up titles like "(Official Video)", checks every credited artist).
-- After importing on iPhone/iPad you get a breakdown of what was found, what changed and which files were skipped.
+- Much lighter on memory: the Mix tempo/key scan now decodes songs natively instead of inside the app window, keeps nothing around for background songs, and saves less often.
+- When Da Barre is minimized or in the tray, it tells Windows' web engine to give memory back.

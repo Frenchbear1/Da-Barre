@@ -512,6 +512,7 @@ fn set_tray(app: &AppHandle, label: &str, opts: &Value) -> tauri::Result<()> {
                 if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
                     if let Some(w) = tray.app_handle().get_webview_window("main") {
                         let _ = w.unminimize();
+                        webview_memory_low(&w, false);
                         let _ = w.show();
                         let _ = w.set_focus();
                     }
@@ -553,10 +554,11 @@ async fn nl(app: AppHandle, window: WebviewWindow, name: String, args: Vec<Value
         "window.isMaximized" => ok(json!(window.is_maximized().unwrap_or(false))),
         "window.show" => {
             let _ = window.unminimize();
+            webview_memory_low(&window, false);
             let _ = window.show();
             ok(Value::Null)
         }
-        "window.hide" => window.hide().map(|_| Value::Null).map_err(err),
+        "window.hide" => { webview_memory_low(&window, true); window.hide().map(|_| Value::Null).map_err(err) }
         "window.focus" => window.set_focus().map(|_| Value::Null).map_err(err),
         "window.setAlwaysOnTop" => window.set_always_on_top(a.first().and_then(|v| v.as_bool()).unwrap_or(false)).map(|_| Value::Null).map_err(err),
         "window.setBorderless" | "window.setDraggableRegion" | "window.unsetDraggableRegion" => ok(Value::Null),
@@ -918,6 +920,78 @@ async fn nl_write(request: tauri::ipc::Request<'_>) -> Result<Value, Value> {
     Ok(Value::Null)
 }
 
+/// While the window is minimized or hidden to the tray, tell WebView2 to keep its memory low
+/// (it trims caches and hands memory back to Windows); back to normal when the window shows again.
+#[cfg(windows)]
+fn webview_memory_low(w: &WebviewWindow, low: bool) {
+    let _ = w.with_webview(move |wv| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::*;
+        use windows_core::Interface;
+        if let Ok(core) = wv.controller().CoreWebView2() {
+            if let Ok(c) = core.cast::<ICoreWebView2_19>() {
+                let _ = c.SetMemoryUsageTargetLevel(if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL });
+            }
+        }
+    });
+}
+#[cfg(not(windows))]
+fn webview_memory_low(_w: &WebviewWindow, _low: bool) {}
+
+/// Mix analysis: decode a song here (not in the page) to mono f32 at `sr` Hz and hand back just that.
+/// Decoding a whole song inside WebView2 built ~100 MB of temporary buffers per song that the page
+/// kept long after, so a background pass over a big library pushed it past a gigabyte. Here the
+/// buffers are freed the moment the song is done. Returns little-endian f32 samples.
+#[tauri::command]
+async fn mix_pcm(path: String, sr: u32) -> Result<tauri::ipc::Response, Value> {
+    let out = tauri::async_runtime::spawn_blocking(move || decode_mono(&path, sr)).await.map_err(err)?.map_err(err)?;
+    let mut bytes = Vec::with_capacity(out.len() * 4);
+    for v in out { bytes.extend_from_slice(&v.to_le_bytes()); }
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+fn decode_mono(path: &str, target: u32) -> Result<Vec<f32>, String> {
+    use symphonia::core::{audio::SampleBuffer, codecs::DecoderOptions, errors::Error as SErr, formats::FormatOptions, io::MediaSourceStream, meta::MetadataOptions, probe::Hint};
+    let file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(ext) = Path::new(path).extension().and_then(|e| e.to_str()) { hint.with_extension(ext); }
+    let probed = symphonia::default::get_probe()
+        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        .map_err(|e| e.to_string())?;
+    let mut format = probed.format;
+    let track = format.default_track().ok_or("no audio track")?;
+    let track_id = track.id;
+    let src_rate = track.codec_params.sample_rate.unwrap_or(44100) as f64;
+    let mut dec = symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default()).map_err(|e| e.to_string())?;
+    // box-filter downsample: average every source sample that falls into each output sample
+    let step = src_rate / target as f64;
+    let mut out: Vec<f32> = Vec::new();
+    let (mut acc, mut cnt, mut pos) = (0f64, 0u32, 0f64);
+    let mut buf: Option<SampleBuffer<f32>> = None;
+    loop {
+        let pkt = match format.next_packet() {
+            Ok(p) => p,
+            Err(SErr::IoError(_)) | Err(SErr::ResetRequired) => break,
+            Err(e) => return Err(e.to_string()),
+        };
+        if pkt.track_id() != track_id { continue; }
+        let decoded = match dec.decode(&pkt) { Ok(d) => d, Err(SErr::DecodeError(_)) => continue, Err(e) => return Err(e.to_string()) };
+        let spec = *decoded.spec();
+        let ch = spec.channels.count().max(1);
+        if buf.as_ref().map_or(true, |b| b.capacity() < decoded.capacity() * ch) { buf = Some(SampleBuffer::new(decoded.capacity() as u64, spec)); }
+        let b = buf.as_mut().unwrap();
+        b.copy_interleaved_ref(decoded);
+        for frame in b.samples().chunks(ch) {
+            let m: f32 = frame.iter().sum::<f32>() / ch as f32;
+            acc += m as f64; cnt += 1; pos += 1.0;
+            if pos >= step { out.push((acc / cnt as f64) as f32); acc = 0.0; cnt = 0; pos -= step; }
+        }
+    }
+    if cnt > 0 { out.push((acc / cnt as f64) as f32); }
+    if out.is_empty() { return Err("no audio".into()); }
+    Ok(out)
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 
 pub fn run() {
@@ -933,14 +1007,15 @@ pub fn run() {
             let _ = fs::write(dir.join("remote.json"), json!({ "at": ms, "spec": spec, "shuffle": shuffle }).to_string());
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
-                let _ = w.show();
+                webview_memory_low(&w, false);
+                        let _ = w.show();
                 let _ = w.set_focus();
             }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(State { data_path: slash(&data_path), ..Default::default() })
-        .invoke_handler(tauri::generate_handler![nl, nl_bin, nl_write])
+        .invoke_handler(tauri::generate_handler![nl, nl_bin, nl_write, mix_pcm])
         .setup(|app| {
             let handle = app.handle().clone();
             let server = tiny_http::Server::http("127.0.0.1:41730").or_else(|_| tiny_http::Server::http("127.0.0.1:0")).map_err(|e| e.to_string())?;
@@ -958,6 +1033,11 @@ pub fn run() {
                 send(w.app_handle(), w.label(), "windowClose", Value::Null);
             }
             WindowEvent::Resized(_) => {
+                if let Some(wv) = w.app_handle().get_webview_window(w.label()) {
+                    let min = w.is_minimized().unwrap_or(false);
+                    let visible = w.is_visible().unwrap_or(true);
+                    webview_memory_low(&wv, min || !visible);
+                }
                 let max = w.is_maximized().unwrap_or(false);
                 let st = w.app_handle().state::<State>();
                 let mut m = st.maxed.lock().unwrap();

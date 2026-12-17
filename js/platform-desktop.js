@@ -154,6 +154,14 @@ export function createDesktopPlatform() {
     async stat(t) { const root = p.roots.get(t.root); if (!root) throw new Error('root not mounted'); const st = await N().filesystem.getStats(root.path + '/' + t.rel); return { size: st.size, mtime: st.modifiedAt }; },
     trackURL(t) { return location.origin + '/m_' + t.root + '/' + t.rel.split('/').map(encodeURIComponent).join('/'); },
     audioURL(t) { return Promise.resolve(t.url || p.trackURL(t)); },
+    /** Mix analysis: the app decodes the song natively and returns mono samples at sr (far less page memory). */
+    async mixPCM(t, sr) {
+      const root = p.roots.get(t.root), T = window.__TAURI_INTERNALS__;
+      if (!root || !t.rel || !T) return null;
+      const r = await T.invoke('mix_pcm', { path: (root.path + '/' + t.rel).replace(/\//g, '\\'), sr });
+      const buf = r instanceof ArrayBuffer ? r : new Uint8Array(r).buffer;
+      return new Float32Array(buf);
+    },
     releaseAudio() {},
     async reader(t) {
       try { return await p.httpReader(t); }

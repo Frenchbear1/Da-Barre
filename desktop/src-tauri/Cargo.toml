@@ -28,6 +28,11 @@ open = "5"
 ureq = { version = "2", features = ["tls", "native-certs"] }
 arboard = { version = "3", default-features = false }
 percent-encoding = "2"
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "wav", "pcm", "ogg", "vorbis", "alac"] }
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
 
 [profile.release]
 codegen-units = 1
