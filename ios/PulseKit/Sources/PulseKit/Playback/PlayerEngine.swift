@@ -100,6 +100,8 @@ public final class PlayerEngine {
         var gaplessNext: (songID: SongID, file: AVAudioFile)?
         /// Playing just the start of a free song while the rest downloads (see playHeadThenRest).
         var partial = false
+        /// Streaming: how far into the growing file has been scheduled.
+        var partialEnd: AVAudioFramePosition = 0
         /// Position cached while paused/stopped (playerTime is unreliable then).
         var frozenTime: TimeInterval = 0
 
@@ -234,6 +236,7 @@ public final class PlayerEngine {
     }
 
     @ObservationIgnored private var remoteFetches: [SongID: Task<Bool, Never>] = [:]
+    @ObservationIgnored private var stream: StreamDownload?
     /// One download per song, however many times it's asked for.
     private func fetchRemote(_ id: SongID, _ remote: URL, to url: URL) -> Task<Bool, Never> {
         if let t = remoteFetches[id] { return t }
@@ -265,9 +268,41 @@ public final class PlayerEngine {
         abLoop = nil
         artworkImage = library?.artwork.image(for: song.artworkKey, size: .large)
         schedule(d, from: 0)
+        d.partialEnd = file.length
         currentTime = 0; d.frozenTime = 0
         if autoplay { play() } else { publishNowPlaying() }
         onStateChange?(.track)
+    }
+
+    /// More of a streaming song arrived: queue the new part right behind what's scheduled. If playback
+    /// already ran dry, carry on from where it stopped.
+    private func extendPartial(_ id: SongID, part: URL) {
+        let d = deck
+        guard d.partial, d.songID == id, let f = try? AVAudioFile(forReading: part) else { return }
+        // leave the last few frames: the final MP3 frame may still be arriving
+        let usable = f.length - 4096
+        guard usable > d.partialEnd + 4096 else { return }
+        if isBuffering {
+            // ran out: restart from the point it reached
+            isBuffering = false
+            let at = Double(d.partialEnd) / f.processingFormat.sampleRate
+            stop(d); d.file = f
+            schedule(d, from: at)
+            d.partialEnd = f.length
+            if isPlaying { d.node.play() }
+            onStateChange?(.playState)
+            return
+        }
+        d.generation += 1
+        let gen = d.generation
+        let from = d.partialEnd
+        let count = AVAudioFrameCount(usable - from)
+        let played = AVAudioFrameCount(max(0, usable - d.segmentStart))
+        d.file = f
+        d.partialEnd = usable
+        d.node.scheduleSegment(f, startingFrame: from, frameCount: count, at: nil, completionCallbackType: .dataPlayedBack) { [weak self, weak d] _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { if let d { self?.segmentFinished(d, generation: gen, frames: played) } } }
+        }
     }
 
     /// The whole file arrived while its start is playing: queue the rest right behind it on the same
@@ -281,15 +316,16 @@ public final class PlayerEngine {
             return
         }
         d.partial = false
+        let scheduled = d.partialEnd > 0 ? d.partialEnd : head.length
         if isBuffering || !d.node.isPlaying && isPlaying {
             // the start already ran out: carry on from there
             isBuffering = false
-            load(id, autoplay: true, startAt: Double(head.length) / head.processingFormat.sampleRate)
+            load(id, autoplay: true, startAt: Double(scheduled) / head.processingFormat.sampleRate)
             return
         }
         d.generation += 1          // the start's "finished" callback no longer means the song ended
         let gen = d.generation
-        let from = min(head.length, full.length)
+        let from = min(scheduled, full.length)
         let rest = AVAudioFrameCount(max(0, full.length - from))
         let played = AVAudioFrameCount(max(0, full.length - d.segmentStart))
         d.file = full
@@ -314,7 +350,7 @@ public final class PlayerEngine {
     /// instead of leaving a dead player there.
     public func shutdown() {
         persistPosition()
-        decks.forEach { $0.node.stop() }
+        decks.forEach { stop($0) }
         engine.stop()
         isPlaying = false
         // Stay the "Now Playing" app (paused), so AirPods / Control Center can bring Da Barre back
@@ -412,23 +448,38 @@ public final class PlayerEngine {
             lastError = "That song's file isn't available."
             return
         }
-        // Free music: start from the first few seconds (a small ranged download) while the whole file
-        // downloads behind it; the rest is stitched on seamlessly when it lands.
+        // Free music: ONE download that streams into a file; playback starts after ~3 s of audio has
+        // arrived and each new chunk is queued right behind what's playing (no second "head" request
+        // competing for the same slow connection).
         if !FileManager.default.fileExists(atPath: url.path), let remote = song.remoteURL {
             currentSongID = id
             isBuffering = true
             onStateChange?(.track)
-            let full = fetchRemote(id, remote, to: url)
-            let head = url.deletingLastPathComponent().appendingPathComponent(".head-" + url.lastPathComponent)
-            Task { [weak self] in
-                let headOK = FileManager.default.fileExists(atPath: head.path) ? true : await Self.downloadHead(remote, to: head)
-                guard let self, self.currentSongID == id, self.isBuffering else { return }
-                if FileManager.default.fileExists(atPath: url.path) { self.isBuffering = false; self.load(id, autoplay: autoplay, startAt: startAt); return }
-                if headOK, startAt < 1, let file = try? AVAudioFile(forReading: head), file.length > 0 {
+            stream?.cancel(); stream = nil
+            if let t = remoteFetches[id] {
+                // already downloading in the background (prefetch): just wait for it
+                Task { [weak self] in
+                    let ok = await t.value
+                    guard let self, self.currentSongID == id else { return }
+                    self.isBuffering = false
+                    if ok { self.load(id, autoplay: autoplay, startAt: startAt) } else { self.lastError = "Couldn't download “\(song.title)”. Check your connection." }
+                }
+                return
+            }
+            let part = url.deletingLastPathComponent().appendingPathComponent(".part-" + url.lastPathComponent)
+            var lastSize = 0
+            stream = StreamDownload(remote, to: part, final: url, progress: { [weak self] bytes in
+                guard let self, self.currentSongID == id else { return }
+                if self.deck.partial, self.deck.songID == id {
+                    if bytes - lastSize >= 96_000 { lastSize = bytes; self.extendPartial(id, part: part) }
+                } else if self.isBuffering, bytes >= 48_000, startAt < 1, let file = try? AVAudioFile(forReading: part), file.length > 0 {
+                    lastSize = bytes
                     self.isBuffering = false
                     self.startPartial(id, file: file, song: song, autoplay: autoplay)
                 }
-                let ok = await full.value
+            }, done: { [weak self] ok in
+                guard let self else { return }
+                self.stream = nil
                 guard self.currentSongID == id else { return }
                 if !ok {
                     self.isBuffering = false
@@ -436,12 +487,12 @@ public final class PlayerEngine {
                     if autoplay && !self.deck.partial { self.next() }
                     return
                 }
-                try? FileManager.default.removeItem(at: head)
                 if self.deck.partial, self.deck.songID == id { self.finishPartial(id, url: url) }
                 else if self.isBuffering { self.isBuffering = false; self.load(id, autoplay: autoplay, startAt: startAt) }
-            }
+            })
             return
         }
+        stream?.cancel(); stream = nil
         isBuffering = false
         prefetchNextExtra(after: id)
         let file: AVAudioFile
@@ -530,7 +581,7 @@ public final class PlayerEngine {
         pausedAt = nil
         _ = session.activate()
         guard startEngineIfNeeded() else { return }
-        if (!wasRunning || stale), let id = currentSongID, !crossfading { load(id, autoplay: true, startAt: currentTime); return }
+        if (!wasRunning || (stale && !deck.partial)), let id = currentSongID, !crossfading { load(id, autoplay: true, startAt: currentTime); return }
         rampTimer?.invalidate()
         userVolumeScale = settings.fadeOnPause ? 0.0001 : 1
         applyVolume()
@@ -562,7 +613,9 @@ public final class PlayerEngine {
             MainActor.assumeIsolated {
                 guard let self, !self.isPlaying, !self.isBuffering else { return }
                 self.persistPosition()
-                self.decks.forEach { $0.node.stop() }
+                // stop(d), not node.stop(): it invalidates the "song finished" callbacks first. A bare
+                // stop fired them, so a paused song looked finished and the NEXT one started playing.
+                self.decks.forEach { self.stop($0) }
                 self.engine.stop()
             }
         }
@@ -1092,3 +1145,57 @@ extension PlayerEngine {
     }
 }
 #endif
+
+
+/// Downloads a file straight into `part`, reporting progress as bytes arrive, then moves it to `final`.
+final class StreamDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private var session: URLSession!
+    private var handle: FileHandle?
+    private var bytes = 0
+    private let part: URL, final: URL
+    private let progress: @MainActor (Int) -> Void
+    private let done: @MainActor (Bool) -> Void
+    private var failed = false
+
+    init(_ remote: URL, to part: URL, final: URL, progress: @escaping @MainActor (Int) -> Void, done: @escaping @MainActor (Bool) -> Void) {
+        self.part = part; self.final = final; self.progress = progress; self.done = done
+        super.init()
+        let fm = FileManager.default
+        try? fm.createDirectory(at: part.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? fm.removeItem(at: part)
+        fm.createFile(atPath: part.path, contents: nil)
+        handle = try? FileHandle(forWritingTo: part)
+        let cfg = URLSessionConfiguration.default
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        session = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
+        session.dataTask(with: remote).resume()
+    }
+
+    func cancel() { failed = true; session.invalidateAndCancel(); try? handle?.close(); handle = nil; try? FileManager.default.removeItem(at: part) }
+
+    func urlSession(_ s: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        completionHandler((200..<300).contains(code) ? .allow : .cancel)
+    }
+
+    func urlSession(_ s: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard !failed, let handle else { return }
+        do { try handle.write(contentsOf: data) } catch { return }
+        bytes += data.count
+        let n = bytes
+        Task { @MainActor in self.progress(n) }
+    }
+
+    func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        try? handle?.close(); handle = nil
+        var ok = error == nil && !failed && bytes > 0
+        if ok {
+            let fm = FileManager.default
+            try? fm.removeItem(at: final)
+            ok = (try? fm.moveItem(at: part, to: final)) != nil
+        }
+        if failed { s.finishTasksAndInvalidate(); return }
+        s.finishTasksAndInvalidate()
+        Task { @MainActor in self.done(ok) }
+    }
+}

@@ -11,16 +11,20 @@ struct ArtworkView: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        ZStack {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                shape.fill(.white.opacity(0.07))
-                Image(systemName: placeholderSymbol).font(.title3).foregroundStyle(.secondary)
+        // A fixed square first, the picture filled into it: a wide or tall image can never push the
+        // tile out of 1:1 (scaledToFill inside a ZStack used to size the tile by the image).
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    shape.fill(.white.opacity(0.07))
+                    Image(systemName: placeholderSymbol).font(.title3).foregroundStyle(.secondary)
+                }
             }
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .clipShape(shape)
+            .clipShape(shape)
+            .contentShape(shape)
         .overlay(shape.strokeBorder(.white.opacity(0.06)))
         .task(id: key) { image = await ArtworkCache.shared.loadImage(for: key, size: size) }
         .accessibilityHidden(true)

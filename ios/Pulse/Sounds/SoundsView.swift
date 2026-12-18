@@ -82,22 +82,23 @@ struct SoundsView: View {
 
     private var noiseSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Noise").font(.title3.bold()).padding(.horizontal)
-            HStack(spacing: 12) {
+            Text("Made on your phone").font(.title3.bold()).padding(.horizontal)
+            Text("Generated live: no internet, nothing to download.").font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 12)], spacing: 12) {
                 ForEach(NoiseGenerator.Kind.allCases) { k in
                     Button { noise.toggle(k) } label: {
                         ZStack(alignment: .bottomLeading) {
                             LinearGradient(colors: [Color(uiColor: UIColor(hex: k.colors.0)), Color(uiColor: UIColor(hex: k.colors.1))],
                                            startPoint: .topLeading, endPoint: .bottomTrailing)
                             VStack(alignment: .leading, spacing: 2) {
-                                Image(systemName: noise.playing == k ? "pause.fill" : "waveform").font(.title3.weight(.bold))
+                                Image(systemName: noise.playing == k ? "pause.fill" : k.symbol).font(.title3.weight(.bold))
                                 Spacer()
-                                Text(k.rawValue.capitalized).font(.headline)
-                                Text("noise").font(.caption.weight(.semibold)).opacity(0.8)
+                                Text(k.title).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+                                Text(k.subtitle).font(.caption.weight(.semibold)).opacity(0.8).lineLimit(1)
                             }
                             .foregroundStyle(.white).padding(12)
                         }
-                        .frame(height: 110).frame(maxWidth: .infinity)
+                        .frame(height: 100).frame(maxWidth: .infinity)
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(noise.playing == k ? 0.9 : 0), lineWidth: 2))
                     }
