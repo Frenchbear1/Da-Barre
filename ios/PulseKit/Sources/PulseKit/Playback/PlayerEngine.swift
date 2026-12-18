@@ -1144,9 +1144,6 @@ extension PlayerEngine {
         return true
     }
 }
-#endif
-
-
 /// Downloads a file straight into `part`, reporting progress as bytes arrive, then moves it to `final`.
 final class StreamDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private var session: URLSession!
@@ -1199,3 +1196,4 @@ final class StreamDownload: NSObject, URLSessionDataDelegate, @unchecked Sendabl
         Task { @MainActor in self.done(ok) }
     }
 }
+#endif
