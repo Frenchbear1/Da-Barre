@@ -381,8 +381,45 @@ struct SettingsView: View {
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-")
             }
             Section {
+                NavigationLink { SoundCreditsView() } label: { Label("Sound credits", systemImage: "waveform") }
+            }
+            Section {
                 NavigationLink { WipeView() } label: { Label("Erase Da Barre…", systemImage: "trash").foregroundStyle(.red) }
             } footer: { Text("Start completely fresh on this device.") }
+    }
+}
+
+/// The built-in recordings and their licenses (CC BY asks for credit and a note of changes).
+struct SoundCreditsView: View {
+    private let credits: [(String, String, String, String)] = [
+        ("Rain", "alex36917", "CC BY", "https://freesound.org/people/alex36917/sounds/524605/"),
+        ("Thunderstorm", "Digifish Music", "CC BY", "https://freesound.org/people/digifishmusic/sounds/41739/"),
+        ("Ocean waves", "Luftrum", "CC BY", "https://freesound.org/people/Luftrum/sounds/48412/"),
+        ("Stream", "gluckose", "CC0", "https://freesound.org/people/gluckose/sounds/333987/"),
+        ("Wind", "Felix Blume", "CC0", "https://freesound.org/people/felix.blume/sounds/217506/"),
+        ("Campfire", "ezwa", "Public domain", "https://soundbible.com/1543-Fireplace.html"),
+        ("Crickets", "Lisa Redfern", "Public domain", "https://soundbible.com/2083-Crickets-Chirping-At-Night.html"),
+        ("Birds", "kvgarlic", "CC0", "https://freesound.org/people/kvgarlic/sounds/156826/"),
+        ("Boat", "Falcet", "CC0", "https://freesound.org/people/Falcet/sounds/439365/"),
+        ("City", "gezortenplotz", "CC BY", "https://freesound.org/people/gezortenplotz/sounds/44796/"),
+        ("Coffee shop", "stephan", "Public domain", "https://soundbible.com/1664-Restaurant-Ambiance.html"),
+    ]
+    var body: some View {
+        List {
+            Section {
+                ForEach(credits, id: \.0) { c in
+                    Link(destination: URL(string: c.3)!) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(c.0).foregroundStyle(.primary)
+                            Text("\(c.1) · \(c.2)").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } footer: {
+                Text("Edited by Da Barre: trimmed into seamless loops and leveled to the same loudness. Prepared from the Blanket app's sound set (github.com/rafaelmardojai/blanket). CC BY license: creativecommons.org/licenses/by. White, pink and brown noise are generated on your phone.")
+            }
+        }
+        .navigationTitle("Sound credits")
     }
 }
 

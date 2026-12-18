@@ -82,8 +82,8 @@ struct SoundsView: View {
 
     private var noiseSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Made on your phone").font(.title3.bold()).padding(.horizontal)
-            Text("Generated live: no internet, nothing to download.").font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
+            Text("Built in").font(.title3.bold()).padding(.horizontal)
+            Text("Real recordings and noise that play instantly, even offline.").font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 12)], spacing: 12) {
                 ForEach(NoiseGenerator.Kind.allCases) { k in
                     Button { noise.toggle(k) } label: {
