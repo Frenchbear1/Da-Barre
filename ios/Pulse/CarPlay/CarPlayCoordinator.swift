@@ -591,7 +591,7 @@ extension CarPlayCoordinator {
         openItem(.folder(folder)); await step("3-folder")
         if let p = services.library.db.children(of: folder).first { openItem(p) }
         await step("4-playlist")
-        player.play(ids, startingAt: 0, from: PlaybackSource(kind: .allSongs, label: "All"))
+        player.play(ids, startingAt: 0, from: PlaybackSource(kind: .songs, label: "All"))
         showNowPlaying(animated: false); await step("5-now-playing")
         confirmHide(); await step("6-hide")
         popIfPushed()
