@@ -600,6 +600,7 @@ extension CarPlayCoordinator {
         await step("5b-started-over (clock must be near 0:00)")
         player.seek(to: 0)
         await step("5c-back (clock must be near 0:00)")
+        player.next(); await step("5d-next (cover must change)")
         confirmHide(); await step("6-hide")
         popIfPushed()
         showLyrics(); await step("7-lyrics")

@@ -74,48 +74,59 @@ final class NowPlayingController {
         center.likeCommand.isActive = liked
     }
 
-    /// What iOS was last told about the clock.
-    private var sent: (title: String, elapsed: TimeInterval, rate: Double, at: Date)?
-    private var sendCount = 0
+    private struct Clock {
+        var song: String, elapsed: TimeInterval, rate: Double, at = Date()
+        var now: TimeInterval { elapsed + Date().timeIntervalSince(at) * rate }
+    }
+    /// What iOS was last told about the clock, and (while correcting it, below) what it should be.
+    private var sent: Clock?
+    private var wanted: Clock?
 
     /// iOS keeps counting from the last position it was given and ignores a new one that's the same. A song
     /// started over (0:00 twice in a row: Back, or picked again) left the car and Lock Screen on the old
-    /// clock, stuck at the end. So first say where that clock is now, then the real position.
+    /// clock, stuck at the end. So say where that clock is now, then the real position a moment later;
+    /// updates in between only change what comes at the end of that moment.
     private func send(_ card: [String: Any], elapsed: TimeInterval, rate: Double) {
-        var d = card
-        let title = d[MPMediaItemPropertyTitle] as? String ?? ""
-        sendCount += 1
-        let mine = sendCount
-        var now = elapsed
-        if let s = sent, s.title == title, s.rate > 0, abs(s.elapsed - elapsed) < 1 {
-            let shown = s.elapsed + Date().timeIntervalSince(s.at) * s.rate
-            if shown - elapsed > 1 {
-                now = shown
-                let began = Date()
+        let real = Clock(song: card[MPNowPlayingInfoPropertyExternalContentIdentifier] as? String ?? "", elapsed: elapsed, rate: rate)
+        if let s = sent, s.song == real.song {
+            if wanted != nil { wanted = real; write(card, Clock(song: s.song, elapsed: s.now, rate: s.rate)); return }
+            if s.rate > 0, abs(s.elapsed - elapsed) < 1, s.now - elapsed > 1 {
+                wanted = real
+                write(card, Clock(song: s.song, elapsed: s.now, rate: s.rate))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
                     MainActor.assumeIsolated {
-                        guard let self, self.sendCount == mine, let current = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
-                        self.send(current, elapsed: elapsed + Date().timeIntervalSince(began) * rate, rate: rate)
+                        guard let self, let w = self.wanted, w.song == self.sent?.song,
+                              let current = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
+                        self.wanted = nil
+                        self.write(current, Clock(song: w.song, elapsed: w.now, rate: w.rate))
                     }
                 }
+                return
             }
         }
-        d[MPNowPlayingInfoPropertyElapsedPlaybackTime] = now
-        d[MPNowPlayingInfoPropertyPlaybackRate] = rate
-        sent = (title, now, rate, Date())
+        wanted = nil
+        write(card, real)
+    }
+
+    private func write(_ card: [String: Any], _ c: Clock) {
+        var d = card
+        d[MPNowPlayingInfoPropertyElapsedPlaybackTime] = c.elapsed
+        d[MPNowPlayingInfoPropertyPlaybackRate] = c.rate
+        sent = c
         MPNowPlayingInfoCenter.default().nowPlayingInfo = d
     }
 
     func update(song: Song?, artwork: UIImage?, elapsed: TimeInterval, duration: TimeInterval, rate: Float,
                 isPlaying: Bool, queueIndex: Int, queueCount: Int) {
         let info = MPNowPlayingInfoCenter.default()
-        guard let song else { sendCount += 1; sent = nil; info.nowPlayingInfo = nil; info.playbackState = .stopped; return }
+        guard let song else { wanted = nil; sent = nil; info.nowPlayingInfo = nil; info.playbackState = .stopped; return }
         var d: [String: Any] = [
             MPMediaItemPropertyTitle: song.title,
             MPMediaItemPropertyArtist: subtitle ?? song.displayArtist,
             MPMediaItemPropertyAlbumTitle: song.album,
             MPMediaItemPropertyPlaybackDuration: duration,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
+            MPNowPlayingInfoPropertyExternalContentIdentifier: song.id,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
             MPNowPlayingInfoPropertyPlaybackQueueIndex: queueIndex,
             MPNowPlayingInfoPropertyPlaybackQueueCount: queueCount
