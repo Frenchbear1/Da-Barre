@@ -62,6 +62,7 @@ final class AppServices {
             UserDefaults.standard.set(UserDefaults.standard.double(forKey: "carplay.lyricsDelay"), forKey: "lyrics.widgetDelay")
         }
         liveActivity.endAll()
+        player.onError = { [weak self] text in self?.ui.toast = text }   // these used to fail silently
         player.attach(library: library)
         MixStore.shared.start(library: library)
         MixStore.shared.resume(player: player)
@@ -275,7 +276,7 @@ final class AppServices {
         var snap = library.makeSnapshot()
         // Sounds too, so a Control Center / Lock Screen button can start rain or brown noise
         typealias T = LibrarySnapshot.PlayTarget
-        snap.targets = (snap.targets ?? []) + NoiseGenerator.Kind.allCases.map { T(id: "noise:" + $0.rawValue, name: $0.name, kind: .noise, detail: "Generated sound") }
+        snap.targets = (snap.targets ?? []) + NoiseGenerator.Kind.allCases.map { T(id: "noise:" + $0.rawValue, name: $0.name, kind: .noise, detail: "Built-in sound") }
             + SoundStore.shared.downloaded.map { T(id: "sound:\($0.id)", name: $0.sound.displayName, kind: .sound, detail: "Downloaded sound") }
         widgets.publish(snap)
         CarPlayCoordinator.shared.libraryChanged()
@@ -294,8 +295,10 @@ final class AppServices {
     func hide(_ id: SongID) {
         let title = library.song(id)?.title ?? "Song"
         let playing = player.currentSong?.id == id
-        library.setHidden([id], true)
+        // Move on first: once it's hidden, the queue has lost its place and would skip an extra song.
         if playing { player.next() }
+        library.setHidden([id], true)
+        if player.currentSongID == id { player.pause() }   // it was the only song
         ui.toast = "Hidden: “\(title)” won’t play anywhere"
         CloudSync.shared.sync()
     }

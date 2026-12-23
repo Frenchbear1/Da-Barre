@@ -21,6 +21,6 @@ let package = Package(
     ],
     targets: [
         .target(name: "PulseKit", path: "Sources/PulseKit"),
-        .testTarget(name: "PulseKitTests", dependencies: ["PulseKit"], path: "Tests/PulseKitTests")
+        .testTarget(name: "PulseKitTests", dependencies: ["PulseKit"], path: "Tests/PulseKitTests", resources: [.copy("Fixtures")])
     ]
 )

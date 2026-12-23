@@ -212,21 +212,29 @@ public struct LibraryDatabase: Codable, Sendable {
         return add.count
     }
 
+    /// Where the songs you can see sit in the playlist's full list. Hidden songs stay in the list but don't show,
+    /// so row numbers on screen aren't positions in it (removing or moving a row used to hit the wrong song).
+    private func visibleSlots(_ p: Playlist) -> [Int] { p.songIDs.indices.filter { songs[p.songIDs[$0]] != nil } }
+
+    /// `offsets` count the rows shown on screen (see `songIDs(in:)`).
     public mutating func removeSongs(at offsets: IndexSet, fromPlaylist playlistID: String) {
         guard var p = playlists[playlistID] else { return }
-        for i in offsets.sorted(by: >) where p.songIDs.indices.contains(i) { p.songIDs.remove(at: i) }
+        let slots = visibleSlots(p)
+        for i in offsets.sorted(by: >) where slots.indices.contains(i) { p.songIDs.remove(at: slots[i]) }
         p.updated = Date()
         playlists[playlistID] = p
     }
 
     public mutating func moveSongs(from source: IndexSet, to destination: Int, inPlaylist playlistID: String) {
         guard var p = playlists[playlistID] else { return }
-        let moving = source.sorted().map { p.songIDs[$0] }
-        var remaining = p.songIDs.enumerated().filter { !source.contains($0.offset) }.map(\.element)
+        let slots = visibleSlots(p)
+        let shown = slots.map { p.songIDs[$0] }
+        let moving = source.sorted().filter { shown.indices.contains($0) }.map { shown[$0] }
+        var remaining = shown.enumerated().filter { !source.contains($0.offset) }.map(\.element)
         let shift = source.filter { $0 < destination }.count
         let at = max(0, min(remaining.count, destination - shift))
         remaining.insert(contentsOf: moving, at: at)
-        p.songIDs = remaining
+        for (slot, id) in zip(slots, remaining) { p.songIDs[slot] = id }   // hidden songs stay where they are
         p.updated = Date()
         playlists[playlistID] = p
     }

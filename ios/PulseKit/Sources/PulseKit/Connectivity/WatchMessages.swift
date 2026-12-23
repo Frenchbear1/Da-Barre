@@ -44,6 +44,8 @@ public enum WatchKeys {
     public static let seq = "seq"
     public static let ack = "ack"
     public static let stamp = "stamp"
+    /// Watch -> phone with requestSync: ids of the songs already on the watch.
+    public static let have = "have"
 }
 
 /// One line in the watch's library tabs: a song (id = song id) or a group (album / artist / genre).

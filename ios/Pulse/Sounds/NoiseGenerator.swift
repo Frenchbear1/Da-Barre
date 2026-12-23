@@ -90,10 +90,34 @@ final class NoiseGenerator {
     @ObservationIgnored private var loopGen = 0
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var ramp: Task<Void, Never>?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+
+    /// Calls, alarms and headphone changes stop the audio engine: pick the sound back up afterwards, and stop
+    /// (like any music app) when headphones are pulled out instead of blasting the speaker.
+    private func observe() {
+        guard observers.isEmpty else { return }
+        let nc = NotificationCenter.default
+        observers.append(nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.revive() }
+        })
+        observers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
+            let ended = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.ended.rawValue
+            MainActor.assumeIsolated { if ended { self?.revive() } }
+        })
+        observers.append(nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] n in
+            let lost = (n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+            MainActor.assumeIsolated { if lost, self?.playing != nil { self?.stop() } }
+        })
+    }
+    private func revive() {
+        guard let k = playing, !engine.isRunning || (!k.isGenerated && !player.isPlaying) else { return }
+        start(k)
+    }
 
     func toggle(_ kind: Kind) { playing == kind ? stop() : start(kind) }
 
     func start(_ kind: Kind) {
+        observe()
         let session = AVAudioSession.sharedInstance()
         if session.category != .playback { try? session.setCategory(.playback, mode: .default) }   // music keeps its lock-screen controls
         try? session.setActive(true)
@@ -116,6 +140,8 @@ final class NoiseGenerator {
             player.volume = 0
         }
         if !engine.isRunning { try? engine.start() }
+        // starting the player on a stopped engine crashes the app (e.g. during a phone call)
+        guard engine.isRunning else { stopLoop(); playing = nil; return }
         if !kind.isGenerated { loopGen += 1; scheduleLoop(gen: loopGen); scheduleLoop(gen: loopGen); player.play() }
         playing = kind
         fade(to: volume, over: 0.5)

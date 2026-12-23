@@ -96,7 +96,7 @@ final class CloudSync {
     /// Settings that travel: (defaults, key).
     private var settingKeys: [(UserDefaults, String)] {
         [(AppGroup.defaults, "pulse.appearance"), (AppGroup.defaults, "pulse.playback"),
-         (.standard, "carplay.layout"), (.standard, "carplay.lyricsDelay"), (.standard, "lyrics.widgetDelay"), (.standard, "carplay.lyricsDelayControls"), (.standard, "carplay.autoplay"),
+         (.standard, "carplay.layout"), (.standard, "carplay.folders"), (.standard, CarPlayLyrics.styleKey), (.standard, "carplay.lyricsDelay"), (.standard, "lyrics.widgetDelay"), (.standard, "carplay.lyricsDelayControls"), (.standard, "carplay.autoplay"),
          (.standard, "watch.prefs"), (.standard, "noise.volume"), (.standard, Freesound.keyDefaultsKey), (.standard, Freesound.showDefaultsKey),
          (.standard, "videos.layout"), (.standard, "videos.size"), (.standard, "videos.sort")]
     }
@@ -117,7 +117,12 @@ final class CloudSync {
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.sync(); self?.kvs.synchronize() }
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 45, repeats: true) { [weak self] _ in Task { @MainActor in self?.sync() } }
+        timer = Timer.scheduledTimer(withTimeInterval: 45, repeats: true) { [weak self] _ in Task { @MainActor in
+            // Merging the whole library is real work: only while you're using the app. (Going to the background and
+            // coming back sync on their own, and iCloud says when another device changed something.)
+            guard UIApplication.shared.applicationState == .active, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+            self?.sync()
+        } }
         kvs.synchronize()
         sync()
     }
@@ -170,7 +175,7 @@ final class CloudSync {
         var byFP: [String: [SongID]] = [:]
         var fpOf: [SongID: String] = [:]
         for s in library.db.songs.values {
-            let fp = Self.fingerprint(s)
+            let fp = cachedFingerprint(s)
             byFP[fp, default: []].append(s.id); fpOf[s.id] = fp
         }
 
@@ -250,6 +255,16 @@ final class CloudSync {
             }
             db.repairTree()
         }
+    }
+
+    /// Fingerprints are worked out once per song, not for the whole library on every sync.
+    @ObservationIgnored private var fpCache: [SongID: (title: String, artist: String, fp: String)] = [:]
+    private func cachedFingerprint(_ s: Song) -> String {
+        let a = s.displayArtist
+        if let c = fpCache[s.id], c.title == s.title, c.artist == a { return c.fp }
+        let fp = Self.fingerprint(s)
+        fpCache[s.id] = (s.title, a, fp)
+        return fp
     }
 
     static func fingerprint(_ s: Song) -> String {

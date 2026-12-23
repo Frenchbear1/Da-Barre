@@ -34,7 +34,25 @@ final class WatchPlayer {
                 self.advance(autoplay: true)
             }
         }
+        // Siri, a call or AirPods going away pause the audio on their own: show that, so the button isn't
+        // stuck the wrong way round and needs two taps.
+        let nc = NotificationCenter.default
+        systemObservers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
+            let type = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+            let opts = AVAudioSession.InterruptionOptions(rawValue: n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if type == .began { if self.isPlaying { self.interrupted = true; self.pause() } }
+                else if type == .ended { if self.interrupted, opts.contains(.shouldResume) { self.resume() }; self.interrupted = false }
+            }
+        })
+        systemObservers.append(nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] n in
+            let lost = (n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+            MainActor.assumeIsolated { if lost, let self, self.isPlaying { self.pause() } }
+        })
     }
+    @ObservationIgnored private var systemObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var interrupted = false
 
     // MARK: Control
 

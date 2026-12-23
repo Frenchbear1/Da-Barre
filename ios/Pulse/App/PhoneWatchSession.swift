@@ -135,7 +135,8 @@ final class PhoneWatchSession: NSObject {
 
     /// Copy a playlist to the watch. Large lossless files are converted to AAC first: watch storage
     /// is small and transfers go over Bluetooth/Wi-Fi in the background, so smaller is faster.
-    func syncPlaylist(_ playlistID: String) {
+    /// `have`: songs the watch says it already has.
+    func syncPlaylist(_ playlistID: String, have: Set<SongID> = []) {
         let isLiked = playlistID == LibrarySnapshot.likedSongsID
         guard let s = session, s.isPaired, s.isWatchAppInstalled, let services,
               isLiked || services.library.db.playlists[playlistID] != nil else {
@@ -153,8 +154,9 @@ final class PhoneWatchSession: NSObject {
         let manifest = WatchSyncManifest(id: playlistID, name: name, accentHex: accent, items: items)
         if let data = WatchCoding.encode(manifest) { s.transferUserInfo([WatchKeys.manifest: data]) }
 
-        services.ui.toast = "Sending “\(name)” to Apple Watch"
-        let files = songs.compactMap { song in library.fileURL(for: song).map { (song.id, $0) } }
+        let missing = songs.filter { !have.contains($0.id) }
+        services.ui.toast = missing.isEmpty ? "“\(name)” is already on your Apple Watch" : "Sending “\(name)” to Apple Watch"
+        let files = missing.compactMap { song in library.fileURL(for: song).map { (song.id, $0) } }
         cancelled.remove(playlistID)
         preparing[playlistID, default: 0] += files.count
         recount()
@@ -259,7 +261,7 @@ final class PhoneWatchSession: NSObject {
         case .listPlaylists:
             // Liked Songs always leads (the watch used to lose it, then get it back, on every refresh)
             return WatchCoding.encode(playlistsForWatch()).map { [WatchKeys.playlists: $0] } ?? [:]
-        case .requestSync: if let id = message[WatchKeys.value] as? String { syncPlaylist(id) }
+        case .requestSync: if let id = message[WatchKeys.value] as? String { syncPlaylist(id, have: Set(message[WatchKeys.have] as? [String] ?? [])) }
         case .playItem:
             if let id = message[WatchKeys.value] as? String {
                 if let start = message[WatchKeys.fileSongID] as? String {
@@ -417,7 +419,8 @@ extension PhoneWatchSession: WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         let box = UncheckedSendable(message)
-        Task { @MainActor in _ = self.handle(box.value) }
+        // may have been launched in the background for this: the library has to be loaded first
+        Task { @MainActor in await AppServices.shared.start(); _ = self.handle(box.value) }
     }
 
     nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
@@ -431,7 +434,7 @@ extension PhoneWatchSession: WCSessionDelegate {
     /// Commands the watch queued while the phone was out of reach (e.g. removing a download).
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
         let box = UncheckedSendable(userInfo)
-        Task { @MainActor in _ = self.handle(box.value) }
+        Task { @MainActor in await AppServices.shared.start(); _ = self.handle(box.value) }
     }
 }
 

@@ -1,6 +1,7 @@
 #if os(iOS)
 import Foundation
 import Observation
+import UIKit
 
 public struct ScanProgress: Equatable, Sendable {
     public var label: String
@@ -493,6 +494,12 @@ public final class LibraryStore {
             } else { SpotifyDataImporter.reapply(self); onScanFinished?() }
         }
 
+        // A linked folder that can't be opened right now (USB drive unplugged, iCloud signed out) isn't an empty
+        // one: keep its songs, likes and playlist places instead of treating everything as deleted.
+        guard await Task.detached(operation: { (try? FileManager.default.contentsOfDirectory(atPath: base.path)) != nil }).value else {
+            lastError = "“\(root.name)” isn't available right now. Its songs are kept."
+            return
+        }
         let (files, pending) = await Task.detached(priority: .userInitiated) { FolderScanner.list(base) }.value
         let byID = Dictionary(files.map { (Song.makeID(rootID: rootID, relativePath: $0.relativePath), $0) },
                               uniquingKeysWith: { a, _ in a })
@@ -589,7 +596,8 @@ public final class LibraryStore {
 
     // MARK: - Lyrics
 
-    public func lyrics(for song: Song) async -> Lyrics? {
+    /// `ahead`: getting an upcoming song ready, not the one on screen.
+    public func lyrics(for song: Song, ahead: Bool = false) async -> Lyrics? {
         if let rel = song.lyricsSidecar, let root = db.roots.first(where: { $0.id == song.rootID }),
            let base = url(for: root) {
             let url = base.appendingPathComponent(rel)
@@ -599,7 +607,7 @@ public final class LibraryStore {
         }
         if let text = db.lyrics[song.id] {
             let parsed = LyricsParser.parse(text, source: "Embedded lyrics")
-            if parsed.synced == nil { listenIfNeeded(song, reference: text) }
+            if parsed.synced == nil { listenIfNeeded(song, reference: text, ahead: ahead) }
             return parsed
         }
         // Not in the file: online (cached on this device, so it works offline afterwards). When the
@@ -607,7 +615,7 @@ public final class LibraryStore {
         if let c = OnlineLyrics.cached(for: song) {
             let parsed = c.map { LyricsParser.parse($0.text, source: $0.source) }
             let oldRecognizer = c?.source == "Recognized on your iPhone"
-            if parsed?.synced == nil || oldRecognizer { listenIfNeeded(song, reference: OnlineLyrics.reference(for: song) ?? (oldRecognizer ? nil : c?.text)) }
+            if parsed?.synced == nil || oldRecognizer { listenIfNeeded(song, reference: OnlineLyrics.reference(for: song) ?? (oldRecognizer ? nil : c?.text), ahead: ahead) }
             return parsed
         }
         let key = song.id
@@ -625,7 +633,7 @@ public final class LibraryStore {
             lyricsSearches[key] = nil
         }
         let parsed = found.map { LyricsParser.parse($0.text, source: $0.source) }
-        if parsed?.synced == nil { listenIfNeeded(song, reference: found?.text) }
+        if parsed?.synced == nil { listenIfNeeded(song, reference: found?.text, ahead: ahead) }
         return parsed
     }
 
@@ -639,8 +647,16 @@ public final class LibraryStore {
 
     /// Queue the song for listening (one at a time, in the order asked: the playing song first, then
     /// what's next in the queue).
-    private func listenIfNeeded(_ song: Song, reference: String?) {
+    private func listenIfNeeded(_ song: Song, reference: String?, ahead: Bool) {
         #if os(iOS)
+        // Listening to a whole song is real work: never in Low Power Mode or when the phone is hot, and
+        // songs that are only coming up next wait for the charger.
+        let power = ProcessInfo.processInfo
+        guard !power.isLowPowerModeEnabled, power.thermalState != .serious, power.thermalState != .critical else { return }
+        if ahead {
+            UIDevice.current.isBatteryMonitoringEnabled = true
+            guard [.charging, .full].contains(UIDevice.current.batteryState) else { return }
+        }
         guard song.remoteURL == nil, lyricsListening[song.id] == nil, !OnlineLyrics.listened(song),
               let file = fileURL(for: song) else { return }
         let id = song.id
@@ -664,7 +680,7 @@ public final class LibraryStore {
 
     /// Looks up (and, if needed, times by listening) the lyrics of songs coming up, so they're ready.
     public func prefetchLyrics(_ songs: [Song]) {
-        for s in songs { Task { _ = await self.lyrics(for: s) } }
+        for s in songs { Task { _ = await self.lyrics(for: s, ahead: true) } }
     }
 
     nonisolated static func online() async -> Bool {
@@ -792,6 +808,31 @@ extension LibraryStore {
             }
         var filled = 0
         var artistGenres: [String: [String]] = [:]
+        // Applied in batches: each change re-indexes and re-saves the whole library and refreshes widgets, CarPlay
+        // and the watch, and doing that every second for a big library made the phone hot and laggy.
+        var pending: [(ids: [SongID], art: (key: String, info: ArtworkInfo)?, genre: String?, year: Int, album: String?)] = []
+        var lastFlush = Date()
+        func flush() {
+            UserDefaults.standard.set(checked, forKey: doneKey)
+            lastFlush = Date()
+            guard !pending.isEmpty else { return }
+            let batch = pending
+            pending = []
+            mutate(reindex: true) { db in
+                for m in batch {
+                    if let art = m.art { db.artwork[art.key] = art.info }
+                    for id in m.ids {
+                        guard var x = db.songs[id] else { continue }
+                        if x.artworkKey == nil, let art = m.art { x.artworkKey = art.key }
+                        if x.genre.isEmpty, let genre = m.genre { x.genre = genre }
+                        if x.year == 0, m.year > 0 { x.year = m.year }
+                        if x.album.isEmpty || x.albumIsGuess, let a = m.album, !a.isEmpty { x.album = a; x.albumIsGuess = false }
+                        db.songs[id] = x
+                    }
+                }
+            }
+        }
+        defer { flush() }
         for (i, (k, ids)) in todo.enumerated() {
             if Task.isCancelled { break }
             progress?(i, todo.count)
@@ -802,7 +843,7 @@ extension LibraryStore {
             var match = await MusicBrainz.shared.lookup(title: titles.first ?? s.title, artist: artist, album: album, duration: s.duration)
             if match == nil, titles.count > 1 { match = await MusicBrainz.shared.lookup(title: titles[1], artist: artist, album: nil, duration: 0) }
             checked[k] = now
-            UserDefaults.standard.set(checked, forKey: doneKey)
+            if pending.count >= 25 || Date().timeIntervalSince(lastFlush) > 45 { flush() }
             guard let m = match else { continue }
 
             var genre = m.genres.first
@@ -816,17 +857,7 @@ extension LibraryStore {
                 let cache = artwork
                 art = await Task.detached { cache.store(data, keyPrefix: "mb") }.value
             }
-            mutate(reindex: true) { db in
-                if let art { db.artwork[art.key] = art.info }
-                for id in ids {
-                    guard var x = db.songs[id] else { continue }
-                    if x.artworkKey == nil, let art { x.artworkKey = art.key }
-                    if x.genre.isEmpty, let genre { x.genre = genre }
-                    if x.year == 0, m.year > 0 { x.year = m.year }
-                    if x.album.isEmpty || x.albumIsGuess, let a = m.album, !a.isEmpty { x.album = a; x.albumIsGuess = false }
-                    db.songs[id] = x
-                }
-            }
+            pending.append((ids, art, genre, m.year, m.album))
             filled += 1
         }
         progress?(todo.count, todo.count)
@@ -849,6 +880,16 @@ extension LibraryStore {
             if !a.isEmpty { byArtist[a, default: []].append(s.id) }
         }
         // Most songs first, so the Genres page fills up quickly.
+        var pending: [SongID: String] = [:]
+        var lastFlush = Date()
+        func flush() {
+            lastFlush = Date()
+            guard !pending.isEmpty else { return }
+            let batch = pending
+            pending = [:]
+            mutate(reindex: true) { db in for (id, g) in batch where db.songs[id]?.genre.isEmpty == true { db.songs[id]?.genre = g } }
+        }
+        defer { flush() }
         for (artist, ids) in byArtist.sorted(by: { $0.value.count > $1.value.count }) {
             if Task.isCancelled { return }
             let k = TextNormalizer.norm(artist)
@@ -860,7 +901,8 @@ extension LibraryStore {
                 try? await Task.sleep(for: .seconds(3.2))
             }
             guard let g = genre, !g.isEmpty else { continue }
-            mutate(reindex: true) { db in for id in ids where db.songs[id]?.genre.isEmpty == true { db.songs[id]?.genre = g } }
+            for id in ids { pending[id] = g }
+            if Date().timeIntervalSince(lastFlush) > 45 { flush() }   // in batches, see enrichFromMusicBrainz
         }
     }
 

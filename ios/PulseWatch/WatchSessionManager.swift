@@ -260,7 +260,13 @@ final class WatchSessionManager: NSObject {
 
     func requestSync(_ playlistID: String) {
         requestedSyncs.insert(playlistID)
-        send(.requestSync, value: playlistID)
+        guard WCSession.default.activationState == .activated else { return }
+        // Tell the phone which songs are already here so only the missing ones are sent, and queue the request
+        // if the phone is out of reach (it used to be dropped, leaving the download spinning).
+        let msg: [String: Any] = [WatchKeys.command: WatchCommand.requestSync.rawValue, WatchKeys.value: playlistID,
+                                  WatchKeys.have: Array(WatchStorage.shared.files.keys.prefix(2000))]
+        if WCSession.default.isReachable { WCSession.default.sendMessage(msg, replyHandler: nil) { _ in WCSession.default.transferUserInfo(msg) } }
+        else { WCSession.default.transferUserInfo(msg) }
     }
 
     // MARK: Incoming
@@ -268,7 +274,7 @@ final class WatchSessionManager: NSObject {
     private func apply(_ dict: [String: Any]) {
         if dict[WatchKeys.eraseAll] != nil {
             WatchStorage.shared.removeAll()
-            phonePlaylists = []; browseRows = [:]; covers = [:]; lyrics = nil
+            phonePlaylists = []; browseRows = [:]; covers = [:]; lyrics = nil; likedIDs = []
             return
         }
         lastError = nil
@@ -351,6 +357,8 @@ extension WatchSessionManager: WCSessionDelegate {
         Task { @MainActor in
             self.refreshReachability()
             if self.isReachable {
+                // anything asked for while the phone was away never got an answer: ask again
+                self.coverRequests = []; self.songArtRequests = []; self.askedLyrics = nil
                 self.syncState()
                 if self.phonePlaylists.isEmpty { self.refreshPlaylists(force: true) }
             }

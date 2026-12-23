@@ -38,6 +38,7 @@ final class RemoteControl {
     @ObservationIgnored private var ref = 0
     @ObservationIgnored private var joinRef = ""
     @ObservationIgnored private var heartbeat: Task<Void, Never>?
+    @ObservationIgnored private var retryDelay = 5.0
     @ObservationIgnored private var lastAnnounce = Date.distantPast
     private var services: AppServices { .shared }
 
@@ -100,7 +101,9 @@ final class RemoteControl {
                 switch result {
                 case .failure:
                     self.task = nil; self.connected = false; self.heartbeat?.cancel()
-                    try? await Task.sleep(for: .seconds(5))
+                    // offline: wait longer each time instead of trying every 5 seconds all day
+                    try? await Task.sleep(for: .seconds(self.retryDelay))
+                    self.retryDelay = min(120, self.retryDelay * 2)
                     self.connect()
                 case .success(let m):
                     if case .string(let s) = m, let d = s.data(using: .utf8),
@@ -115,7 +118,7 @@ final class RemoteControl {
         let event = m["event"] as? String
         if event == "phx_reply", m["ref"] as? String == joinRef {
             connected = ((m["payload"] as? [String: Any])?["status"] as? String) == "ok"
-            if connected { announce(); broadcast("hello", ["device": CloudSync.shared.deviceID]) }
+            if connected { retryDelay = 5; announce(); broadcast("hello", ["device": CloudSync.shared.deviceID]) }
             return
         }
         guard event == "broadcast", let outer = m["payload"] as? [String: Any],

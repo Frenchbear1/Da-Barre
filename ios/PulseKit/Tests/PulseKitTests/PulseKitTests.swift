@@ -117,6 +117,22 @@ final class LibraryDatabaseTests: XCTestCase {
     }
 }
 
+extension LibraryDatabaseTests {
+    /// Hidden songs keep their place in a playlist but don't show: editing a row must hit the song on that row.
+    func testEditingAPlaylistWithHiddenSongs() {
+        var d = LibraryDatabase()
+        for id in ["a", "b", "c", "d"] { d.songs[id] = Song(id: id, rootID: "r", relativePath: id, fileName: id, directories: [], title: id) }
+        let p = d.createPlaylist(named: "P", songIDs: ["a", "b", "c", "d"])
+        d.songs["b"] = nil   // hidden
+        XCTAssertEqual(d.songIDs(in: .playlist(p.id)), ["a", "c", "d"])
+        d.moveSongs(from: IndexSet(integer: 2), to: 1, inPlaylist: p.id)
+        XCTAssertEqual(d.songIDs(in: .playlist(p.id)), ["a", "d", "c"])
+        d.removeSongs(at: IndexSet(integer: 1), fromPlaylist: p.id)
+        XCTAssertEqual(d.songIDs(in: .playlist(p.id)), ["a", "c"])
+        XCTAssertEqual(d.playlists[p.id]?.songIDs, ["a", "b", "c"], "the hidden song keeps its place")
+    }
+}
+
 final class TextAndLyricsTests: XCTestCase {
     func testPrimaryArtist() {
         XCTAssertEqual(TextNormalizer.primaryArtist("Daft Punk feat. Pharrell Williams"), "Daft Punk")
