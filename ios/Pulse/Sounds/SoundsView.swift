@@ -230,6 +230,7 @@ struct SoundResultsView: View {
             if more && !sounds.isEmpty {
                 HStack { Spacer(); ProgressView(); Spacer() }.listRowBackground(Color.clear)
                     .task { await load(page + 1) }
+                    .id(page)   // still on screen after a page loads: load the next one too
             }
         }
         .listStyle(.plain)
