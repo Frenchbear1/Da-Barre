@@ -15,6 +15,9 @@ tell application "System Events" to tell process "Simulator"
 		set value of t to item i of vals
 		key code 48
 	end repeat
+	try
+		set value of combo box 1 of w to "3"
+	end try
 	delay 1
-	key code 36
+	click button "Run" of w
 end tell

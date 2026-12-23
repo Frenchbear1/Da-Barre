@@ -64,7 +64,7 @@ jobs:
             SIMCTL_CHILD_CARPLAY_DEMO=1 xcrun simctl launch --terminate-running-process --console-pty $SIM app.pulse.player > $S/$1-demo.log 2>&1 &
             sleep 12
             /tmp/v/bin/python ios/PulseScreens/carplay_open.py "$ICON" $S $1 || true
-            for i in $(seq -w 1 34); do
+            for i in $(seq -w 1 40); do
               xcrun simctl io $SIM screenshot --display=external $S/$1-$i.png > /dev/null 2>&1 || true
               sleep 2; date +%H:%M:%S >> $S/$1-times.txt
             done
@@ -73,13 +73,14 @@ jobs:
           walk std
           # again on a wide car screen (1920x720), through the simulator's CarPlay options sheet
           defaults write com.apple.iphonesimulator CarPlayExtraOptions -bool YES
-          killall Simulator; sleep 4; open -a "$(xcode-select -p)/Applications/Simulator.app"; sleep 10
+          killall Simulator; sleep 4; xcrun simctl boot $SIM 2>/dev/null || true; xcrun simctl bootstatus $SIM -b
+          open -a "$(xcode-select -p)/Applications/Simulator.app" --args -CurrentDeviceUDID $SIM; sleep 15
           osascript -e 'tell application "Simulator" to activate' || true
           osascript -e 'tell application "System Events" to tell process "Simulator" to click (first menu item of menu 1 of menu item "External Displays" of menu 1 of menu bar item "I/O" of menu bar 1 whose name contains "CarPlay")' || true
           sleep 5; screencapture -x $S/options.png
           osascript -e 'tell application "System Events" to tell process "Simulator" to get entire contents of front window' || true
           osascript ios/PulseScreens/carplay_wide.applescript || true
-          sleep 12; screencapture -x $S/options-after.png
+          sleep 25; screencapture -x $S/options-after.png
           defaults read com.apple.iphonesimulator | grep -i -A3 carplay || true
           walk wide
           find $S -size 0 -delete

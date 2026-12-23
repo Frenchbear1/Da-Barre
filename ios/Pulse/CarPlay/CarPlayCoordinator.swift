@@ -204,11 +204,9 @@ final class CarPlayCoordinator: NSObject {
         if item.isFolder && coversLayout {
             // covers inside the folder too: Play / Shuffle / Mix, then its playlists (and subfolders) as cover rows
             let kids = library.db.children(of: item.rawID).compactMap(cover(for:))
-            var sections = [CPListSection(items: ids.isEmpty ? [] : playShuffleRows(ids, source: source))]
-            if !kids.isEmpty { sections.append(coverSection("Playlists", kids)) }
-            t = CPListTemplate(title: name, sections: sections)
+            t = playableList(name, ids: ids, source: source, sections: kids.isEmpty ? [] : [coverSection("Playlists", kids)])
         } else if item.isFolder {
-            t = CPListTemplate(title: name, sections: [CPListSection(items: (ids.isEmpty ? [] : playShuffleRows(ids, source: source)) + (folderItems(in: item.rawID) as [any CPListTemplateItem]))])
+            t = playableList(name, ids: ids, source: source, sections: [CPListSection(items: folderItems(in: item.rawID))])
         } else {
             t = trackList(title: name, ids: ids, source: source)
         }
@@ -284,8 +282,9 @@ final class CarPlayCoordinator: NSObject {
         return sections
     }
 
-    /// Play / Shuffle / Mix at the top of a song list: one slim row of buttons (iOS 26), or a slim row each before that.
-    private func playShuffleRows(_ ids: [SongID], source: PlaybackSource) -> [any CPListTemplateItem] {
+    /// A list with Play / Shuffle / Mix on top: one row of small buttons (iOS 26), or a slim row each before that.
+    private func playableList(_ title: String, ids: [SongID], source: PlaybackSource, sections: [CPListSection]) -> CPListTemplate {
+        guard !ids.isEmpty else { return CPListTemplate(title: title, sections: sections) }
         struct Action { let title: String; let symbol: String; let run: () -> Void }
         var actions = [
             Action(title: "Play", symbol: "play.fill") { [weak self] in self?.player.play(ids, startingAt: 0, from: source) },
@@ -299,30 +298,26 @@ final class CarPlayCoordinator: NSObject {
             })
         }
         if #available(iOS 26.0, *) {
-            let row = CPListImageRowItem(text: nil, condensedElements: actions.map {
-                CPListImageRowItemCondensedElement(image: .carTile($0.symbol), imageShape: .roundedRectangle, title: $0.title, subtitle: nil, accessorySymbolName: nil)
-            }, allowsMultipleLines: true)
-            row.listImageRowHandler = { [weak self] _, index, done in
-                if actions.indices.contains(index) { actions[index].run(); self?.showNowPlaying(animated: true) }
-                done()
+            let buttons = actions.map { a in
+                CPGridButton(titleVariants: [a.title], image: .carTile(a.symbol)) { [weak self] _ in a.run(); self?.showNowPlaying(animated: true) }
             }
-            return [row]
+            return CPListTemplate(title: title, sections: sections, assistantCellConfiguration: nil, headerGridButtons: buttons)
         }
-        return actions.map { a in
+        let rows = actions.map { a in
             let r = listItem(text: a.title, detailText: nil, image: UIImage(systemName: a.symbol))
             r.handler = { [weak self] _, done in a.run(); self?.showNowPlaying(animated: true); done() }
             return r
         }
+        return CPListTemplate(title: title, sections: [CPListSection(items: rows)] + sections)
     }
 
     // MARK: Track lists
 
     private func trackList(title: String, ids: [SongID], source: PlaybackSource) -> CPListTemplate {
-        let top = ids.isEmpty ? [] : playShuffleRows(ids, source: source)
-        let rows: [any CPListTemplateItem] = capped(ids, reserve: top.count).enumerated().compactMap { i, id in
+        let rows: [any CPListTemplateItem] = capped(ids, reserve: 3).enumerated().compactMap { i, id in
             library.song(id).map { songRow($0, list: ids, index: i, source: source) }
         }
-        let t = CPListTemplate(title: title, sections: [CPListSection(items: top + rows)])
+        let t = playableList(title, ids: ids, source: source, sections: [CPListSection(items: rows)])
         t.emptyViewTitleVariants = ["No songs"]
         return t
     }
@@ -573,7 +568,7 @@ extension CarPlayCoordinator: CPSessionConfigurationDelegate {}
 extension CarPlayCoordinator {
     func runDemo() async {
         guard ProcessInfo.processInfo.environment["CARPLAY_DEMO"] == "1" else { return }
-        func step(_ n: String) async { NSLog("CARPLAY_DEMO step %@ depth %d", n, interface?.templates.count ?? -1); try? await Task.sleep(for: .seconds(9)) }
+        func step(_ n: String) async { NSLog("CARPLAY_DEMO step %@ depth %d", n, interface?.templates.count ?? -1); try? await Task.sleep(for: .seconds(13)) }
         await services.library.rescanAll()
         let ids = services.library.db.songs.values.sorted { $0.title < $1.title }.map(\.id)
         NSLog("CARPLAY_DEMO songs %d", ids.count)
@@ -599,14 +594,6 @@ extension CarPlayCoordinator {
         openItem(.folder(folder)); await step("3-folder")
         if let p = services.library.db.children(of: folder).first { openItem(p) }
         await step("4-playlist")
-        if #available(iOS 26.0, *) {   // the other one-line button style, to compare
-            NSLog("CARPLAY_DEMO header buttons max %d size %@", CPListTemplate.maximumHeaderGridButtonCount, "\(CPListTemplate.maximumGridButtonImageSize)")
-            let b = [("Play", "play.fill"), ("Shuffle", "shuffle"), ("Mix", "dial.medium.fill")].map { t in CPGridButton(titleVariants: [t.0], image: .carTile(t.1)) { _ in } }
-            let rows = ids.compactMap { id in services.library.song(id).map { CPListItem(text: $0.title, detailText: $0.artist) } }
-            push(CPListTemplate(title: "Header buttons", sections: [CPListSection(items: rows)], assistantCellConfiguration: nil, headerGridButtons: b), animated: false)
-            await step("4b-header-buttons")
-            popIfPushed()
-        }
         player.play(ids, startingAt: 0, from: PlaybackSource(kind: .songs, label: "All"))
         showNowPlaying(animated: false); await step("5-now-playing")
         confirmHide(); await step("6-hide")
