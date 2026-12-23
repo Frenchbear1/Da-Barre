@@ -64,7 +64,7 @@ jobs:
             SIMCTL_CHILD_CARPLAY_DEMO=1 xcrun simctl launch --terminate-running-process --console-pty $SIM app.pulse.player > $S/$1-demo.log 2>&1 &
             sleep 12
             /tmp/v/bin/python ios/PulseScreens/carplay_open.py "$ICON" $S $1 || true
-            for i in $(seq -w 1 40); do
+            for i in $(seq -w 1 44); do
               xcrun simctl io $SIM screenshot --display=external $S/$1-$i.png > /dev/null 2>&1 || true
               sleep 2; date +%H:%M:%S >> $S/$1-times.txt
             done

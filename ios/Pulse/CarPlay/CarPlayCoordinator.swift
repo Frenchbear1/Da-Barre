@@ -235,10 +235,10 @@ final class CarPlayCoordinator: NSObject {
         return row
     }
 
-    /// Full lines of covers: 6 fit across a wide car screen, 4 across a normal one.
+    /// Full lines of covers: 4 fit across a small car screen, 6 across most wide ones, 7 on the widest.
     private var coversPerLine: Int {
-        guard let b = UIScreen.screens.first(where: { $0.traitCollection.userInterfaceIdiom == .carPlay })?.bounds, b.height > 0 else { return 6 }
-        return b.width / b.height > 2.1 ? 6 : 4
+        guard let b = UIScreen.screens.first(where: { $0.traitCollection.userInterfaceIdiom == .carPlay })?.bounds, b.width > 0 else { return 6 }
+        return b.width >= 900 ? 7 : b.width >= 600 ? 6 : b.width >= 480 ? 5 : 4
     }
 
     /// A grid of covers under one plain section heading (no ">", nothing to tap there). Split into short rows:
@@ -569,7 +569,7 @@ extension CarPlayCoordinator {
     func runDemo() async {
         guard ProcessInfo.processInfo.environment["CARPLAY_DEMO"] == "1" else { return }
         func step(_ n: String) async { NSLog("CARPLAY_DEMO step %@ depth %d", n, interface?.templates.count ?? -1); try? await Task.sleep(for: .seconds(13)) }
-        await services.library.rescanAll()
+        for _ in 0..<10 where services.library.db.songs.count < 4 { await services.library.rescanAll(); try? await Task.sleep(for: .seconds(1)) }
         let ids = services.library.db.songs.values.sorted { $0.title < $1.title }.map(\.id)
         NSLog("CARPLAY_DEMO songs %d", ids.count)
         guard ids.count >= 4 else { return }
@@ -596,6 +596,8 @@ extension CarPlayCoordinator {
         await step("4-playlist")
         player.play(ids, startingAt: 0, from: PlaybackSource(kind: .songs, label: "All"))
         showNowPlaying(animated: false); await step("5-now-playing")
+        player.play(ids, startingAt: 0, from: PlaybackSource(kind: .songs, label: "All"))
+        await step("5b-started-over (clock must be near 0:00)")
         confirmHide(); await step("6-hide")
         popIfPushed()
         showLyrics(); await step("7-lyrics")

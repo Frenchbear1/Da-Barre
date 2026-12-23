@@ -74,6 +74,14 @@ final class NowPlayingController {
         center.likeCommand.isActive = liked
     }
 
+    /// iOS ignores a card identical to the one it has, so starting a song over from 0:00 left the car and
+    /// Lock Screen on the old clock (stuck at the end). An unnoticeable, always different fraction avoids that.
+    private var stampCount = 0
+    private func stamp(_ t: TimeInterval) -> TimeInterval {
+        stampCount = (stampCount + 1) % 1000
+        return t + Double(stampCount) * 0.00001
+    }
+
     func update(song: Song?, artwork: UIImage?, elapsed: TimeInterval, duration: TimeInterval, rate: Float,
                 isPlaying: Bool, queueIndex: Int, queueCount: Int) {
         let info = MPNowPlayingInfoCenter.default()
@@ -83,7 +91,7 @@ final class NowPlayingController {
             MPMediaItemPropertyArtist: subtitle ?? song.displayArtist,
             MPMediaItemPropertyAlbumTitle: song.album,
             MPMediaItemPropertyPlaybackDuration: duration,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: stamp(elapsed),
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(rate) : 0.0,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
@@ -110,7 +118,7 @@ final class NowPlayingController {
         d[MPMediaItemPropertyArtist] = text ?? fallback
         // Re-sending the card resets its clock to whatever elapsed time it carries: give it the real one,
         // or the timeline jumps back every time the lyric line changes.
-        d[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
+        d[MPNowPlayingInfoPropertyElapsedPlaybackTime] = stamp(elapsed)
         d[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? Double(rate) : 0.0
         info.nowPlayingInfo = d
     }
@@ -119,7 +127,7 @@ final class NowPlayingController {
     func updatePosition(elapsed: TimeInterval, rate: Float, isPlaying: Bool) {
         let info = MPNowPlayingInfoCenter.default()
         guard var d = info.nowPlayingInfo else { return }
-        d[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
+        d[MPNowPlayingInfoPropertyElapsedPlaybackTime] = stamp(elapsed)
         d[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? Double(rate) : 0.0
         info.nowPlayingInfo = d
         info.playbackState = isPlaying ? .playing : .paused
