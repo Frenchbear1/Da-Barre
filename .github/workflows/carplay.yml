@@ -1,0 +1,75 @@
+name: CarPlay check
+# Runs the app in a simulator with a CarPlay screen attached, steps through the CarPlay UI
+# (CarPlayCoordinator.runDemo, debug builds only) and publishes photos to the carplay-shots branch.
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  carplay:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: X=$(ls -d /Applications/Xcode_26*.app | grep -vi beta | sort -V | grep -v "26.6" | tail -1); echo "Using $X"; sudo xcode-select -s "$X"
+      - name: Project (no watch app)
+        run: |
+          brew install xcodegen
+          cd ios
+          sed -i '' '/- target: PulseWatch      #/d' project.yml
+          xcodegen generate
+          cat > /tmp/carplay.entitlements <<'E'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>com.apple.developer.carplay-audio</key><true/></dict></plist>
+          E
+      - name: Simulator with CarPlay
+        run: |
+          SIM=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys; d=json.load(sys.stdin)['devices']
+          rt=[k for k in sorted(d,reverse=True) if 'iOS-26' in k]
+          print(next(x['udid'] for k in rt for x in d[k] if 'iPhone' in x['name']))")
+          echo "SIM=$SIM" >> $GITHUB_ENV
+          defaults write com.apple.iphonesimulator CarPlay -bool YES
+          defaults write com.apple.iphonesimulator CarPlayExtraOptions -bool YES
+          xcrun simctl boot $SIM || true; xcrun simctl bootstatus $SIM -b
+          open -a "$(xcode-select -p)/Applications/Simulator.app"
+      - name: Build
+        run: |
+          cd ios
+          SCHEME=$(xcodebuild -list -project Pulse.xcodeproj -json | python3 -c "import json,sys; s=json.load(sys.stdin)['project']['schemes']; print('Pulse' if 'Pulse' in s else s[0])")
+          xcodebuild build -project Pulse.xcodeproj -scheme "$SCHEME" -configuration Debug -destination "id=$SIM" -derivedDataPath /tmp/dd \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGN_ENTITLEMENTS=/tmp/carplay.entitlements 2>&1 | grep -E "error:|BUILD" ; exit ${PIPESTATUS[0]}
+      - name: Walk through CarPlay
+        run: |
+          S=$GITHUB_WORKSPACE/shots; mkdir -p $S
+          APP=$(find /tmp/dd/Build/Products -maxdepth 2 -name "Pulse.app" | head -1)
+          xcrun simctl install $SIM "$APP"
+          C=$(xcrun simctl get_app_container $SIM app.pulse.player data)
+          mkdir -p "$C/Documents" && cp ios/PulseScreens/Fixtures/* "$C/Documents/"
+          osascript -e 'tell application "Simulator" to activate' || true
+          sleep 5
+          # turn the CarPlay window on from the menu if the preference didn't
+          osascript -e 'tell application "System Events" to tell process "Simulator" to click menu item "CarPlay" of menu 1 of menu item "External Displays" of menu 1 of menu bar item "I/O" of menu bar 1' 2>&1 | head -3 || true
+          sleep 8
+          osascript -e 'tell application "System Events" to tell process "Simulator" to get name of windows' || true
+          xcrun simctl io $SIM enumerate > $S/displays.txt 2>&1 || true
+          (xcrun simctl spawn $SIM log stream --level debug --predicate 'eventMessage CONTAINS "CARPLAY_DEMO"' > $S/demo.log 2>&1 &)
+          SIMCTL_CHILD_CARPLAY_DEMO=1 xcrun simctl launch $SIM app.pulse.player || true
+          sleep 6
+          for i in $(seq -w 1 28); do
+            xcrun simctl io $SIM screenshot --display=external $S/ext-$i.png > /dev/null 2>&1 || true
+            [ $((10#$i % 4)) = 1 ] && screencapture -x $S/mac-$i.png || true
+            # first round: open the app on the car screen
+            if [ "$i" = "02" ]; then xcrun simctl openurl $SIM "dabarre://" >/dev/null 2>&1 || true; fi
+            date +%H:%M:%S >> $S/times.txt
+            sleep 3
+          done
+          cat $S/demo.log | tail -20; head -60 $S/displays.txt; ls $S
+      - name: Publish
+        if: always()
+        run: |
+          cd $GITHUB_WORKSPACE/shots
+          git init -q -b carplay-shots && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "CarPlay ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" carplay-shots

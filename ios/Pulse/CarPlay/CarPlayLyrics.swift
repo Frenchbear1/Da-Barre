@@ -72,7 +72,7 @@ final class CarPlayLyrics {
             shownKey = key
             let cap = max(4, Int(CPListTemplate.maximumItemCount))
             let plain = (lyrics?.plain ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            template.updateSections(plain.isEmpty ? [] : [CPListSection(items: plain.prefix(cap).map { line in Self.split(line).map { CPListItem(text: $0.0, detailText: $0.1) } ?? CPListItem(text: line, detailText: nil) })])
+            template.updateSections(plain.isEmpty ? [] : [CPListSection(items: plain.prefix(cap).map { CPListItem(text: $0, detailText: nil) })])
             return
         }
         let style = Self.style
@@ -89,11 +89,7 @@ final class CarPlayLyrics {
             let line = lines[k]
             let text = line.text.isEmpty ? "♪" : line.text
             let item: CPListItem
-            if let (a, b) = Self.split(text) {
-                // CarPlay rows are one line each and cut long text off on the right: a long line wraps
-                // onto the row's second line instead (dimmed lines lose their dimming for the first half).
-                item = CPListItem(text: a, detailText: b)
-            } else if k == i || style != .focused {
+            if k == i || style != .focused {
                 item = CPListItem(text: text, detailText: nil)
             } else {
                 // Dimmed: CarPlay draws the second line of a row smaller and grey.
@@ -107,22 +103,6 @@ final class CarPlayLyrics {
             return item
         }
         template.updateSections([CPListSection(items: items)])
-    }
-
-    /// Splits a line that's too long for one CarPlay row at the space nearest its middle.
-    static func split(_ t: String, max: Int = 30) -> (String, String)? {
-        guard t.count > max else { return nil }
-        let mid = t.index(t.startIndex, offsetBy: t.count / 2)
-        let before = t[..<mid].lastIndex(of: " "), after = t[mid...].firstIndex(of: " ")
-        let cut: String.Index?
-        switch (before, after) {
-        case let (b?, a?): cut = t.distance(from: b, to: mid) <= t.distance(from: mid, to: a) ? b : a
-        case let (b?, nil): cut = b
-        case let (nil, a?): cut = a
-        default: cut = nil
-        }
-        guard let cut else { return nil }
-        return (String(t[..<cut]).trimmingCharacters(in: .whitespaces), String(t[t.index(after: cut)...]).trimmingCharacters(in: .whitespaces))
     }
 }
 

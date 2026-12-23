@@ -330,7 +330,7 @@ struct SettingsView: View {
                         Text("Folder covers").tag("levels")
                     } label: {
                         Text("Folders")
-                        Text(carFolders == "levels" ? "Only the folders show; tap one to see its playlists." : "Each folder is one row; tap › to see its next playlists.")
+                        Text(carFolders == "levels" ? "Only the folders show; tap one to see its playlists." : "Each folder is one row; tap the folder's name to see everything in it.")
                     }
                 }
                 Toggle(isOn: Binding(get: { services.cardShowsLyrics }, set: { services.cardShowsLyrics = $0 })) {
