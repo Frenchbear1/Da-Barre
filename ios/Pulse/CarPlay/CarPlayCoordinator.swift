@@ -237,10 +237,16 @@ final class CarPlayCoordinator: NSObject {
         return row
     }
 
+    /// Full lines of covers: 6 fit across a wide car screen, 4 across a normal one.
+    private var coversPerLine: Int {
+        guard let b = UIScreen.screens.first(where: { $0.traitCollection.userInterfaceIdiom == .carPlay })?.bounds, b.height > 0 else { return 6 }
+        return b.width / b.height > 2.1 ? 6 : 4
+    }
+
     /// A grid of covers under one plain section heading (no ">", nothing to tap there). Split into short rows:
     /// one very long image row breaks scrolling in CarPlay.
     private func coverSection(_ title: String, _ covers: [Cover]) -> CPListSection {
-        let per = max(1, min(6, Int(CPMaximumNumberOfGridImages)))
+        let per = max(1, min(coversPerLine, Int(CPMaximumNumberOfGridImages)))
         let covers = Array(covers.prefix(per * 10))   // keep artwork memory sane in the car
         let rows = stride(from: 0, to: covers.count, by: per).map { coverRow(nil, Array(covers[$0..<min(covers.count, $0 + per)]), wraps: true) }
         return CPListSection(items: rows, header: title, sectionIndexTitle: nil)
@@ -473,14 +479,14 @@ final class CarPlayCoordinator: NSObject {
     /// rest, so the alert came up with Cancel and no way to actually hide.
     private func confirmHide() {
         guard let song = player.currentSong else { return }
-        let hide = CPListItem(text: "Hide “\(song.title)”", detailText: "Bring it back on your iPhone: Settings › Hidden songs", image: UIImage(systemName: "eye.slash.fill"))
+        let hide = CPListItem(text: "Hide “\(song.title)”", detailText: "You can undo this on your iPhone", image: .carTile("eye.slash.fill"))
         hide.handler = { [weak self] _, done in
             AppServices.shared.hide(song.id)
             self?.popIfPushed()
             self?.updateNowPlayingButtons()
             done()
         }
-        let keep = CPListItem(text: "Keep it", detailText: nil, image: UIImage(systemName: "xmark"))
+        let keep = CPListItem(text: "Keep it", detailText: "Go back to the song", image: .carTile("xmark"))
         keep.handler = { [weak self] _, done in self?.popIfPushed(); done() }
         push(CPListTemplate(title: "Hide song?", sections: [CPListSection(items: [hide, keep])]))
     }
@@ -572,16 +578,18 @@ extension CarPlayCoordinator {
         let ids = services.library.db.songs.values.sorted { $0.title < $1.title }.map(\.id)
         NSLog("CARPLAY_DEMO songs %d", ids.count)
         guard ids.count >= 4 else { return }
+        NSLog("CARPLAY_DEMO screens %@ per line %d grid max %d", UIScreen.screens.map { "\($0.bounds.size) @\($0.scale) idiom \($0.traitCollection.userInterfaceIdiom.rawValue)" }.joined(separator: ", "), coversPerLine, Int(CPMaximumNumberOfGridImages))
         UserDefaults.standard.set("covers", forKey: "carplay.layout")
         UserDefaults.standard.set("rows", forKey: "carplay.folders")
         var folder = ""
-        services.library.mutate { db in
+        if let old = services.library.db.children(of: nil).first(where: { $0.isFolder && services.library.db.name(of: $0) == "Christian" }) { folder = old.rawID }
+        else { services.library.mutate { db in
             let f = db.createFolder(named: "Christian"); folder = f.id
             for i in 0..<9 { _ = db.createPlaylist(named: "Worship \(i + 1)", in: f.id, songIDs: [ids[i % ids.count], ids[(i + 1) % ids.count]]) }
             let w = db.createFolder(named: "Workout")
             for i in 0..<3 { _ = db.createPlaylist(named: "Gym \(i + 1)", in: w.id, songIDs: [ids[(i + 3) % ids.count], ids[i]]) }
-            for i in 0..<8 { _ = db.createPlaylist(named: "Loose \(i + 1)", songIDs: [ids[(i + 2) % ids.count], ids[i % ids.count]]) }
-        }
+            for i in 0..<3 { _ = db.createPlaylist(named: "Loose \(i + 1)", songIDs: [ids[(i + 2) % ids.count], ids[i % ids.count]]) }
+        } }
         try? await Task.sleep(for: .seconds(3))
         guard let tabs = interface?.rootTemplate as? CPTabBarTemplate else { NSLog("CARPLAY_DEMO no tabs"); return }
         if #available(iOS 17.0, *) { tabs.selectTemplate(at: 1) }
@@ -591,6 +599,14 @@ extension CarPlayCoordinator {
         openItem(.folder(folder)); await step("3-folder")
         if let p = services.library.db.children(of: folder).first { openItem(p) }
         await step("4-playlist")
+        if #available(iOS 26.0, *) {   // the other one-line button style, to compare
+            NSLog("CARPLAY_DEMO header buttons max %d size %@", CPListTemplate.maximumHeaderGridButtonCount, "\(CPListTemplate.maximumGridButtonImageSize)")
+            let b = [("Play", "play.fill"), ("Shuffle", "shuffle"), ("Mix", "dial.medium.fill")].map { t in CPGridButton(titleVariants: [t.0], image: .carTile(t.1)) { _ in } }
+            let rows = ids.compactMap { id in services.library.song(id).map { CPListItem(text: $0.title, detailText: $0.artist) } }
+            push(CPListTemplate(title: "Header buttons", sections: [CPListSection(items: rows)], assistantCellConfiguration: nil, headerGridButtons: b), animated: false)
+            await step("4b-header-buttons")
+            popIfPushed()
+        }
         player.play(ids, startingAt: 0, from: PlaybackSource(kind: .songs, label: "All"))
         showNowPlaying(animated: false); await step("5-now-playing")
         confirmHide(); await step("6-hide")

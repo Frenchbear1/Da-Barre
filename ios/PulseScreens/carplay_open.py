@@ -1,9 +1,9 @@
 """CI only: finds the app's icon on the simulator's CarPlay screen and clicks it."""
 import subprocess, sys, time
 import cv2, numpy as np
-icon = cv2.imread(sys.argv[1]); shots = sys.argv[2]
+icon = cv2.imread(sys.argv[1]); shots = sys.argv[2] + "/" + sys.argv[3]
 def grab(name):
-    p = f"{shots}/{name}.png"; subprocess.run(["screencapture", "-x", p]); return cv2.imread(p)
+    p = f"{shots}-{name}.png"; subprocess.run(["screencapture", "-x", p]); return cv2.imread(p)
 def find(img):
     best = (0, 0, 0, 0)
     for s in range(22, 100, 3):
