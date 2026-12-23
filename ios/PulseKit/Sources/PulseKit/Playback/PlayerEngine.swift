@@ -1295,8 +1295,8 @@ final class StreamDownload: NSObject, URLSessionDataDelegate, @unchecked Sendabl
         s.finishTasksAndInvalidate()
         if failed { return }
         if !ok { try? FileManager.default.removeItem(at: part) }
-        let ok = ok
-        Task { @MainActor in self.done(ok) }
+        let result = ok
+        Task { @MainActor in self.done(result) }
     }
 }
 #endif
