@@ -18,7 +18,12 @@ def points(img):   # screen pixels -> points
 for page in range(4):
     img = grab(f"open-{page}"); v, x, y, s = find(img); print(f"page {page}: match {v:.2f} at {x},{y} size {s}", flush=True)
     if v > 0.7:
-        k = points(img); subprocess.run(["cliclick", f"c:{int(x*k)},{int(y*k)}"]); time.sleep(3); grab("opened"); sys.exit(0)
+        k = points(img); subprocess.run(["cliclick", f"c:{int(x*k)},{int(y*k)}"]); time.sleep(3)
+        for _ in range(3):   # a tap can get lost on a busy machine
+            v2, x2, y2, s2 = find(grab("opened"))
+            if v2 < 0.9 or abs(x2 - x) + abs(y2 - y) > 6: break
+            print("tapping again", flush=True); subprocess.run(["cliclick", f"m:{int(x*k)},{int(y*k)}", "w:200", f"dd:{int(x*k)},{int(y*k)}", "w:120", f"du:{int(x*k)},{int(y*k)}"]); time.sleep(5)
+        sys.exit(0)
     b = subprocess.run(["osascript", "-e", 'tell application "System Events" to tell process "Simulator" to get {position, size} of (first window whose name contains "CarPlay")'], capture_output=True, text=True)
     print(b.stdout, b.stderr, flush=True)
     try: X, Y, W, H = [int(n) for n in b.stdout.replace(" ", "").split(",")]

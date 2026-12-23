@@ -75,51 +75,40 @@ final class NowPlayingController {
     }
 
     private struct Clock {
-        var song: String, elapsed: TimeInterval, rate: Double, at = Date()
+        var song = "", elapsed: TimeInterval = 0, rate = 0.0, at = Date.distantPast
         var now: TimeInterval { elapsed + Date().timeIntervalSince(at) * rate }
     }
-    /// What iOS was last told about the clock, and (while correcting it, below) what it should be.
-    private var sent: Clock?
-    private var wanted: Clock?
+    private var sent = Clock()
+    /// Positions iOS may still be counting from: the last one sent, and the last real jump.
+    private var known: [TimeInterval] = []
+    private var jump: TimeInterval = 0
 
-    /// iOS keeps counting from the last position it was given and ignores a new one that's the same. A song
-    /// started over (0:00 twice in a row: Back, or picked again) left the car and Lock Screen on the old
-    /// clock, stuck at the end. So say where that clock is now, then the real position a moment later;
-    /// updates in between only change what comes at the end of that moment.
+    /// iOS keeps counting from the last position it was given and ignores a new one that's nearly the same.
+    /// A song started over (0:00 twice: Back, or picked again) left the car and Lock Screen on the old clock,
+    /// stuck at the end. So never repeat a position: start over a few tenths of a second off instead.
     private func send(_ card: [String: Any], elapsed: TimeInterval, rate: Double) {
-        let real = Clock(song: card[MPNowPlayingInfoPropertyExternalContentIdentifier] as? String ?? "", elapsed: elapsed, rate: rate)
-        if let s = sent, s.song == real.song {
-            if wanted != nil { wanted = real; write(card, Clock(song: s.song, elapsed: s.now, rate: s.rate)); return }
-            if s.rate > 0, abs(s.elapsed - elapsed) < 1, s.now - elapsed > 1 {
-                wanted = real
-                write(card, Clock(song: s.song, elapsed: s.now, rate: s.rate))
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-                    MainActor.assumeIsolated {
-                        guard let self, let w = self.wanted, w.song == self.sent?.song,
-                              let current = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
-                        self.wanted = nil
-                        self.write(current, Clock(song: w.song, elapsed: w.now, rate: w.rate))
-                    }
-                }
-                return
-            }
+        let song = card[MPNowPlayingInfoPropertyExternalContentIdentifier] as? String ?? ""
+        if song != sent.song || rate != sent.rate {
+            known = []; jump = elapsed
+        } else if Date().timeIntervalSince(sent.at) > 0.2 {   // updates in one burst arrive as one
+            known = [sent.elapsed, jump]
         }
-        wanted = nil
-        write(card, real)
-    }
-
-    private func write(_ card: [String: Any], _ c: Clock) {
+        var t = elapsed
+        if rate > 0, !known.isEmpty, abs(sent.now - elapsed) > 0.5 || abs(jump - sent.elapsed) < 0.01 {
+            t = [0, 0.3, 0.6, 0.9].map { elapsed + $0 }.first { x in known.allSatisfy { abs($0 - x) >= 0.29 } } ?? elapsed
+            if abs(sent.now - elapsed) > 0.5 { jump = t }
+        }
         var d = card
-        d[MPNowPlayingInfoPropertyElapsedPlaybackTime] = c.elapsed
-        d[MPNowPlayingInfoPropertyPlaybackRate] = c.rate
-        sent = c
+        d[MPNowPlayingInfoPropertyElapsedPlaybackTime] = t
+        d[MPNowPlayingInfoPropertyPlaybackRate] = rate
+        sent = Clock(song: song, elapsed: t, rate: rate, at: Date())
         MPNowPlayingInfoCenter.default().nowPlayingInfo = d
     }
 
     func update(song: Song?, artwork: UIImage?, elapsed: TimeInterval, duration: TimeInterval, rate: Float,
                 isPlaying: Bool, queueIndex: Int, queueCount: Int) {
         let info = MPNowPlayingInfoCenter.default()
-        guard let song else { wanted = nil; sent = nil; info.nowPlayingInfo = nil; info.playbackState = .stopped; return }
+        guard let song else { sent = Clock(); info.nowPlayingInfo = nil; info.playbackState = .stopped; return }
         var d: [String: Any] = [
             MPMediaItemPropertyTitle: song.title,
             MPMediaItemPropertyArtist: subtitle ?? song.displayArtist,
