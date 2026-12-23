@@ -31,7 +31,6 @@ jobs:
           print(next(x['udid'] for k in rt for x in d[k] if 'iPhone' in x['name']))")
           echo "SIM=$SIM" >> $GITHUB_ENV
           defaults write com.apple.iphonesimulator CarPlay -bool YES
-          defaults write com.apple.iphonesimulator CarPlayExtraOptions -bool YES
           xcrun simctl boot $SIM || true; xcrun simctl bootstatus $SIM -b
           open -a "$(xcode-select -p)/Applications/Simulator.app"
       - name: Build
@@ -49,23 +48,28 @@ jobs:
           mkdir -p "$C/Documents" && cp ios/PulseScreens/Fixtures/* "$C/Documents/"
           osascript -e 'tell application "Simulator" to activate' || true
           sleep 5
-          # turn the CarPlay window on from the menu if the preference didn't
-          osascript -e 'tell application "System Events" to tell process "Simulator" to click menu item "CarPlay" of menu 1 of menu item "External Displays" of menu 1 of menu bar item "I/O" of menu bar 1' 2>&1 | head -3 || true
-          sleep 8
-          osascript -e 'tell application "System Events" to tell process "Simulator" to get name of windows' || true
+          # turn the CarPlay window on; the menu wording differs between Xcodes
+          osascript -e 'tell application "System Events" to tell process "Simulator" to get name of menu items of menu 1 of menu bar item "I/O" of menu bar 1' || true
+          osascript -e 'tell application "System Events" to tell process "Simulator" to get name of menu items of menu 1 of menu item "External Displays" of menu 1 of menu bar item "I/O" of menu bar 1' || true
+          osascript -e 'tell application "System Events" to tell process "Simulator" to click (first menu item of menu 1 of menu item "External Displays" of menu 1 of menu bar item "I/O" of menu bar 1 whose name contains "CarPlay")' || true
+          sleep 12
+          osascript -e 'tell application "System Events" to tell process "Simulator" to get {name, position, size} of windows' || true
+          screencapture -x $S/window.png
           xcrun simctl io $SIM enumerate > $S/displays.txt 2>&1 || true
-          (xcrun simctl spawn $SIM log stream --level debug --predicate 'eventMessage CONTAINS "CARPLAY_DEMO"' > $S/demo.log 2>&1 &)
-          SIMCTL_CHILD_CARPLAY_DEMO=1 xcrun simctl launch $SIM app.pulse.player || true
-          sleep 6
-          for i in $(seq -w 1 28); do
+          xcrun simctl io $SIM screenshot --display=external $S/ext-test.png || true
+          brew install cliclick > /dev/null 2>&1
+          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install opencv-python-headless
+          SIMCTL_CHILD_CARPLAY_DEMO=1 xcrun simctl launch --console-pty $SIM app.pulse.player > $S/demo.log 2>&1 &
+          sleep 12
+          ICON=$(find ios -path "*AppIcon.appiconset*" -name "*.png" -size +20k | head -1); echo "icon $ICON"
+          /tmp/v/bin/python ios/PulseScreens/carplay_open.py "$ICON" $S || true
+          for i in $(seq -w 1 30); do
             xcrun simctl io $SIM screenshot --display=external $S/ext-$i.png > /dev/null 2>&1 || true
-            [ $((10#$i % 4)) = 1 ] && screencapture -x $S/mac-$i.png || true
-            # first round: open the app on the car screen
-            if [ "$i" = "02" ]; then xcrun simctl openurl $SIM "dabarre://" >/dev/null 2>&1 || true; fi
-            date +%H:%M:%S >> $S/times.txt
-            sleep 3
+            screencapture -x $S/mac-$i.png || true
+            sleep 2
           done
-          cat $S/demo.log | tail -20; head -60 $S/displays.txt; ls $S
+          find $S -size 0 -delete
+          grep CARPLAY_DEMO $S/demo.log | tail -20; ls $S
       - name: Publish
         if: always()
         run: |
