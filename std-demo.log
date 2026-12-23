@@ -1,0 +1,16 @@
+IOSurfaceClientSetSurfaceNotify failed e00002c7
+2026-12-23 06:06:55.999 Pulse[14942:45687] CARPLAY_DEMO songs 9
+2026-12-23 06:06:56.011 Pulse[14942:45687] CARPLAY_DEMO screens (402.0, 874.0) @3.0 idiom 0, (400.0, 240.0) @2.0 idiom 3 per line 4 grid max 24
+2026-12-23 06:06:59.259 Pulse[14942:45687] CARPLAY_DEMO step 1-playlists-rows depth 1
+2026-12-23 06:07:12.387 Pulse[14942:45687] CARPLAY_DEMO step 2-playlists-folder-covers depth 2
+2026-12-23 06:07:25.749 Pulse[14942:45687] CARPLAY_DEMO step 3-folder depth 3
+2026-12-23 06:07:39.717 Pulse[14942:45687] CARPLAY_DEMO step 4-playlist depth 4
+2026-12-23 06:07:53.693 Pulse[14942:45687] CARPLAY_DEMO step 5-now-playing depth 5
+2026-12-23 06:08:06.911 Pulse[14942:45687] CARPLAY_DEMO step 5b-started-over (clock must be near 0:00) depth 5
+2026-12-23 06:08:20.188 Pulse[14942:45687] CARPLAY_DEMO step 5c-back (clock must be near 0:00) depth 5
+2026-12-23 06:08:33.721 Pulse[14942:45687] CARPLAY_DEMO step 5d-next (cover must change) depth 5
+2026-12-23 06:08:46.948 Pulse[14942:45687] CARPLAY_DEMO step 6-hide depth 1
+2026-12-23 06:09:00.767 Pulse[14942:45687] CARPLAY_DEMO step 7-lyrics depth 1
+2026-12-23 06:09:14.476 Pulse[14942:45687] CARPLAY_DEMO step 8-recents depth 1
+2026-12-23 06:09:28.058 Pulse[14942:45687] CARPLAY_DEMO done
+app.pulse.player: 14942

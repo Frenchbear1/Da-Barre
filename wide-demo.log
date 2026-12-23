@@ -1,0 +1,11 @@
+2026-12-23 06:11:59.205 Pulse[25361:76221] CARPLAY_DEMO songs 9
+2026-12-23 06:11:59.215 Pulse[25361:76221] CARPLAY_DEMO screens (402.0, 874.0) @3.0 idiom 0, (960.0, 360.0) @2.0 idiom 3 per line 7 grid max 24
+2026-12-23 06:12:02.395 Pulse[25361:76221] CARPLAY_DEMO step 1-playlists-rows depth 2
+2026-12-23 06:12:15.702 Pulse[25361:76221] CARPLAY_DEMO step 2-playlists-folder-covers depth 2
+2026-12-23 06:12:29.446 Pulse[25361:76221] CARPLAY_DEMO step 3-folder depth 3
+2026-12-23 06:12:43.394 Pulse[25361:76221] CARPLAY_DEMO step 4-playlist depth 4
+2026-12-23 06:12:57.266 Pulse[25361:76221] CARPLAY_DEMO step 5-now-playing depth 4
+2026-12-23 06:13:10.657 Pulse[25361:76221] CARPLAY_DEMO step 5b-started-over (clock must be near 0:00) depth 2
+2026-12-23 06:13:24.012 Pulse[25361:76221] CARPLAY_DEMO step 5c-back (clock must be near 0:00) depth 2
+2026-12-23 06:13:37.445 Pulse[25361:76221] CARPLAY_DEMO step 5d-next (cover must change) depth 2
+2026-12-23 06:13:50.949 Pulse[25361:76221] CARPLAY_DEMO step 6-hide depth 3
